@@ -16,7 +16,7 @@ exception when duplicate_object then null; end $$;
 
 -- DROP TABLE public.mes_batches;
 
-CREATE TABLE public.mes_batches (
+CREATE TABLE if not exists public.mes_batches (
 	id uuid DEFAULT gen_random_uuid() NOT NULL,
 	tenant_id uuid DEFAULT ((auth.jwt() -> 'app_metadata'::text) ->> 'tenant_id'::text)::uuid NOT NULL,
 	batch_code text NOT NULL,

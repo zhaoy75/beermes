@@ -39,7 +39,10 @@
 - `voided` reports are historical records: they are hidden by default, do not block new active reports for the same period, and do not lock movement or batch edits.
 - `voided` reports can be selected as amendment comparison sources only when the user explicitly enables `取消済みを表示` / `voided comparison source`.
 - Tax reports for the same period form an amendment chain. The base report is followed by amended reports through `previous_report_id`; only the latest active confirmed report in that chain can be cancelled directly.
+- New amended reports must also be created from the latest active confirmed report in the chain. The backend must reject creating a new active amended report from a submitted/approved comparison report that already has an active child amended report.
+- The UI should offer `修正申告書を作成` only on the latest active submitted/approved report for a period chain. Older active ancestors may still be opened for audit, but should explain that the latest active amendment is the current comparison source.
 - Cancelling an older confirmed report is blocked while active descendant amended reports exist. To cancel a chain, users must cancel descendants from newest to oldest.
+- A voided report can be used as a comparison source only through an explicit user path. If a draft amended report is created from a voided comparison source, the draft must persist that permission/lineage metadata so regeneration still works after reopening the draft.
 - Batch and movement operations must preserve enough history for tax report comparison.
 - A new amended report is generated from:
   - the selected confirmed comparison report
@@ -72,6 +75,10 @@
   - `tax_info_correction`
   - `other`
 - User enters or confirms the reason text. The selected reason code is stored on the amended report as `amendment_reason_code`; the free-text official reason remains in `declaration_reason`.
+- Existing amended reports created before `amendment_reason_code` was introduced must be repaired by backfill or by allowing draft/stale amended reports to set the reason code before submission.
+- The create flow must preserve both values independently:
+  - `amendment_reason_code` controls the system workflow reason
+  - `declaration_reason` remains the official/free-text reason carried into the amended report and XML
 - If the reason is `tax_info_correction`, the wizard inserts a required `税務訂正` step before report generation:
   - show existing draft/approved/used corrections for the selected comparison report
   - show batch options sourced from that comparison report's movement refs
@@ -83,6 +90,7 @@
   - save the correction draft
   - approve the correction
 - The `tax_info_correction` path cannot continue to amended report generation until at least one correction for the selected comparison report is approved.
+- The `tax_info_correction` path must not discard the official free-text `declaration_reason` entered in the create flow. Correction reasons may supplement details, but they do not replace the official amended-report reason.
 - If the reason is not `tax_info_correction`, the wizard skips the correction step and proceeds directly to regeneration.
 - Step 2 regenerates current tax data for the same period and compares it with the selected confirmed report snapshot.
 - For `tax_info_correction`, regeneration applies the approved tax correction overlay before building the comparison.
@@ -165,6 +173,9 @@
   - `amendment_reason_code text`
   - continue using `declaration_reason text` for official/free-text reason
   - require `amendment_reason_code` when `declaration_type = 'amended'`
+  - for existing amended reports, backfill a safe default such as `other` when no specific legacy reason can be inferred, or provide a draft/stale edit path before validation becomes mandatory
+- Add optional lineage metadata for explicitly voided comparison use:
+  - either `allow_voided_comparison boolean` on the draft amended report, or equivalent metadata in a structured column, so regeneration does not depend only on route query parameters
 - Update uniqueness:
   - base declarations are unique only among active reports, e.g. `where declaration_type in ('on_time', 'late') and status <> 'voided'`
   - amended declarations are unique only among active reports, e.g. `where declaration_type = 'amended' and status <> 'voided'`
@@ -195,13 +206,16 @@
   - accept `amendment_reason_code`
   - require `amendment_reason_code` for amended reports
   - amended reports continue to compare selected confirmed snapshot against current live calculation
+  - reject creating a new amended report from a comparison report that already has an active child amended report, unless regenerating that existing draft/stale child
   - ignore `voided` reports when finding or regenerating active base reports
   - allow `voided` comparison sources only with an explicit request field, such as `allow_voided_comparison: true`
+  - persist the explicit voided-comparison permission on the draft amended report so later regeneration works without a transient UI flag
   - allow draft amended report creation for negative deltas, but mark the result as correction-claim-required for submission
   - calculate the next `amendment_no` from active non-voided amended reports unless the user is explicitly regenerating an existing draft/stale report
 - Update `tax_report_set_status`:
   - include `voided` in status validation if status-based voiding is reused, or keep voiding exclusively in `tax_report_void`
   - keep submitted/approved immutable except for explicit void operation
+  - require `amendment_reason_code` on amended submit/approve after legacy repair/backfill is available
   - block submit/approve when an amended report has a negative `correction_delta_tax_amount`
   - keep the existing no-difference submit block; no-difference amended drafts should not be created.
 
@@ -281,8 +295,12 @@
 - `voided` tax reports are historical only: hidden by default, ignored by active uniqueness, ignored by normal generation lookup, and ignored by tax locks.
 - `voided` tax reports can be amendment comparison sources only when explicitly included by the user.
 - Active amendment chains can only be cancelled from newest to oldest.
+- Active amendment chains can only be extended from the latest active confirmed report; branch amendments from older active ancestors are invalid.
 - Amended reports are generated by comparing current live calculation with a confirmed immutable snapshot.
 - `tax_reports.amendment_reason_code` is required for amended reports and stores the wizard reason.
+- Legacy amended reports without `amendment_reason_code` must be backfilled or repaired before they are submitted/approved under the new validation rule.
+- The tax-info correction workflow must preserve the official `declaration_reason` entered by the user instead of replacing it with correction-row reasons.
+- Voided comparison permission must be persisted on amended drafts, not only passed as a transient route/query flag.
 - New movements after confirmation are handled by amended report generation.
 - Rollbacks of confirmed-report movements require a controlled explicit path; normal mutation remains blocked.
 - Controlled rollback excludes the voided original movement from current amended calculation; rollback audit movements are not reportable unless explicitly marked with a reportable tax event.

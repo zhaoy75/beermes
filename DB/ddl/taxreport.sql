@@ -8,6 +8,7 @@ create table if not exists tax_reports (
   declaration_type text not null default 'on_time',
   declaration_reason text,
   amendment_reason_code text,
+  allow_voided_comparison boolean not null default false,
   original_report_id uuid,
   previous_report_id uuid,
   amendment_no int,
@@ -69,6 +70,7 @@ alter table public.tax_reports
   add column if not exists declaration_type text not null default 'on_time',
   add column if not exists declaration_reason text,
   add column if not exists amendment_reason_code text,
+  add column if not exists allow_voided_comparison boolean not null default false,
   add column if not exists original_report_id uuid,
   add column if not exists previous_report_id uuid,
   add column if not exists amendment_no int,
@@ -87,6 +89,12 @@ alter table public.tax_reports
   add column if not exists void_reason text,
   add column if not exists void_source text,
   add column if not exists updated_at timestamptz default now();
+
+update public.tax_reports
+   set amendment_reason_code = 'other',
+       updated_at = coalesce(updated_at, now())
+ where declaration_type = 'amended'
+   and nullif(btrim(coalesce(amendment_reason_code, '')), '') is null;
 
 alter table public.tax_reports
   drop constraint if exists tax_reports_status_check;

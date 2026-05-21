@@ -3295,6 +3295,7 @@
       "declarationReasonRequired": "期限後申告または修正申告の理由は必須です。",
       "amendmentReasonRequired": "修正理由を選択してください。",
       "originalReportRequired": "修正対象の提出済みまたは承認済み申告を選択してください。",
+      "amendmentSourceNotLatest": "この申告には既に有効な後続の修正申告があります。最新の有効な申告を比較元にしてください。",
       "baseDeclarationLocked": "この期間には提出済みまたは承認済みの通常申告が既にあります。",
       "noAmendmentDifference": "選択した申告との差異がないため修正申告を作成できません。",
       "negativeAmendmentDelta": "修正後の税額が減少します。更正の請求ワークフローが必要な可能性があります。",

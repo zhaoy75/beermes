@@ -3300,6 +3300,7 @@
       "declarationReasonRequired": "Reason is required for late or amended returns.",
       "amendmentReasonRequired": "Select an amendment reason.",
       "originalReportRequired": "Select the submitted or approved report to amend.",
+      "amendmentSourceNotLatest": "This report already has an active later amended return. Use the latest active report as the comparison source.",
       "baseDeclarationLocked": "A submitted or approved base declaration already exists for this period.",
       "noAmendmentDifference": "The amended return has no differences from the selected report.",
       "negativeAmendmentDelta": "This amendment reduces tax and may require a correction claim workflow.",

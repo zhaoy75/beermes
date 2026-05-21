@@ -407,7 +407,7 @@ import {
 
 const TABLE = 'tax_reports'
 const TAX_REPORT_REDIRECT_ERROR_TOAST_KEY = 'beeradmin.taxReport.redirectErrorToast'
-const REPORT_SELECT = 'id, tax_type, tax_year, tax_month, status, declaration_type, declaration_reason, amendment_reason_code, original_report_id, previous_report_id, amendment_no, previous_confirmed_payable_tax_amount, previous_confirmed_refund_tax_amount, correction_delta_tax_amount, total_tax_amount, volume_breakdown, comparison_breakdown, report_files, attachment_files, voided_at, voided_by, void_reason, void_source, created_at, updated_at'
+const REPORT_SELECT = 'id, tax_type, tax_year, tax_month, status, declaration_type, declaration_reason, amendment_reason_code, allow_voided_comparison, original_report_id, previous_report_id, amendment_no, previous_confirmed_payable_tax_amount, previous_confirmed_refund_tax_amount, correction_delta_tax_amount, total_tax_amount, volume_breakdown, comparison_breakdown, report_files, attachment_files, voided_at, voided_by, void_reason, void_source, created_at, updated_at'
 const STATUS_OPTIONS = ['draft', 'stale', 'submitted', 'approved', 'voided'] as const
 const TAX_TYPE_OPTIONS = ['monthly'] as const
 const DECLARATION_TYPE_OPTIONS: TaxDeclarationType[] = ['on_time', 'late', 'amended']
@@ -506,7 +506,8 @@ const amendmentSourceOptions = computed(() =>
       row.tax_year === promptForm.tax_year &&
       row.tax_month === promptForm.tax_month &&
       (row.status === 'submitted' || row.status === 'approved' || (showVoidedReports.value && row.status === 'voided')) &&
-      (row.declaration_type === 'on_time' || row.declaration_type === 'late' || row.declaration_type === 'amended'),
+      (row.declaration_type === 'on_time' || row.declaration_type === 'late' || row.declaration_type === 'amended') &&
+      !hasActiveChildReport(row, amendmentSourceRows.value),
     )
     .sort((a, b) => declarationTypeSortValue(b).localeCompare(declarationTypeSortValue(a))),
 )
@@ -636,9 +637,19 @@ function canRemoveReport(row: TaxReportRow) {
 
 function canCreateAmendedFromRow(row: TaxReportRow) {
   return (
-    row.status === 'submitted' ||
-    row.status === 'approved' ||
-    (showVoidedReports.value && row.status === 'voided')
+    (
+      row.status === 'submitted' ||
+      row.status === 'approved' ||
+      (showVoidedReports.value && row.status === 'voided')
+    ) &&
+    !hasActiveChildReport(row)
+  )
+}
+
+function hasActiveChildReport(row: Pick<TaxReportRow, 'id'>, sourceRows = rows.value) {
+  return sourceRows.some((candidate) =>
+    candidate.previous_report_id === row.id &&
+    candidate.status !== 'voided',
   )
 }
 
@@ -806,6 +817,14 @@ async function startCreateFromPrompt() {
       return
     }
   }
+  if (promptForm.declaration_type === 'amended') {
+    await fetchAmendmentSourceRows()
+    const selectedSource = amendmentSourceRows.value.find((row) => row.id === promptForm.original_report_id)
+    if (selectedSource && hasActiveChildReport(selectedSource, amendmentSourceRows.value)) {
+      toast.info(t('taxReport.errors.amendmentSourceNotLatest'))
+      return
+    }
+  }
   showCreatePrompt.value = false
   const selectedComparison =
     amendmentSourceRows.value.find((row) => row.id === promptForm.original_report_id) ??
@@ -816,6 +835,8 @@ async function startCreateFromPrompt() {
       params: { id: promptForm.original_report_id },
       query: {
         correctionMode: 'tax_info_correction',
+        declarationReason: promptForm.declaration_reason.trim() || undefined,
+        amendmentReasonCode: promptForm.amendment_reason_code,
       },
     })
     return

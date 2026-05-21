@@ -28,6 +28,7 @@ declare
   v_previous_report_id uuid;
   v_previous_report public.tax_reports%rowtype;
   v_amendment_no int;
+  v_blocking_child_report text;
   v_previous_confirmed_payable_tax_amount numeric;
   v_previous_confirmed_refund_tax_amount numeric;
   v_correction_delta_tax_amount numeric;
@@ -104,6 +105,20 @@ begin
           and r.amendment_no = v_amendment_no
           and r.status <> 'voided'
         for update;
+      elsif v_previous_report_id is not null then
+        select *
+          into v_existing
+        from public.tax_reports r
+        where r.tenant_id = v_tenant
+          and r.tax_type = v_tax_type
+          and r.tax_year = v_tax_year
+          and r.tax_month = v_tax_month
+          and r.declaration_type = 'amended'
+          and r.previous_report_id = v_previous_report_id
+          and r.status in ('draft', 'stale')
+        order by r.updated_at desc nulls last, r.created_at desc
+        limit 1
+        for update;
       end if;
     else
       select *
@@ -126,6 +141,7 @@ begin
   v_declaration_type := coalesce(v_requested_declaration_type, v_existing.declaration_type, 'on_time');
   v_declaration_reason := coalesce(v_declaration_reason, v_existing.declaration_reason);
   v_amendment_reason_code := coalesce(v_amendment_reason_code, v_existing.amendment_reason_code);
+  v_allow_voided_comparison := coalesce(v_allow_voided_comparison, false) or coalesce(v_existing.allow_voided_comparison, false);
   v_original_report_id := coalesce(v_original_report_id, v_existing.original_report_id);
   v_previous_report_id := coalesce(v_previous_report_id, v_existing.previous_report_id);
   v_amendment_no := coalesce(v_amendment_no, v_existing.amendment_no);
@@ -293,6 +309,28 @@ begin
     v_previous_report_id := v_previous_report.id;
     v_original_report_id := coalesce(v_original_report_id, v_previous_report.original_report_id, v_previous_report.id);
 
+    select format('%s %s/%s #%s',
+                  r.status,
+                  r.tax_year,
+                  lpad(r.tax_month::text, 2, '0'),
+                  coalesce(r.amendment_no::text, '-'))
+      into v_blocking_child_report
+    from public.tax_reports r
+    where r.tenant_id = v_tenant
+      and r.previous_report_id = v_previous_report_id
+      and r.status <> 'voided'
+      and r.id <> v_report_id
+    order by
+      case when r.status in ('submitted', 'approved') then 0 else 1 end,
+      r.amendment_no desc nulls last,
+      r.updated_at desc nulls last,
+      r.created_at desc nulls last
+    limit 1;
+
+    if v_blocking_child_report is not null then
+      raise exception 'TRG006: amended comparison report already has an active child report (%)', v_blocking_child_report;
+    end if;
+
     if v_amendment_no is null then
       select coalesce(max(r.amendment_no), 0) + 1
         into v_amendment_no
@@ -313,6 +351,7 @@ begin
     v_previous_confirmed_refund_tax_amount := null;
     v_correction_delta_tax_amount := null;
     v_amendment_reason_code := null;
+    v_allow_voided_comparison := false;
     v_comparison_breakdown := '[]'::jsonb;
   end if;
   v_report_files := case
@@ -885,14 +924,14 @@ begin
   if v_existing.id is null then
     insert into public.tax_reports (
       id, tenant_id, tax_type, tax_year, tax_month, status,
-      declaration_type, declaration_reason, amendment_reason_code, original_report_id, previous_report_id, amendment_no,
+      declaration_type, declaration_reason, amendment_reason_code, allow_voided_comparison, original_report_id, previous_report_id, amendment_no,
       previous_confirmed_payable_tax_amount, previous_confirmed_refund_tax_amount, correction_delta_tax_amount,
       prior_cumulative_tax_amount_calculated, prior_cumulative_tax_amount_override, prior_cumulative_tax_amount_source,
       prior_cumulative_tax_amount_notes, prior_cumulative_tax_amount_updated_at, prior_cumulative_tax_amount_updated_by,
       total_tax_amount, volume_breakdown, comparison_breakdown, report_files, attachment_files, updated_at
     ) values (
       v_report_id, v_tenant, v_tax_type, v_tax_year, v_tax_month, v_requested_status,
-      v_declaration_type, v_declaration_reason, v_amendment_reason_code, v_original_report_id, v_previous_report_id, v_amendment_no,
+      v_declaration_type, v_declaration_reason, v_amendment_reason_code, v_allow_voided_comparison, v_original_report_id, v_previous_report_id, v_amendment_no,
       v_previous_confirmed_payable_tax_amount, v_previous_confirmed_refund_tax_amount, v_correction_delta_tax_amount,
       v_prior_cumulative_tax_amount_calculated, v_prior_cumulative_tax_amount_override, v_prior_cumulative_tax_amount_source,
       v_prior_cumulative_tax_amount_notes,
@@ -908,6 +947,7 @@ begin
            declaration_type = v_declaration_type,
            declaration_reason = v_declaration_reason,
            amendment_reason_code = v_amendment_reason_code,
+           allow_voided_comparison = v_allow_voided_comparison,
            original_report_id = v_original_report_id,
            previous_report_id = v_previous_report_id,
            amendment_no = v_amendment_no,
@@ -1043,4 +1083,4 @@ begin
   );
 end;
 $$;
-comment on function public.tax_report_generate(jsonb) is '{"version":9}';
+comment on function public.tax_report_generate(jsonb) is '{"version":10}';

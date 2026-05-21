@@ -12,6 +12,10 @@
 - Archive tax-referenced batches instead of physically deleting their history.
 - Ignore voided reports for active tax locks, active uniqueness, and normal generation lookup.
 - Allow explicit controlled movement rollback to bypass the normal submitted/approved tax lock.
+- Refine the amendment chain so a new amended report can be created only from the latest active confirmed report in the period chain.
+- Repair legacy amended reports that do not yet have `amendment_reason_code`.
+- Preserve official free-text `declaration_reason` through the `tax_info_correction` flow.
+- Make regeneration of amended drafts based on explicitly selected `voided` comparison reports stable after reopening the draft.
 
 ## Non-Goals
 - Do not implement the future correction-claim (`更正の請求`) submission workflow.
@@ -44,8 +48,10 @@
 - Add `tax_report_void(p_tax_report_id uuid, p_reason text)`.
 - Add `tax_report_delete_draft(p_tax_report_id uuid)`.
 - Extend `tax_report_generate(p_doc jsonb)` with amendment reason code and voided comparison controls.
+- Enforce one active child per amendment chain parent in `tax_report_generate`.
 - Extend `tax_report_mark_stale_for_movement` with an explicit controlled rollback flag.
 - Add `mes_batches` archive metadata and a batch archive RPC.
+- Backfill or default legacy amended reports to a valid `amendment_reason_code`.
 
 ## Validation Plan
 - Run `git diff --check`.
@@ -59,6 +65,10 @@
 - Use dedicated RPCs for confirmed tax report cancellation and draft/stale physical delete.
 - Integrate the tax-info correction flow by routing `tax_info_correction` amendment creation into the existing correction panel on the confirmed comparison report.
 - Use batch archive metadata for referenced batches and hide archived batches by default.
+- Only the latest active confirmed report in a period chain may be offered or accepted as the default amendment comparison source.
+- Draft/stale amended reports may retain and edit amendment reason metadata before submission.
+- The selected free-text amendment reason must survive the tax-info correction path.
+- Once a draft amended report is created from a voided comparison source, the draft itself must carry enough metadata for future regeneration without relying on route-only flags.
 
 ## Validation Results
 - `node -e "JSON.parse(...ja.json); JSON.parse(...en.json)"` passed.
@@ -68,3 +78,4 @@
 - Focused `npx eslint` passed for edited frontend files.
 - `npm run build` passed in `beeradmin_tail`; existing CSS minification warnings remain unrelated.
 - No unit test script is defined in `beeradmin_tail/package.json`.
+- Refinement validation passed for the follow-up scope: amendment source branching guard, legacy amendment reason repair/default, tax-info correction reason preservation, and persisted voided comparison metadata.

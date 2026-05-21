@@ -121,6 +121,7 @@ export interface TaxReportRow {
   declaration_type: TaxDeclarationType
   declaration_reason: string | null
   amendment_reason_code: TaxReportAmendmentReasonCode | string | null
+  allow_voided_comparison: boolean
   original_report_id: string | null
   previous_report_id: string | null
   amendment_no: number | null
@@ -738,6 +739,7 @@ export function normalizeReport(row: JsonMap): TaxReportRow {
     declaration_type: declarationType,
     declaration_reason: toNullableString(row.declaration_reason),
     amendment_reason_code: toNullableString(row.amendment_reason_code),
+    allow_voided_comparison: row.allow_voided_comparison === true || row.allow_voided_comparison === 'true',
     original_report_id: toNullableString(row.original_report_id),
     previous_report_id: toNullableString(row.previous_report_id),
     amendment_no: toNullableNumber(row.amendment_no),

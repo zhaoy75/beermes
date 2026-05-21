@@ -11,17 +11,21 @@
       <div class="px-4 py-4 space-y-2 text-sm text-gray-700">
         <p>{{ t('batch.delete.confirm', { code: batch.batch_code }) }}</p>
         <p class="text-xs text-gray-500">{{ t('batch.delete.warning') }}</p>
+        <label class="block text-xs text-gray-600">
+          {{ t('batch.delete.archiveReason') }}
+          <textarea v-model.trim="reason" rows="3" class="mt-1 w-full rounded border px-3 py-2 text-sm" />
+        </label>
       </div>
       <footer class="px-4 py-3 border-t flex items-center justify-end gap-2">
         <button class="px-3 py-2 rounded border hover:bg-gray-50" type="button" @click="emit('cancel')">{{ t('common.cancel') }}</button>
-        <button class="px-3 py-2 rounded bg-red-600 text-white hover:bg-red-700 disabled:opacity-50" type="button" :disabled="loading" @click="emit('confirm')">{{ loading ? t('common.loading') : t('common.delete') }}</button>
+        <button class="px-3 py-2 rounded bg-red-600 text-white hover:bg-red-700 disabled:opacity-50" type="button" :disabled="loading" @click="emit('confirm', reason)">{{ loading ? t('common.loading') : t('common.delete') }}</button>
       </footer>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { runDialogEnterAction, shouldRunDialogEnterAction } from '@/lib/dialogKeyboard'
 
@@ -30,13 +34,17 @@ interface BatchRef {
 }
 
 const props = defineProps<{ open: boolean, batch: BatchRef | null, loading: boolean }>()
-const emit = defineEmits(['cancel', 'confirm'])
+const emit = defineEmits<{
+  cancel: []
+  confirm: [reason: string]
+}>()
 
 const { t } = useI18n()
+const reason = ref('')
 
 function confirmFromEnter() {
   if (props.loading) return
-  emit('confirm')
+  emit('confirm', reason.value)
 }
 
 function handleEnterShortcut(event: KeyboardEvent) {
@@ -53,6 +61,7 @@ watch(
   () => props.open && Boolean(props.batch),
   (open) => {
     if (open) {
+      reason.value = ''
       window.addEventListener('keydown', handleWindowKeydown)
     } else {
       window.removeEventListener('keydown', handleWindowKeydown)

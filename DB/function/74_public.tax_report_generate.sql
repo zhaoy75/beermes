@@ -22,6 +22,8 @@ declare
   v_requested_declaration_type text;
   v_declaration_type text;
   v_declaration_reason text;
+  v_amendment_reason_code text;
+  v_allow_voided_comparison boolean := false;
   v_original_report_id uuid;
   v_previous_report_id uuid;
   v_previous_report public.tax_reports%rowtype;
@@ -53,6 +55,11 @@ begin
   v_requested_declaration_type := nullif(btrim(coalesce(p_doc ->> 'declaration_type', p_doc ->> 'declarationType')), '');
   v_declaration_type := coalesce(v_requested_declaration_type, 'on_time');
   v_declaration_reason := nullif(btrim(coalesce(p_doc ->> 'declaration_reason', p_doc ->> 'declarationReason')), '');
+  v_amendment_reason_code := nullif(btrim(coalesce(p_doc ->> 'amendment_reason_code', p_doc ->> 'amendmentReasonCode')), '');
+  v_allow_voided_comparison := coalesce(
+    nullif(coalesce(p_doc ->> 'allow_voided_comparison', p_doc ->> 'allowVoidedComparison'), '')::boolean,
+    false
+  );
   v_original_report_id := nullif(coalesce(p_doc ->> 'original_report_id', p_doc ->> 'originalReportId'), '')::uuid;
   v_previous_report_id := nullif(coalesce(p_doc ->> 'previous_report_id', p_doc ->> 'previousReportId'), '')::uuid;
   v_amendment_no := nullif(coalesce(p_doc ->> 'amendment_no', p_doc ->> 'amendmentNo'), '')::int;
@@ -95,6 +102,7 @@ begin
           and r.tax_month = v_tax_month
           and r.declaration_type = 'amended'
           and r.amendment_no = v_amendment_no
+          and r.status <> 'voided'
         for update;
       end if;
     else
@@ -106,16 +114,18 @@ begin
         and r.tax_year = v_tax_year
         and r.tax_month = v_tax_month
         and r.declaration_type in ('on_time', 'late')
+        and r.status <> 'voided'
       for update;
     end if;
   end if;
 
-  if v_existing.id is not null and v_existing.status in ('submitted', 'approved') then
+  if v_existing.id is not null and v_existing.status in ('submitted', 'approved', 'voided') then
     raise exception 'TRG004: submitted or approved tax report cannot be regenerated';
   end if;
 
   v_declaration_type := coalesce(v_requested_declaration_type, v_existing.declaration_type, 'on_time');
   v_declaration_reason := coalesce(v_declaration_reason, v_existing.declaration_reason);
+  v_amendment_reason_code := coalesce(v_amendment_reason_code, v_existing.amendment_reason_code);
   v_original_report_id := coalesce(v_original_report_id, v_existing.original_report_id);
   v_previous_report_id := coalesce(v_previous_report_id, v_existing.previous_report_id);
   v_amendment_no := coalesce(v_amendment_no, v_existing.amendment_no);
@@ -130,6 +140,14 @@ begin
 
   if v_declaration_type = 'on_time' then
     v_declaration_reason := null;
+  end if;
+
+  if v_declaration_type = 'amended' and v_amendment_reason_code is null then
+    raise exception 'TRG006: amendment_reason_code is required for amended reports';
+  end if;
+
+  if v_declaration_type <> 'amended' then
+    v_amendment_reason_code := null;
   end if;
 
   v_report_id := coalesce(v_existing.id, v_report_id, gen_random_uuid());
@@ -236,6 +254,7 @@ begin
         and r.tax_month = v_tax_month
         and r.declaration_type = 'amended'
         and r.status in ('submitted', 'approved')
+        and r.status <> 'voided'
         and r.id <> v_report_id
       order by r.amendment_no desc nulls last, r.created_at desc
       limit 1;
@@ -253,8 +272,12 @@ begin
       raise exception 'TRG006: amended comparison report was not found';
     end if;
 
-    if v_previous_report.status not in ('submitted', 'approved') then
-      raise exception 'TRG006: amended comparison report must be submitted or approved';
+    if v_previous_report.status = 'voided' and not v_allow_voided_comparison then
+      raise exception 'TRG006: voided amended comparison report requires explicit permission';
+    end if;
+
+    if v_previous_report.status not in ('submitted', 'approved', 'voided') then
+      raise exception 'TRG006: amended comparison report must be submitted, approved, or explicitly selected as voided';
     end if;
 
     if v_previous_report.tax_type <> v_tax_type
@@ -279,6 +302,7 @@ begin
         and r.tax_year = v_tax_year
         and r.tax_month = v_tax_month
         and r.declaration_type = 'amended'
+        and r.status <> 'voided'
         and r.id <> v_report_id;
     end if;
   else
@@ -288,6 +312,7 @@ begin
     v_previous_confirmed_payable_tax_amount := null;
     v_previous_confirmed_refund_tax_amount := null;
     v_correction_delta_tax_amount := null;
+    v_amendment_reason_code := null;
     v_comparison_breakdown := '[]'::jsonb;
   end if;
   v_report_files := case
@@ -860,14 +885,14 @@ begin
   if v_existing.id is null then
     insert into public.tax_reports (
       id, tenant_id, tax_type, tax_year, tax_month, status,
-      declaration_type, declaration_reason, original_report_id, previous_report_id, amendment_no,
+      declaration_type, declaration_reason, amendment_reason_code, original_report_id, previous_report_id, amendment_no,
       previous_confirmed_payable_tax_amount, previous_confirmed_refund_tax_amount, correction_delta_tax_amount,
       prior_cumulative_tax_amount_calculated, prior_cumulative_tax_amount_override, prior_cumulative_tax_amount_source,
       prior_cumulative_tax_amount_notes, prior_cumulative_tax_amount_updated_at, prior_cumulative_tax_amount_updated_by,
       total_tax_amount, volume_breakdown, comparison_breakdown, report_files, attachment_files, updated_at
     ) values (
       v_report_id, v_tenant, v_tax_type, v_tax_year, v_tax_month, v_requested_status,
-      v_declaration_type, v_declaration_reason, v_original_report_id, v_previous_report_id, v_amendment_no,
+      v_declaration_type, v_declaration_reason, v_amendment_reason_code, v_original_report_id, v_previous_report_id, v_amendment_no,
       v_previous_confirmed_payable_tax_amount, v_previous_confirmed_refund_tax_amount, v_correction_delta_tax_amount,
       v_prior_cumulative_tax_amount_calculated, v_prior_cumulative_tax_amount_override, v_prior_cumulative_tax_amount_source,
       v_prior_cumulative_tax_amount_notes,
@@ -882,6 +907,7 @@ begin
            status = v_requested_status,
            declaration_type = v_declaration_type,
            declaration_reason = v_declaration_reason,
+           amendment_reason_code = v_amendment_reason_code,
            original_report_id = v_original_report_id,
            previous_report_id = v_previous_report_id,
            amendment_no = v_amendment_no,
@@ -1017,4 +1043,4 @@ begin
   );
 end;
 $$;
-comment on function public.tax_report_generate(jsonb) is '{"version":8}';
+comment on function public.tax_report_generate(jsonb) is '{"version":9}';

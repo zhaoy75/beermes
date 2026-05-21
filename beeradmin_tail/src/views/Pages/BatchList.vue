@@ -38,6 +38,10 @@
           <div class="flex items-end">
             <button class="h-8 rounded border border-gray-300 px-2.5 text-sm hover:bg-gray-100" type="button" @click="resetFilters">{{ t('common.reset') }}</button>
           </div>
+          <label class="flex items-end gap-2 pb-1 text-sm text-gray-700">
+            <input v-model="search.showArchived" type="checkbox" class="h-4 w-4 rounded border-gray-300" />
+            <span>{{ t('batch.list.showArchived') }}</span>
+          </label>
         </div>
         <div v-if="attrSearchFields.length" class="border-t border-gray-200 pt-2">
           <div class="flex gap-2 overflow-x-auto pb-1">
@@ -148,7 +152,7 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100">
-            <tr v-for="batch in sortedBatches" :key="batch.id" class="hover:bg-gray-50">
+            <tr v-for="batch in sortedBatches" :key="batch.id" class="hover:bg-gray-50" :class="batch.archived_at ? 'bg-gray-50 text-gray-500' : ''">
               <td class="px-2 py-1.5 text-center">
                 <input
                   class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 disabled:opacity-40"
@@ -159,7 +163,12 @@
                   @change="toggleBatchSelection(batch, $event)"
                 />
               </td>
-              <td class="px-2 py-1.5 font-mono text-xs text-blue-600 hover:underline cursor-pointer" @click="goEdit(batch)">{{ batch.batch_code }}</td>
+              <td class="px-2 py-1.5 font-mono text-xs text-blue-600 hover:underline cursor-pointer" @click="goEdit(batch)">
+                {{ batch.batch_code }}
+                <span v-if="batch.archived_at" class="ml-2 rounded bg-gray-200 px-1.5 py-0.5 font-sans text-[10px] text-gray-700">
+                  {{ t('batch.list.archived') }}
+                </span>
+              </td>
               <td class="px-2 py-1.5 text-xs">
                 <span :class="statusClass(batch.status)">{{ statusLabel(batch.status) }}</span>
               </td>
@@ -253,6 +262,9 @@ interface RawBatchRow {
   created_at: string | null
   planned_start: string | null
   planned_end: string | null
+  archived_at?: string | null
+  archived_by?: string | null
+  archive_reason?: string | null
   // planned_end?: string | null
   // actual_start?: string | null
   // actual_end?: string | null
@@ -279,6 +291,7 @@ type SearchState = {
   status: string
   start: string
   end: string
+  showArchived: boolean
   attr: Record<string, string>
 }
 
@@ -342,6 +355,7 @@ const search = reactive<SearchState>({
   status: '',
   start: defaultStartDate(),
   end: '',
+  showArchived: false,
   attr: {},
 })
 const sortKey = ref<SortKey>('planned_start')
@@ -614,6 +628,9 @@ async function fetchBatches() {
     if (search.status) {
       query.eq('status', search.status)
     }
+    if (!search.showArchived) {
+      query.is('archived_at', null)
+    }
 
     const { data, error } = await query
     if (error) throw error
@@ -791,6 +808,7 @@ function resetFilters() {
   search.status = ''
   search.start = defaultStartDate()
   search.end = ''
+  search.showArchived = false
   rememberDateFilters()
   attrSearchFields.value.forEach((field) => {
     search.attr[String(field.attr_id)] = ''
@@ -805,6 +823,7 @@ const filteredBatches = computed(() => {
       || batch.batch_code.toLowerCase().includes(nameQuery)
       || batch.display_name.toLowerCase().includes(nameQuery)
     const statusMatch = !search.status || String(batch.status ?? '') === search.status
+    const archiveMatch = search.showArchived || !batch.archived_at
     const startFilter = normalizeDateOnly(search.start)
     const endFilter = normalizeDateOnly(search.end)
     const plannedStart = normalizeDateOnly(batch.planned_start)
@@ -818,7 +837,7 @@ const filteredBatches = computed(() => {
       const raw = attrValueFor(batch.id, field.attr_id)
       return matchAttrValue(raw, query, field)
     })
-    return nameMatch && statusMatch && startOk && endOk && attrMatch
+    return nameMatch && statusMatch && archiveMatch && startOk && endOk && attrMatch
   })
 })
 
@@ -1189,7 +1208,7 @@ function confirmDelete(batch: BatchRow) {
   toDelete.value = batch
 }
 
-async function deleteBatch() {
+async function deleteBatch(reason = '') {
   if (!toDelete.value) return
   if (!isAdmin.value && isRestrictedStatus(toDelete.value.status)) {
     toast.warning(t('batch.list.deleteBlocked'))
@@ -1198,8 +1217,17 @@ async function deleteBatch() {
   try {
     loading.value = true
     await ensureTenant()
-    const { error } = await supabase.from('mes_batches').delete().eq('id', toDelete.value.id)
+    const { data, error } = await supabase.rpc('batch_archive_or_delete', {
+      p_batch_id: toDelete.value.id,
+      p_reason: reason || t('batch.delete.defaultArchiveReason'),
+    })
     if (error) throw error
+    const payload = data && typeof data === 'object' ? data as Record<string, unknown> : {}
+    toast.success(
+      payload.action === 'archived'
+        ? t('batch.delete.archived')
+        : t('common.deleted'),
+    )
     toDelete.value = null
     fetchBatches()
   } catch (err) {

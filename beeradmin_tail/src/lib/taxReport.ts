@@ -11,6 +11,13 @@ export type JsonMap = Record<string, unknown>
 
 export type TaxReportRowRole = 'detail' | 'kubun_summary' | 'category_summary' | 'grand_total'
 export type TaxDeclarationType = 'on_time' | 'late' | 'amended'
+export type TaxReportStatus = 'draft' | 'stale' | 'submitted' | 'approved' | 'voided'
+export type TaxReportAmendmentReasonCode =
+  | 'batch_added_deleted'
+  | 'movement_rollback'
+  | 'movement_added'
+  | 'tax_info_correction'
+  | 'other'
 export type PriorCumulativeTaxAmountSource = 'calculated' | 'manual_override'
 
 export type TaxReportFileType =
@@ -113,6 +120,7 @@ export interface TaxReportRow {
   status: string
   declaration_type: TaxDeclarationType
   declaration_reason: string | null
+  amendment_reason_code: TaxReportAmendmentReasonCode | string | null
   original_report_id: string | null
   previous_report_id: string | null
   amendment_no: number | null
@@ -130,6 +138,10 @@ export interface TaxReportRow {
   comparison_breakdown: TaxReportComparisonItem[]
   report_files: TaxReportStoredFile[]
   attachment_files: string[]
+  voided_at: string | null
+  voided_by: string | null
+  void_reason: string | null
+  void_source: string | null
   created_at: string | null
   updated_at: string | null
 }
@@ -725,6 +737,7 @@ export function normalizeReport(row: JsonMap): TaxReportRow {
     status: toNullableString(row.status) ?? 'draft',
     declaration_type: declarationType,
     declaration_reason: toNullableString(row.declaration_reason),
+    amendment_reason_code: toNullableString(row.amendment_reason_code),
     original_report_id: toNullableString(row.original_report_id),
     previous_report_id: toNullableString(row.previous_report_id),
     amendment_no: toNullableNumber(row.amendment_no),
@@ -744,6 +757,10 @@ export function normalizeReport(row: JsonMap): TaxReportRow {
     comparison_breakdown: normalizeComparisonBreakdown(row.comparison_breakdown),
     report_files: normalizeStoredFiles(row.report_files),
     attachment_files: attachments.map((file: unknown) => String(file)),
+    voided_at: toNullableString(row.voided_at),
+    voided_by: toNullableString(row.voided_by),
+    void_reason: toNullableString(row.void_reason),
+    void_source: toNullableString(row.void_source),
     created_at: toNullableString(row.created_at),
     updated_at: toNullableString(row.updated_at),
   }

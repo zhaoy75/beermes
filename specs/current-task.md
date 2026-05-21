@@ -1,42 +1,70 @@
 # Current Task
 
 ## Goal
-- Make `年間課税概要` use the Japanese tax-year period from April through March.
+- Implement the amended alcohol tax report (`修正酒税申告書`) design from `specs/tax-report-amendment-grand-design.md`.
 
 ## Scope
-- Query annual summary data from April 1 of the selected year through March 31 of the following year.
-- Render monthly chart data in April-to-March order: `4,5,6,7,8,9,10,11,12,1,2,3`.
-- Render batch breakdown month groups in the same April-to-March order.
-- Keep existing tax/category calculation logic unchanged.
+- Add audited cancellation (`取消済み` / `voided`) for submitted and approved tax reports.
+- Keep hard delete only for draft/stale tax reports through a dedicated RPC.
+- Add amendment reason codes and pass them from the UI into report generation.
+- Allow amended draft generation for negative tax deltas while keeping submit/approve blocked.
+- Integrate the existing batch tax correction workflow into the amended report creation flow.
+- Archive tax-referenced batches instead of physically deleting their history.
+- Ignore voided reports for active tax locks, active uniqueness, and normal generation lookup.
+- Allow explicit controlled movement rollback to bypass the normal submitted/approved tax lock.
 
 ## Non-Goals
-- Do not change database schema or APIs.
-- Do not change tax-rate, category, quantity, or money calculations.
-- Do not change other report pages.
-- Do not change locale text.
+- Do not implement the future correction-claim (`更正の請求`) submission workflow.
+- Do not physically delete submitted/approved tax reports.
+- Do not change official XML calculation formulas.
+- Do not refactor unrelated batch, inventory, or report editor behavior.
 
 ## Affected Files
 - `specs/current-task.md`
-- `beeradmin_tail/src/views/Pages/TaxYearSummary.vue`
+- `specs/tax-report-amendment-grand-design.md`
+- `DB/ddl/taxreport.sql`
+- `DB/ddl/mes_batches.sql`
+- `DB/function/74_public.tax_report_generate.sql`
+- `DB/function/75_public.tax_report_set_status.sql`
+- `DB/function/76_public.tax_report_mark_stale_for_movement.sql`
+- `DB/function/48_public.product_move_rollback.sql`
+- `DB/function/12_public.batch_search.sql`
+- new tax report/batch RPC files
+- `beeradmin_tail/src/lib/taxReport.ts`
+- `beeradmin_tail/src/views/Pages/TaxReport.vue`
+- `beeradmin_tail/src/views/Pages/TaxReportEditor.vue`
+- `beeradmin_tail/src/views/Pages/BatchList.vue`
+- `beeradmin_tail/src/views/Pages/components/BatchDeleteDialog.vue`
+- locale files
 
 ## Data Model / API Changes
-- No database schema changes.
-- No application API changes.
-- Frontend query date range and display ordering only.
+- Add `tax_reports.status = 'voided'` plus void audit fields.
+- Add `tax_reports.amendment_reason_code`.
+- Change tax report active unique indexes to exclude `voided`.
+- Add `tax_report_void(p_tax_report_id uuid, p_reason text)`.
+- Add `tax_report_delete_draft(p_tax_report_id uuid)`.
+- Extend `tax_report_generate(p_doc jsonb)` with amendment reason code and voided comparison controls.
+- Extend `tax_report_mark_stale_for_movement` with an explicit controlled rollback flag.
+- Add `mes_batches` archive metadata and a batch archive RPC.
 
 ## Validation Plan
-- Run `git diff --check -- specs/current-task.md beeradmin_tail/src/views/Pages/TaxYearSummary.vue`.
-- Run `npm run type-check` in `beeradmin_tail`.
-- Run focused ESLint for `TaxYearSummary.vue`.
+- Run `git diff --check`.
+- Run frontend type-check.
+- Run focused lint for edited frontend files where possible.
+- SQL validation is limited to static review unless a local database is available.
 
 ## Final Decisions
-- Treated the selected year as the Japanese tax-year start year for `年間課税概要`.
-- Changed the `inv_movements` query window from calendar year to April 1 through the following April 1.
-- Reused the shared April-to-March month order helper for chart series and batch month groups.
-- Kept tax, category, quantity, and money calculations unchanged.
+- Implement in backend-first order: schema/RPCs, tax generation/status rules, then frontend UI.
+- Preserve audit history instead of deleting confirmed tax records.
+- Use dedicated RPCs for confirmed tax report cancellation and draft/stale physical delete.
+- Integrate the tax-info correction flow by routing `tax_info_correction` amendment creation into the existing correction panel on the confirmed comparison report.
+- Use batch archive metadata for referenced batches and hide archived batches by default.
 
 ## Validation Results
-- `git diff --check -- specs/current-task.md beeradmin_tail/src/views/Pages/TaxYearSummary.vue` passed.
+- `node -e "JSON.parse(...ja.json); JSON.parse(...en.json)"` passed.
+- `git diff --check -- <changed implementation files>` passed.
+- Whole-repo `git diff --check` is blocked by an unrelated existing `todo.txt` blank line at EOF.
 - `npm run type-check` passed in `beeradmin_tail`.
-- `npx eslint src/views/Pages/TaxYearSummary.vue --no-fix` passed.
-- Unit tests were not run because `beeradmin_tail/package.json` does not define a unit test script.
+- Focused `npx eslint` passed for edited frontend files.
+- `npm run build` passed in `beeradmin_tail`; existing CSS minification warnings remain unrelated.
+- No unit test script is defined in `beeradmin_tail/package.json`.

@@ -38,6 +38,9 @@ CREATE TABLE public.mes_batches (
 	product_name text NULL,
 	actual_yield numeric NULL,
 	actual_yield_uom uuid NULL,
+	archived_at timestamptz NULL,
+	archived_by uuid NULL,
+	archive_reason text NULL,
 	CONSTRAINT mes_batches_pkey PRIMARY KEY (id)
 );
 CREATE INDEX idx_mes_batches_created_at ON public.mes_batches USING btree (created_at);
@@ -62,6 +65,25 @@ ALTER TABLE public.mes_batches ADD CONSTRAINT mes_batches_recipe_id_fkey FOREIGN
 -- public.mes_batches foreign keys
 
 ALTER TABLE public.mes_batches ADD CONSTRAINT mes_batches_recipe_id_fkey FOREIGN KEY (recipe_id) REFERENCES public.mes_recipes(id);
+
+alter table public.mes_batches
+  add column if not exists archived_at timestamptz,
+  add column if not exists archived_by uuid,
+  add column if not exists archive_reason text;
+
+alter table public.mes_batches
+  drop constraint if exists mes_batches_archive_shape_check;
+
+alter table public.mes_batches
+  add constraint mes_batches_archive_shape_check
+  check (
+    archived_at is null
+    or nullif(btrim(coalesce(archive_reason, '')), '') is not null
+  ) not valid;
+
+create index if not exists idx_mes_batches_archived_at
+  on public.mes_batches (tenant_id, archived_at)
+  where archived_at is not null;
 
 create table if not exists mes_batch_steps (
   id uuid primary key default gen_random_uuid(),

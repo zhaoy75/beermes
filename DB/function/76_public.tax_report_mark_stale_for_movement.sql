@@ -1,4 +1,7 @@
-create or replace function public.tax_report_mark_stale_for_movement(p_movement_id uuid)
+create or replace function public.tax_report_mark_stale_for_movement(
+  p_movement_id uuid,
+  p_allow_confirmed boolean
+)
 returns int
 language plpgsql
 security invoker
@@ -26,12 +29,13 @@ begin
   order by r.tax_year desc, r.tax_month desc
   limit 1;
 
-  if v_locked_report is not null then
+  if v_locked_report is not null and not coalesce(p_allow_confirmed, false) then
     raise exception 'TRM002: movement is locked by tax report (%)', v_locked_report;
   end if;
 
   update public.tax_reports r
-     set status = 'stale'
+     set status = 'stale',
+         updated_at = now()
    where r.tenant_id = v_tenant
      and r.status = 'draft'
      and exists (
@@ -46,4 +50,15 @@ begin
   return v_count;
 end;
 $$;
-comment on function public.tax_report_mark_stale_for_movement(uuid) is '{"version":1}';
+comment on function public.tax_report_mark_stale_for_movement(uuid, boolean) is '{"version":1}';
+
+create or replace function public.tax_report_mark_stale_for_movement(p_movement_id uuid)
+returns int
+language plpgsql
+security invoker
+as $$
+begin
+  return public.tax_report_mark_stale_for_movement(p_movement_id, false);
+end;
+$$;
+comment on function public.tax_report_mark_stale_for_movement(uuid) is '{"version":2}';

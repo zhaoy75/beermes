@@ -317,6 +317,8 @@
       "abvLabel": "Actual ABV",
       "startDate": "Start date",
       "endDate": "End date",
+      "showArchived": "Show archived",
+      "archived": "Archived",
       "showing": "Showing {count} / {total} batches",
       "tableTitle": "Batch Table",
       "colBatchCode": "Batch code",
@@ -372,7 +374,10 @@
     "delete": {
       "title": "Delete Batch",
       "confirm": "Delete batch {code}? This action cannot be undone.",
-      "warning": "Associated step records will also be removed."
+      "warning": "Batches referenced by movements or tax history will be archived instead of physically deleted.",
+      "archiveReason": "Archive reason",
+      "defaultArchiveReason": "Archived from the batch delete action",
+      "archived": "Batch archived."
     },
     "summary": {
       "title": "Batch {code} Summary",
@@ -3161,14 +3166,17 @@
       "new": "Create report",
       "view": "View",
       "createXml": "Create XML",
-      "downloadXml": "Download XML"
+      "downloadXml": "Download XML",
+      "createAmended": "Create amended return",
+      "void": "Void"
     },
     "filters": {
       "taxType": "Tax type",
       "taxYear": "Tax year",
       "taxMonth": "Month",
       "declarationType": "Declaration type",
-      "status": "Status"
+      "status": "Status",
+      "showVoided": "Show voided"
     },
     "card": {
       "taxType": "Tax type",
@@ -3191,6 +3199,7 @@
       "taxMonth": "Month",
       "declarationType": "Declaration type",
       "declarationReason": "Reason",
+      "amendmentReasonCode": "Amendment reason",
       "originalReport": "Original/previous report",
       "status": "Status",
       "totalTax": "Total tax amount",
@@ -3205,10 +3214,19 @@
     "deleteConfirm": "Delete the tax report for {period}? This action cannot be undone.",
     "deleted": "Tax report deleted.",
     "deleteFailed": "Failed to delete tax report: {message}",
+    "voided": "Tax report voided.",
+    "voidFailed": "Failed to void tax report: {message}",
+    "voidPrompt": {
+      "title": "Void tax report",
+      "message": "Void the submitted/approved report for {period}. The report record and files are retained for audit.",
+      "reason": "Void reason",
+      "reasonRequired": "Enter a void reason."
+    },
     "createPrompt": {
       "title": "Create tax report",
       "subtitle": "Select the tax type and reporting period before generating.",
       "selectOriginal": "Select a submitted or approved report",
+      "selectAmendmentReason": "Select amendment reason",
       "confirm": "Generate"
     },
     "templateMissing": "Template file is not available for XML generation.",
@@ -3223,6 +3241,13 @@
       "on_time": "On-time return",
       "late": "Late return",
       "amended": "Amended return"
+    },
+    "amendmentReasonMap": {
+      "batch_added_deleted": "Batch added/deleted",
+      "movement_rollback": "Movement rollback",
+      "movement_added": "Movement added",
+      "tax_info_correction": "Category / ABV correction",
+      "other": "Other"
     },
     "movementTypeMap": {
       "production_receipt": "Production",
@@ -3263,7 +3288,8 @@
       "draft": "Draft",
       "stale": "Regenerate",
       "submitted": "Submitted",
-      "approved": "Approved"
+      "approved": "Approved",
+      "voided": "Voided"
     },
     "errors": {
       "taxTypeRequired": "Tax type is required.",
@@ -3272,12 +3298,14 @@
       "statusRequired": "Status is required.",
       "breakdownRequired": "Reportable movement data is required.",
       "declarationReasonRequired": "Reason is required for late or amended returns.",
+      "amendmentReasonRequired": "Select an amendment reason.",
       "originalReportRequired": "Select the submitted or approved report to amend.",
       "baseDeclarationLocked": "A submitted or approved base declaration already exists for this period.",
       "noAmendmentDifference": "The amended return has no differences from the selected report.",
       "negativeAmendmentDelta": "This amendment reduces tax and may require a correction claim workflow.",
       "priorCumulativeOverrideInvalid": "The prior cumulative override amount must be a non-negative whole yen amount.",
-      "priorCumulativeOverrideNotesRequired": "Enter notes when using a cumulative amount that differs from the calculated value."
+      "priorCumulativeOverrideNotesRequired": "Enter notes when using a cumulative amount that differs from the calculated value.",
+      "voidedImmutable": "Voided reports cannot be changed."
     }
   },
   "taxReportEditor": {

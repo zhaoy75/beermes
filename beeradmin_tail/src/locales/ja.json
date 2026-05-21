@@ -317,6 +317,8 @@
       "abvLabel": "実績ABV",
       "startDate": "開始日",
       "endDate": "終了日",
+      "showArchived": "アーカイブ済みを表示",
+      "archived": "アーカイブ済み",
       "showing": "{total}件中{count}件を表示",
       "tableTitle": "バッチ一覧",
       "colBatchCode": "バッチコード",
@@ -372,7 +374,10 @@
     "delete": {
       "title": "バッチ削除",
       "confirm": "バッチ {code} を削除しますか？ この操作は元に戻せません。",
-      "warning": "関連する工程ステップも削除されます。"
+      "warning": "税務履歴や移動に参照されている場合は削除せずアーカイブします。",
+      "archiveReason": "アーカイブ理由",
+      "defaultArchiveReason": "バッチ削除操作によるアーカイブ",
+      "archived": "バッチをアーカイブしました。"
     },
     "summary": {
       "title": "バッチ {code} サマリー",
@@ -3156,14 +3161,17 @@
       "new": "申告書作成",
       "view": "参照",
       "createXml": "XML生成",
-      "downloadXml": "XMLダウンロード"
+      "downloadXml": "XMLダウンロード",
+      "createAmended": "修正申告書を作成",
+      "void": "取消"
     },
     "filters": {
       "taxType": "課税種別",
       "taxYear": "年",
       "taxMonth": "月",
       "declarationType": "申告区分",
-      "status": "ステータス"
+      "status": "ステータス",
+      "showVoided": "取消済みを表示"
     },
     "card": {
       "taxType": "課税種別",
@@ -3186,6 +3194,7 @@
       "taxMonth": "月",
       "declarationType": "申告区分",
       "declarationReason": "理由",
+      "amendmentReasonCode": "修正理由",
       "originalReport": "元申告",
       "status": "ステータス",
       "totalTax": "酒税額合計",
@@ -3200,10 +3209,19 @@
     "deleteConfirm": "{period} の申告を削除しますか？この操作は元に戻せません。",
     "deleted": "申告を削除しました。",
     "deleteFailed": "申告の削除に失敗しました: {message}",
+    "voided": "申告を取消しました。",
+    "voidFailed": "申告の取消に失敗しました: {message}",
+    "voidPrompt": {
+      "title": "申告の取消",
+      "message": "{period} の提出済み/承認済み申告を取消します。申告記録とファイルは監査用に保持されます。",
+      "reason": "取消理由",
+      "reasonRequired": "取消理由を入力してください。"
+    },
     "createPrompt": {
       "title": "申告書作成",
       "subtitle": "課税種別と対象期間を選択してください。",
       "selectOriginal": "提出済みまたは承認済みの申告を選択",
+      "selectAmendmentReason": "修正理由を選択",
       "confirm": "生成"
     },
     "templateMissing": "XMLテンプレートが見つかりません。",
@@ -3218,6 +3236,13 @@
       "on_time": "期限内申告書",
       "late": "期限後申告書",
       "amended": "修正申告書"
+    },
+    "amendmentReasonMap": {
+      "batch_added_deleted": "バッチ追加・削除",
+      "movement_rollback": "移入出取消",
+      "movement_added": "移入出追加",
+      "tax_info_correction": "酒類分類・ABV訂正",
+      "other": "その他"
     },
     "movementTypeMap": {
       "production_receipt": "生産",
@@ -3258,7 +3283,8 @@
       "draft": "下書き",
       "stale": "要再生成",
       "submitted": "提出済み",
-      "approved": "承認済み"
+      "approved": "承認済み",
+      "voided": "取消済み"
     },
     "errors": {
       "taxTypeRequired": "課税種別は必須です。",
@@ -3267,12 +3293,14 @@
       "statusRequired": "ステータスは必須です。",
       "breakdownRequired": "申告対象データの集計が必要です。",
       "declarationReasonRequired": "期限後申告または修正申告の理由は必須です。",
+      "amendmentReasonRequired": "修正理由を選択してください。",
       "originalReportRequired": "修正対象の提出済みまたは承認済み申告を選択してください。",
       "baseDeclarationLocked": "この期間には提出済みまたは承認済みの通常申告が既にあります。",
       "noAmendmentDifference": "選択した申告との差異がないため修正申告を作成できません。",
       "negativeAmendmentDelta": "修正後の税額が減少します。更正の請求ワークフローが必要な可能性があります。",
       "priorCumulativeOverrideInvalid": "前月までの当年度酒税累計額の上書き金額は0以上の整数で入力してください。",
-      "priorCumulativeOverrideNotesRequired": "計算値と異なる累計額を使用する場合は理由・メモを入力してください。"
+      "priorCumulativeOverrideNotesRequired": "計算値と異なる累計額を使用する場合は理由・メモを入力してください。",
+      "voidedImmutable": "取消済み申告は変更できません。"
     }
   },
   "taxReportEditor": {

@@ -7,6 +7,7 @@ create table if not exists tax_reports (
   status text not null default 'draft',
   declaration_type text not null default 'on_time',
   declaration_reason text,
+  amendment_reason_code text,
   original_report_id uuid,
   previous_report_id uuid,
   amendment_no int,
@@ -24,11 +25,23 @@ create table if not exists tax_reports (
   comparison_breakdown jsonb default '[]'::jsonb,
   report_files jsonb default '[]'::jsonb,
   attachment_files jsonb default '[]'::jsonb,
+  voided_at timestamptz,
+  voided_by uuid,
+  void_reason text,
+  void_source text,
   updated_at timestamptz default now(),
   created_at timestamptz default now(),
-  constraint tax_reports_status_check check (status in ('draft','stale','submitted','approved')),
+  constraint tax_reports_status_check check (status in ('draft','stale','submitted','approved','voided')),
   constraint tax_reports_month_check check (tax_month between 1 and 12),
   constraint tax_reports_declaration_type_check check (declaration_type in ('on_time','late','amended')),
+  constraint tax_reports_amendment_reason_check check (
+    declaration_type <> 'amended'
+    or nullif(btrim(coalesce(amendment_reason_code, '')), '') is not null
+  ),
+  constraint tax_reports_void_shape_check check (
+    status <> 'voided'
+    or (voided_at is not null and nullif(btrim(coalesce(void_reason, '')), '') is not null)
+  ),
   constraint tax_reports_prior_cumulative_source_check check (prior_cumulative_tax_amount_source in ('calculated','manual_override')),
   constraint tax_reports_prior_cumulative_amount_check check (
     prior_cumulative_tax_amount_calculated is null or prior_cumulative_tax_amount_calculated >= 0
@@ -55,6 +68,7 @@ create table if not exists tax_reports (
 alter table public.tax_reports
   add column if not exists declaration_type text not null default 'on_time',
   add column if not exists declaration_reason text,
+  add column if not exists amendment_reason_code text,
   add column if not exists original_report_id uuid,
   add column if not exists previous_report_id uuid,
   add column if not exists amendment_no int,
@@ -68,6 +82,10 @@ alter table public.tax_reports
   add column if not exists prior_cumulative_tax_amount_updated_at timestamptz,
   add column if not exists prior_cumulative_tax_amount_updated_by uuid,
   add column if not exists comparison_breakdown jsonb default '[]'::jsonb,
+  add column if not exists voided_at timestamptz,
+  add column if not exists voided_by uuid,
+  add column if not exists void_reason text,
+  add column if not exists void_source text,
   add column if not exists updated_at timestamptz default now();
 
 alter table public.tax_reports
@@ -75,7 +93,7 @@ alter table public.tax_reports
 
 alter table public.tax_reports
   add constraint tax_reports_status_check
-  check (status in ('draft','stale','submitted','approved'));
+  check (status in ('draft','stale','submitted','approved','voided'));
 
 alter table public.tax_reports
   drop constraint if exists tax_reports_declaration_type_check;
@@ -83,6 +101,26 @@ alter table public.tax_reports
 alter table public.tax_reports
   add constraint tax_reports_declaration_type_check
   check (declaration_type in ('on_time','late','amended'));
+
+alter table public.tax_reports
+  drop constraint if exists tax_reports_amendment_reason_check;
+
+alter table public.tax_reports
+  add constraint tax_reports_amendment_reason_check
+  check (
+    declaration_type <> 'amended'
+    or nullif(btrim(coalesce(amendment_reason_code, '')), '') is not null
+  ) not valid;
+
+alter table public.tax_reports
+  drop constraint if exists tax_reports_void_shape_check;
+
+alter table public.tax_reports
+  add constraint tax_reports_void_shape_check
+  check (
+    status <> 'voided'
+    or (voided_at is not null and nullif(btrim(coalesce(void_reason, '')), '') is not null)
+  ) not valid;
 
 alter table public.tax_reports
   drop constraint if exists tax_reports_prior_cumulative_source_check;
@@ -128,13 +166,25 @@ alter table public.tax_reports
 alter table public.tax_reports
   drop constraint if exists tax_reports_tenant_id_tax_year_tax_month_key;
 
-create unique index if not exists tax_reports_base_declaration_unique
-  on public.tax_reports (tenant_id, tax_type, tax_year, tax_month)
-  where declaration_type in ('on_time', 'late');
+drop index if exists public.tax_reports_base_declaration_unique;
 
-create unique index if not exists tax_reports_amended_declaration_unique
+create unique index tax_reports_base_declaration_unique
+  on public.tax_reports (tenant_id, tax_type, tax_year, tax_month)
+  where declaration_type in ('on_time', 'late') and status <> 'voided';
+
+drop index if exists public.tax_reports_amended_declaration_unique;
+
+create unique index tax_reports_amended_declaration_unique
   on public.tax_reports (tenant_id, tax_type, tax_year, tax_month, amendment_no)
-  where declaration_type = 'amended';
+  where declaration_type = 'amended' and status <> 'voided';
+
+create index if not exists idx_tax_reports_previous_report
+  on public.tax_reports (tenant_id, previous_report_id)
+  where previous_report_id is not null;
+
+create index if not exists idx_tax_reports_original_report
+  on public.tax_reports (tenant_id, original_report_id)
+  where original_report_id is not null;
 
 create table if not exists public.tax_batch_corrections (
   id uuid primary key default gen_random_uuid(),

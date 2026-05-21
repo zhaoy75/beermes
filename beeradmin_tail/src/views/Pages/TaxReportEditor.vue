@@ -15,7 +15,7 @@
             <button
               type="button"
               class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700 disabled:opacity-50"
-              :disabled="saving || generating || loadingInitial"
+              :disabled="saving || generating || loadingInitial || savedReportStatus === 'voided'"
               @click="saveReport"
             >
               {{ saving ? t('common.saving') : t('common.save') }}
@@ -75,7 +75,7 @@
               <label class="mb-1 block text-sm text-gray-600">
                 {{ t('taxReport.form.status') }}<span class="text-red-600">*</span>
               </label>
-              <select v-model="form.status" class="h-[40px] w-full rounded border bg-white px-3" :disabled="!editing">
+              <select v-model="form.status" class="h-[40px] w-full rounded border bg-white px-3" :disabled="!editing || savedReportStatus === 'voided'">
                 <option v-for="status in statusOptions" :key="status" :value="status">{{ statusLabel(status) }}</option>
               </select>
               <p v-if="errors.status" class="mt-1 text-xs text-red-600">{{ errors.status }}</p>
@@ -90,11 +90,15 @@
                 v-model="form.declaration_reason"
                 rows="3"
                 class="w-full rounded border px-3 py-2 disabled:bg-gray-50"
-                :disabled="savedReportStatus === 'submitted' || savedReportStatus === 'approved'"
+                :disabled="savedReportStatus === 'submitted' || savedReportStatus === 'approved' || savedReportStatus === 'voided'"
               />
               <p v-if="errors.declaration_reason" class="mt-1 text-xs text-red-600">{{ errors.declaration_reason }}</p>
             </div>
             <div v-if="form.declaration_type === 'amended'" class="space-y-2 text-sm">
+              <div class="rounded border border-gray-200 p-3">
+                <div class="text-xs text-gray-500">{{ t('taxReport.form.amendmentReasonCode') }}</div>
+                <div class="font-medium">{{ amendmentReasonLabel(form.amendment_reason_code) || '—' }}</div>
+              </div>
               <div class="rounded border border-gray-200 p-3">
                 <div class="text-xs text-gray-500">{{ t('taxReportEditor.amendment.amendmentNo') }}</div>
                 <div class="font-medium">{{ form.amendment_no || '—' }}</div>
@@ -1467,6 +1471,7 @@ import {
   lia110KubunCodeForItem,
   sortTaxVolumeItems,
   summaryItemsFromBreakdown,
+  type TaxReportAmendmentReasonCode,
   type TaxDeclarationType,
   type TaxReportComparisonItem,
   type PriorCumulativeReportPeriod,
@@ -1570,9 +1575,9 @@ interface BeerCategoryOption {
 }
 
 const TABLE = 'tax_reports'
-const REPORT_SELECT = 'id, tax_type, tax_year, tax_month, status, declaration_type, declaration_reason, original_report_id, previous_report_id, amendment_no, previous_confirmed_payable_tax_amount, previous_confirmed_refund_tax_amount, correction_delta_tax_amount, prior_cumulative_tax_amount_calculated, prior_cumulative_tax_amount_override, prior_cumulative_tax_amount_source, prior_cumulative_tax_amount_notes, prior_cumulative_tax_amount_updated_at, prior_cumulative_tax_amount_updated_by, total_tax_amount, volume_breakdown, comparison_breakdown, report_files, attachment_files, created_at, updated_at'
+const REPORT_SELECT = 'id, tax_type, tax_year, tax_month, status, declaration_type, declaration_reason, amendment_reason_code, original_report_id, previous_report_id, amendment_no, previous_confirmed_payable_tax_amount, previous_confirmed_refund_tax_amount, correction_delta_tax_amount, prior_cumulative_tax_amount_calculated, prior_cumulative_tax_amount_override, prior_cumulative_tax_amount_source, prior_cumulative_tax_amount_notes, prior_cumulative_tax_amount_updated_at, prior_cumulative_tax_amount_updated_by, total_tax_amount, volume_breakdown, comparison_breakdown, report_files, attachment_files, voided_at, voided_by, void_reason, void_source, created_at, updated_at'
 const TAX_REPORT_REDIRECT_ERROR_TOAST_KEY = 'beeradmin.taxReport.redirectErrorToast'
-const STATUS_OPTIONS = ['draft', 'stale', 'submitted', 'approved'] as const
+const STATUS_OPTIONS = ['draft', 'stale', 'submitted', 'approved', 'voided'] as const
 type TaxReportStatus = (typeof STATUS_OPTIONS)[number]
 const TAX_TYPE_OPTIONS = ['monthly'] as const
 const PREVIEW_PAGE_WIDTH_MM = 297
@@ -1638,6 +1643,7 @@ const form = reactive({
   status: 'draft',
   declaration_type: 'on_time' as TaxDeclarationType,
   declaration_reason: '',
+  amendment_reason_code: '' as TaxReportAmendmentReasonCode | '',
   original_report_id: '',
   previous_report_id: '',
   amendment_no: null as number | null,
@@ -1703,7 +1709,11 @@ const correctionForm = reactive({
 
 const editing = computed(() => typeof route.params.id === 'string' && route.params.id.length > 0)
 const pageTitle = computed(() => (editing.value ? t('taxReportEditor.editTitle') : t('taxReportEditor.newTitle')))
-const statusOptions = STATUS_OPTIONS
+const statusOptions = computed(() =>
+  savedReportStatus.value === 'voided'
+    ? STATUS_OPTIONS
+    : STATUS_OPTIONS.filter((status) => status !== 'voided'),
+)
 const taxTypeOptions = TAX_TYPE_OPTIONS
 const monthOptions = computed(() => [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3])
 const editorModes = computed<Array<{ id: EditorMode; label: string }>>(() => [
@@ -1846,7 +1856,8 @@ const exportExemptTableRows = computed<MovementTableRow[]>(() =>
 const canEditPriorCumulativeOverride = computed(() =>
   canOverridePriorCumulative.value &&
   savedReportStatus.value !== 'submitted' &&
-  savedReportStatus.value !== 'approved',
+  savedReportStatus.value !== 'approved' &&
+  savedReportStatus.value !== 'voided',
 )
 const canCreateBatchCorrection = computed(() =>
   Boolean(form.id) && (savedReportStatus.value === 'submitted' || savedReportStatus.value === 'approved'),
@@ -2045,6 +2056,14 @@ function declarationTypeLabel(type: string, amendmentNo?: number | null) {
   const text = typeof label === 'string' ? label : type
   if (type === 'amended' && Number.isFinite(amendmentNo)) return `${text} #${amendmentNo}`
   return text
+}
+
+function amendmentReasonLabel(reasonCode: string | null | undefined) {
+  if (!reasonCode) return ''
+  const map = tm('taxReport.amendmentReasonMap')
+  if (!map || typeof map !== 'object') return reasonCode
+  const label = (map as Record<string, unknown>)[reasonCode]
+  return typeof label === 'string' ? label : reasonCode
 }
 
 function taxEventLabel(value: string | null | undefined) {
@@ -2583,6 +2602,7 @@ function applySavedReport(row: JsonMap) {
   form.status = normalized.status
   form.declaration_type = normalized.declaration_type
   form.declaration_reason = normalized.declaration_reason ?? ''
+  form.amendment_reason_code = (normalized.amendment_reason_code as TaxReportAmendmentReasonCode | null) ?? ''
   form.original_report_id = normalized.original_report_id ?? ''
   form.previous_report_id = normalized.previous_report_id ?? ''
   form.amendment_no = normalized.amendment_no
@@ -2873,6 +2893,7 @@ async function createAmendedReportFromCorrections() {
         status: 'draft',
         declaration_type: 'amended',
         declaration_reason: correctionAmendmentReason(),
+        amendment_reason_code: 'tax_info_correction',
         original_report_id: form.original_report_id || null,
         previous_report_id: form.id,
         amendment_no: existingNormalized?.amendment_no ?? null,
@@ -2924,6 +2945,8 @@ async function generateReportForPeriod(
         status: options.status ?? 'draft',
         declaration_type: form.declaration_type,
         declaration_reason: form.declaration_reason.trim() || null,
+        amendment_reason_code: form.declaration_type === 'amended' ? form.amendment_reason_code || null : null,
+        allow_voided_comparison: route.query.allowVoidedComparison === 'true',
         original_report_id: form.original_report_id || null,
         previous_report_id: form.previous_report_id || null,
         amendment_no: form.amendment_no,
@@ -3003,6 +3026,9 @@ function validateForm(targetStatus = form.status) {
   if (form.declaration_type === 'amended') {
     if (!form.previous_report_id && !form.original_report_id) {
       errors.original_report_id = t('taxReport.errors.originalReportRequired')
+    }
+    if (!form.amendment_reason_code) {
+      errors.amendment_reason_code = t('taxReport.errors.amendmentReasonRequired')
     }
     if (comparisonBreakdown.value.length === 0 || !comparisonBreakdown.value.some((item) => item.changed)) {
       errors.comparison = t('taxReport.errors.noAmendmentDifference')
@@ -3157,6 +3183,11 @@ async function saveReport() {
     const requestedStatus = form.status
     if (!isTaxReportStatus(requestedStatus)) {
       errors.status = t('taxReport.errors.statusRequired')
+      return
+    }
+
+    if (savedReportStatus.value === 'voided') {
+      toast.info(t('taxReport.errors.voidedImmutable'))
       return
     }
 
@@ -3388,8 +3419,11 @@ async function initializeNewReport() {
     ? routeDeclarationType
     : 'on_time'
   form.declaration_reason = typeof route.query.declarationReason === 'string' ? route.query.declarationReason : ''
+  form.amendment_reason_code = typeof route.query.amendmentReasonCode === 'string'
+    ? (route.query.amendmentReasonCode as TaxReportAmendmentReasonCode)
+    : ''
   form.original_report_id = typeof route.query.originalReportId === 'string' ? route.query.originalReportId : ''
-  form.previous_report_id = ''
+  form.previous_report_id = typeof route.query.previousReportId === 'string' ? route.query.previousReportId : ''
   form.amendment_no = null
   form.previous_confirmed_payable_tax_amount = null
   form.previous_confirmed_refund_tax_amount = null
@@ -3429,6 +3463,9 @@ onMounted(async () => {
       await initializeNewReport()
     }
     await refreshReductionPreview()
+    if (route.query.correctionMode === 'tax_info_correction' && canCreateBatchCorrection.value) {
+      openCorrectionForm()
+    }
     await fitPreviewToWidthWhenVisible()
   } catch (err) {
     console.error(err)

@@ -29,6 +29,10 @@ begin
   from public.mes_batches b
   where b.tenant_id = v_tenant
     and ((p_filter ->> 'status') is null or b.status::text = (p_filter ->> 'status'))
+    and (
+      coalesce(nullif(p_filter ->> 'include_archived', '')::boolean, false)
+      or b.archived_at is null
+    )
     and ((p_filter ->> 'recipe_id') is null or b.recipe_id = (p_filter ->> 'recipe_id')::uuid)
     and (nullif(p_filter ->> 'planned_from', '') is null or b.planned_start >= nullif(p_filter ->> 'planned_from', '')::date::timestamptz)
     and (nullif(p_filter ->> 'planned_to', '') is null or b.planned_start < (nullif(p_filter ->> 'planned_to', '')::date + 1)::timestamptz)
@@ -37,4 +41,4 @@ begin
   limit v_limit offset v_offset;
 end;
 $$;
-comment on function public.batch_search(jsonb) is '{"version":1}';
+comment on function public.batch_search(jsonb) is '{"version":2}';

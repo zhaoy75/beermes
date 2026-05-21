@@ -148,7 +148,7 @@ begin
     raise exception 'PMR004: product movement lot edge not found';
   end if;
 
-  perform public.tax_report_mark_stale_for_movement(v_target_movement_id);
+  perform public.tax_report_mark_stale_for_movement(v_target_movement_id, true);
 
   v_restore_source_inventory := v_target_intent <> 'RETURN_FROM_CUSTOMER';
 
@@ -544,4 +544,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_move_rollback(jsonb) is '{"version":1}';
+comment on function public.product_move_rollback(jsonb) is '{"version":2}';

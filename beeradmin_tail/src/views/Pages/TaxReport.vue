@@ -71,6 +71,10 @@
                 <option v-for="status in statusOptions" :key="status" :value="status">{{ statusLabel(status) }}</option>
               </select>
             </div>
+            <label class="flex items-end gap-2 pb-2 text-sm text-gray-700">
+              <input v-model="showVoidedReports" type="checkbox" class="h-4 w-4 rounded border-gray-300" />
+              <span>{{ t('taxReport.filters.showVoided') }}</span>
+            </label>
           </form>
         </section>
 
@@ -177,7 +181,7 @@
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
-              <tr v-for="row in visibleReportRows" :key="row.id" class="align-top">
+              <tr v-for="row in visibleReportRows" :key="row.id" class="align-top" :class="row.status === 'voided' ? 'bg-gray-50 text-gray-500' : ''">
                 <td class="px-3 py-3 text-gray-700">{{ taxTypeLabel(row.tax_type) }}</td>
                 <td class="px-3 py-3 text-gray-700">
                   <button class="text-left text-blue-600 hover:underline" type="button" @click="openEdit(row)">
@@ -221,10 +225,19 @@
                     <button
                       class="rounded border px-3 py-1.5 text-xs hover:bg-gray-100 disabled:opacity-50"
                       type="button"
-                      :disabled="deletingReportId === row.id || !canDeleteReport(row)"
-                      @click="deleteReport(row)"
+                      :disabled="deletingReportId === row.id || !canRemoveReport(row)"
+                      @click="openRemoveReport(row)"
                     >
-                      {{ t('common.delete') }}
+                      {{ removeReportLabel(row) }}
+                    </button>
+                    <button
+                      v-if="canCreateAmendedFromRow(row)"
+                      class="rounded bg-blue-600 px-3 py-1.5 text-xs text-white hover:bg-blue-700 disabled:opacity-50"
+                      type="button"
+                      :disabled="deletingReportId === row.id"
+                      @click="openCreateAmendedFromRow(row)"
+                    >
+                      {{ t('taxReport.actions.createAmended') }}
                     </button>
                   </div>
                 </td>
@@ -280,6 +293,15 @@
                     </option>
                   </select>
                 </div>
+                <div v-if="promptForm.declaration_type === 'amended'" class="md:col-span-3">
+                  <label class="mb-1 block text-sm text-gray-600">{{ t('taxReport.form.amendmentReasonCode') }}</label>
+                  <select v-model="promptForm.amendment_reason_code" class="h-[40px] w-full rounded border bg-white px-3">
+                    <option value="">{{ t('taxReport.createPrompt.selectAmendmentReason') }}</option>
+                    <option v-for="reason in amendmentReasonOptions" :key="reason" :value="reason">
+                      {{ amendmentReasonLabel(reason) }}
+                    </option>
+                  </select>
+                </div>
                 <div v-if="promptForm.declaration_type === 'late' || promptForm.declaration_type === 'amended'" class="md:col-span-3">
                   <label class="mb-1 block text-sm text-gray-600">{{ t('taxReport.form.declarationReason') }}</label>
                   <textarea
@@ -296,6 +318,31 @@
               </button>
               <button class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700" @click="startCreateFromPrompt">
                 {{ t('taxReport.createPrompt.confirm') }}
+              </button>
+            </footer>
+          </div>
+        </div>
+
+        <div v-if="voidPrompt.open && voidPrompt.report" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div class="w-full max-w-lg rounded-xl border bg-white shadow-lg">
+            <header class="border-b px-4 py-3">
+              <h3 class="font-semibold">{{ t('taxReport.voidPrompt.title') }}</h3>
+            </header>
+            <section class="space-y-3 p-4">
+              <p class="text-sm text-gray-600">
+                {{ t('taxReport.voidPrompt.message', { period: formatPeriod(voidPrompt.report) }) }}
+              </p>
+              <label class="block text-sm text-gray-700">
+                {{ t('taxReport.voidPrompt.reason') }}<span class="text-red-600">*</span>
+                <textarea v-model.trim="voidPrompt.reason" rows="3" class="mt-1 w-full rounded border px-3 py-2" />
+              </label>
+            </section>
+            <footer class="flex items-center justify-end gap-2 border-t px-4 py-3">
+              <button class="rounded border px-3 py-2 hover:bg-gray-50" type="button" @click="closeVoidPrompt">
+                {{ t('common.cancel') }}
+              </button>
+              <button class="rounded bg-red-600 px-3 py-2 text-white hover:bg-red-700 disabled:opacity-50" type="button" :disabled="deletingReportId === voidPrompt.report.id" @click="voidConfirmedReport">
+                {{ t('taxReport.actions.void') }}
               </button>
             </footer>
           </div>
@@ -350,6 +397,7 @@ import {
   normalizeReport,
   resolveTaxEvent,
   summaryItemsFromBreakdown,
+  type TaxReportAmendmentReasonCode,
   type JsonMap,
   type TaxDeclarationType,
   type TaxReportStoredFile,
@@ -359,10 +407,17 @@ import {
 
 const TABLE = 'tax_reports'
 const TAX_REPORT_REDIRECT_ERROR_TOAST_KEY = 'beeradmin.taxReport.redirectErrorToast'
-const REPORT_SELECT = 'id, tax_type, tax_year, tax_month, status, declaration_type, declaration_reason, original_report_id, previous_report_id, amendment_no, previous_confirmed_payable_tax_amount, previous_confirmed_refund_tax_amount, correction_delta_tax_amount, total_tax_amount, volume_breakdown, comparison_breakdown, report_files, attachment_files, created_at, updated_at'
-const STATUS_OPTIONS = ['draft', 'stale', 'submitted', 'approved'] as const
+const REPORT_SELECT = 'id, tax_type, tax_year, tax_month, status, declaration_type, declaration_reason, amendment_reason_code, original_report_id, previous_report_id, amendment_no, previous_confirmed_payable_tax_amount, previous_confirmed_refund_tax_amount, correction_delta_tax_amount, total_tax_amount, volume_breakdown, comparison_breakdown, report_files, attachment_files, voided_at, voided_by, void_reason, void_source, created_at, updated_at'
+const STATUS_OPTIONS = ['draft', 'stale', 'submitted', 'approved', 'voided'] as const
 const TAX_TYPE_OPTIONS = ['monthly'] as const
 const DECLARATION_TYPE_OPTIONS: TaxDeclarationType[] = ['on_time', 'late', 'amended']
+const AMENDMENT_REASON_OPTIONS: TaxReportAmendmentReasonCode[] = [
+  'batch_added_deleted',
+  'movement_rollback',
+  'movement_added',
+  'tax_info_correction',
+  'other',
+]
 type ReportTableSortKey =
   | 'taxType'
   | 'period'
@@ -382,6 +437,7 @@ const rows = ref<TaxReportRow[]>([])
 const amendmentSourceRows = ref<TaxReportRow[]>([])
 const loading = ref(false)
 const deletingReportId = ref('')
+const showVoidedReports = ref(false)
 const showCreatePrompt = ref(false)
 const tenantId = ref<string | null>(null)
 const tenantName = ref('')
@@ -394,12 +450,19 @@ const promptForm = reactive({
   tax_month: new Date().getMonth() + 1,
   declaration_type: 'on_time' as TaxDeclarationType,
   declaration_reason: '',
+  amendment_reason_code: '' as TaxReportAmendmentReasonCode | '',
   original_report_id: '',
+})
+const voidPrompt = reactive({
+  open: false,
+  report: null as TaxReportRow | null,
+  reason: '',
 })
 
 const statusOptions = STATUS_OPTIONS
 const taxTypeOptions = TAX_TYPE_OPTIONS
 const declarationTypeOptions = DECLARATION_TYPE_OPTIONS
+const amendmentReasonOptions = AMENDMENT_REASON_OPTIONS
 const {
   sortKey,
   sortDirection,
@@ -442,7 +505,7 @@ const amendmentSourceOptions = computed(() =>
       row.tax_type === promptForm.tax_type &&
       row.tax_year === promptForm.tax_year &&
       row.tax_month === promptForm.tax_month &&
-      (row.status === 'submitted' || row.status === 'approved') &&
+      (row.status === 'submitted' || row.status === 'approved' || (showVoidedReports.value && row.status === 'voided')) &&
       (row.declaration_type === 'on_time' || row.declaration_type === 'late' || row.declaration_type === 'amended'),
     )
     .sort((a, b) => declarationTypeSortValue(b).localeCompare(declarationTypeSortValue(a))),
@@ -479,6 +542,14 @@ function declarationTypeLabel(type: string, amendmentNo?: number | null) {
   const text = typeof label === 'string' ? label : type
   if (type === 'amended' && Number.isFinite(amendmentNo)) return `${text} #${amendmentNo}`
   return text
+}
+
+function amendmentReasonLabel(reasonCode: string | null | undefined) {
+  if (!reasonCode) return ''
+  const map = tm('taxReport.amendmentReasonMap')
+  if (!map || typeof map !== 'object') return reasonCode
+  const label = (map as Record<string, unknown>)[reasonCode]
+  return typeof label === 'string' ? label : reasonCode
 }
 
 function declarationTypeSortValue(row: Pick<TaxReportRow, 'declaration_type' | 'amendment_no'>) {
@@ -559,8 +630,21 @@ function displayTotalTax(row: TaxReportRow) {
   return row.total_tax_amount
 }
 
-function canDeleteReport(row: TaxReportRow) {
-  return row.status === 'draft' || row.status === 'stale'
+function canRemoveReport(row: TaxReportRow) {
+  return row.status === 'draft' || row.status === 'stale' || row.status === 'submitted' || row.status === 'approved'
+}
+
+function canCreateAmendedFromRow(row: TaxReportRow) {
+  return (
+    row.status === 'submitted' ||
+    row.status === 'approved' ||
+    (showVoidedReports.value && row.status === 'voided')
+  )
+}
+
+function removeReportLabel(row: TaxReportRow) {
+  if (row.status === 'submitted' || row.status === 'approved') return t('taxReport.actions.void')
+  return t('common.delete')
 }
 
 function downloadBlob(filename: string, blob: Blob) {
@@ -624,6 +708,7 @@ async function fetchReports() {
     if (filters.taxMonth) query = query.eq('tax_month', Number(filters.taxMonth))
     if (filters.declarationType) query = query.eq('declaration_type', filters.declarationType)
     if (filters.status) query = query.eq('status', filters.status)
+    if (!filters.status && !showVoidedReports.value) query = query.neq('status', 'voided')
 
     const { data, error } = await query
     if (error) throw error
@@ -647,7 +732,7 @@ async function fetchAmendmentSourceRows() {
       .eq('tax_type', promptForm.tax_type)
       .eq('tax_year', promptForm.tax_year)
       .eq('tax_month', promptForm.tax_month)
-      .in('status', ['submitted', 'approved'])
+      .in('status', showVoidedReports.value ? ['submitted', 'approved', 'voided'] : ['submitted', 'approved'])
       .order('declaration_type', { ascending: true })
       .order('amendment_no', { ascending: true })
     if (error) throw error
@@ -665,7 +750,20 @@ function openCreate() {
   promptForm.tax_month = filters.taxMonth ? Number(filters.taxMonth) : new Date().getMonth() + 1
   promptForm.declaration_type = (filters.declarationType as TaxDeclarationType) || 'on_time'
   promptForm.declaration_reason = ''
+  promptForm.amendment_reason_code = ''
   promptForm.original_report_id = ''
+  showCreatePrompt.value = true
+  void fetchAmendmentSourceRows()
+}
+
+function openCreateAmendedFromRow(row: TaxReportRow) {
+  promptForm.tax_type = row.tax_type
+  promptForm.tax_year = row.tax_year
+  promptForm.tax_month = row.tax_month
+  promptForm.declaration_type = 'amended'
+  promptForm.declaration_reason = ''
+  promptForm.amendment_reason_code = ''
+  promptForm.original_report_id = row.id
   showCreatePrompt.value = true
   void fetchAmendmentSourceRows()
 }
@@ -691,6 +789,10 @@ async function startCreateFromPrompt() {
     toast.info(t('taxReport.errors.originalReportRequired'))
     return
   }
+  if (promptForm.declaration_type === 'amended' && !promptForm.amendment_reason_code) {
+    toast.info(t('taxReport.errors.amendmentReasonRequired'))
+    return
+  }
   if (promptForm.declaration_type !== 'amended') {
     const lockedBase = rows.value.find((row) =>
       row.tax_type === promptForm.tax_type &&
@@ -705,6 +807,19 @@ async function startCreateFromPrompt() {
     }
   }
   showCreatePrompt.value = false
+  const selectedComparison =
+    amendmentSourceRows.value.find((row) => row.id === promptForm.original_report_id) ??
+    rows.value.find((row) => row.id === promptForm.original_report_id)
+  if (promptForm.declaration_type === 'amended' && promptForm.amendment_reason_code === 'tax_info_correction') {
+    await router.push({
+      name: 'TaxReportEdit',
+      params: { id: promptForm.original_report_id },
+      query: {
+        correctionMode: 'tax_info_correction',
+      },
+    })
+    return
+  }
   await router.push({
     name: 'TaxReportCreate',
     query: {
@@ -714,6 +829,9 @@ async function startCreateFromPrompt() {
       declarationType: promptForm.declaration_type,
       declarationReason: promptForm.declaration_reason.trim() || undefined,
       originalReportId: promptForm.declaration_type === 'amended' ? promptForm.original_report_id : undefined,
+      previousReportId: promptForm.declaration_type === 'amended' ? promptForm.original_report_id : undefined,
+      amendmentReasonCode: promptForm.declaration_type === 'amended' ? promptForm.amendment_reason_code : undefined,
+      allowVoidedComparison: promptForm.declaration_type === 'amended' && selectedComparison?.status === 'voided' ? 'true' : undefined,
     },
   })
 }
@@ -722,9 +840,15 @@ async function openEdit(row: TaxReportRow) {
   await router.push({ name: 'TaxReportEdit', params: { id: row.id } })
 }
 
-async function deleteReport(row: TaxReportRow) {
-  if (!canDeleteReport(row)) {
+async function openRemoveReport(row: TaxReportRow) {
+  if (!canRemoveReport(row)) {
     toast.info(t('taxReport.deleteDraftOnly'))
+    return
+  }
+  if (row.status === 'submitted' || row.status === 'approved') {
+    voidPrompt.open = true
+    voidPrompt.report = row
+    voidPrompt.reason = ''
     return
   }
   const confirmed = await requestConfirmation({
@@ -737,14 +861,48 @@ async function deleteReport(row: TaxReportRow) {
 
   try {
     deletingReportId.value = row.id
-    const tenant = await ensureTenant()
-    const { error } = await supabase.from(TABLE).delete().eq('id', row.id).eq('tenant_id', tenant)
+    await ensureTenant()
+    const { error } = await supabase.rpc('tax_report_delete_draft', {
+      p_tax_report_id: row.id,
+    })
     if (error) throw error
     toast.success(t('taxReport.deleted'))
     await fetchReports()
   } catch (err) {
     console.error(err)
     toast.error(t('taxReport.deleteFailed', { message: err instanceof Error ? err.message : String(err) }))
+  } finally {
+    deletingReportId.value = ''
+  }
+}
+
+function closeVoidPrompt() {
+  voidPrompt.open = false
+  voidPrompt.report = null
+  voidPrompt.reason = ''
+}
+
+async function voidConfirmedReport() {
+  if (!voidPrompt.report) return
+  if (!voidPrompt.reason.trim()) {
+    toast.info(t('taxReport.voidPrompt.reasonRequired'))
+    return
+  }
+
+  try {
+    deletingReportId.value = voidPrompt.report.id
+    await ensureTenant()
+    const { error } = await supabase.rpc('tax_report_void', {
+      p_tax_report_id: voidPrompt.report.id,
+      p_reason: voidPrompt.reason.trim(),
+    })
+    if (error) throw error
+    toast.success(t('taxReport.voided'))
+    closeVoidPrompt()
+    await fetchReports()
+  } catch (err) {
+    console.error(err)
+    toast.error(t('taxReport.voidFailed', { message: err instanceof Error ? err.message : String(err) }))
   } finally {
     deletingReportId.value = ''
   }
@@ -829,7 +987,7 @@ onMounted(async () => {
 })
 
 watch(
-  () => ({ ...filters }),
+  () => ({ ...filters, showVoided: showVoidedReports.value }),
   async () => {
     await fetchReports()
   },
@@ -844,10 +1002,9 @@ watch(
 )
 
 watch(
-  () => [showCreatePrompt.value, promptForm.tax_type, promptForm.tax_year, promptForm.tax_month],
+  () => [showCreatePrompt.value, promptForm.tax_type, promptForm.tax_year, promptForm.tax_month, showVoidedReports.value],
   () => {
     if (!showCreatePrompt.value) return
-    promptForm.original_report_id = ''
     void fetchAmendmentSourceRows()
   },
 )

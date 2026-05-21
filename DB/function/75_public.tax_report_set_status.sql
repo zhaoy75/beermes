@@ -36,6 +36,10 @@ begin
     raise exception 'TRS003: tax report not found';
   end if;
 
+  if v_current.status = 'voided' then
+    raise exception 'TRS004: cancelled tax report status cannot be changed';
+  end if;
+
   if v_current.status = 'approved' and v_target_status <> 'approved' then
     raise exception 'TRS004: approved tax report status cannot be changed';
   end if;
@@ -76,6 +80,7 @@ begin
       if v_current.previous_report_id is null
          or v_current.amendment_no is null
          or nullif(btrim(coalesce(v_current.declaration_reason, '')), '') is null
+         or nullif(btrim(coalesce(v_current.amendment_reason_code, '')), '') is null
          or jsonb_array_length(coalesce(v_current.comparison_breakdown, '[]'::jsonb)) = 0
          or v_current.correction_delta_tax_amount is null then
         raise exception 'TRS007: amended tax report is missing comparison metadata';
@@ -114,4 +119,4 @@ begin
   return p_tax_report_id;
 end;
 $$;
-comment on function public.tax_report_set_status(uuid, text, text) is '{"version":4}';
+comment on function public.tax_report_set_status(uuid, text, text) is '{"version":5}';

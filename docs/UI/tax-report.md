@@ -39,7 +39,8 @@
 
 ### Create Prompt Dialog
 - Opened from `申告書作成`
-- Fields:
+- The dialog is a wizard when creating a `修正申告書`.
+- Step 1 fields:
   - `課税種別`
   - `年`
   - `月`
@@ -47,26 +48,55 @@
     - `期限内申告書`
     - `期限後申告書`
     - `修正申告書`
+  - `修正理由`
+    - shown and required only for `修正申告書`
+    - values:
+      - `batch_added_deleted`
+      - `movement_rollback`
+      - `movement_added`
+      - `tax_info_correction`
+      - `other`
   - `理由`
     - required for `期限後申告書`
     - required for `修正申告書`
+    - official free-text reason saved to `tax_reports.declaration_reason`
   - `元申告`
     - shown and required only for `修正申告書`
-    - selectable values are submitted/approved declarations for the same period
+    - selectable values are submitted/approved declarations for the same period by default
+    - `voided` declarations are selectable only from the explicit `取消済み` comparison-source path
+    - the selected declaration is the comparison source and is saved/passed as `previous_report_id`
+    - `original_report_id` remains the chain root; for the first amendment it may equal `previous_report_id`
+    - if the selected comparison source is `voided`, the dialog must carry `allow_voided_comparison = true` through correction preview/save and draft generation
+- Step 2 `税務訂正`:
+  - shown only when `申告区分 = 修正申告書` and `修正理由 = tax_info_correction`
+  - lets the user select a batch from the selected comparison report's movement references
+  - shows the confirmed snapshot values for category, actual ABV, and target ABV
+  - lets the user enter corrected category and/or ABV
+  - requires a correction reason separate from the official `理由`
+  - previews affected movement count, affected volume, and tax delta
+  - saves and approves the correction before amended report generation
+- Step 3 generation handoff:
+  - regenerates the current report data for the selected period
+  - applies approved `税務訂正` overlays when `修正理由 = tax_info_correction`
+  - creates or regenerates the amended draft
+  - opens `申告書編集`, where previous/current/delta volume and tax are reviewed before submission or approval
 - Actions:
   - `Cancel`
+  - `Back`
+  - `Next`
   - `生成`
 - After confirm:
   - navigate to the dedicated editor page
   - pass the selected period as the initial editor context
-  - pass `declaration_type`, `declaration_reason`, and `original_report_id` when applicable
+  - pass `declaration_type`, `declaration_reason`, `amendment_reason_code`, `previous_report_id`, `original_report_id`, and `allow_voided_comparison` when applicable
+  - for `tax_info_correction`, create the amended draft only after at least one correction is approved
 
 ## UI Flow Line
 1. User opens `酒税申告` from the liquor-tax sidebar.
 2. Page resolves the current tenant from session metadata.
 3. Page loads saved `tax_reports` rows for the tenant.
 4. User may filter saved rows by tax type, year, month, and status.
-5. User may open `申告書作成`, choose a period and declaration type, and move to the dedicated editor page.
+5. User may open `申告書作成`, choose a period and declaration type, complete the amended-report wizard when needed, and move to the dedicated editor page.
 6. User may open an existing saved row from the period link and move to the dedicated editor page.
 7. User may download saved report files from the table.
 8. User may delete a draft row.
@@ -143,8 +173,12 @@
   - `on_time` cannot be created when a submitted/approved base declaration already exists for the same period
   - `late` cannot be created when a submitted/approved base declaration already exists for the same period
   - `late` requires `declaration_reason`
-  - `amended` requires a submitted/approved original or previous declaration for the same period
+  - `amended` requires a submitted/approved original or previous declaration for the same period, except for the explicit `voided` comparison-source path
+  - `amended` requires `amendment_reason_code`
   - `amended` requires `declaration_reason`
+  - `tax_info_correction` requires at least one approved category/ABV tax correction before draft creation
+  - `batch_added_deleted`, `movement_rollback`, and `movement_added` warn, but do not hard-block, when the generated comparison does not match the selected reason and another real difference exists
+  - `other` is allowed when a real difference exists and the official reason text explains it
   - when an amended declaration compares equal to the selected original/previous declaration, generation should be blocked with a no-difference message
 - Source movement lock source:
   - `tax_report_movement_refs`
@@ -162,7 +196,8 @@
 - Amendment navigation:
   - the list page should group or sort declarations so original and amended declarations for the same period are easy to compare
   - opening an amended row routes to the same editor page with the saved amended declaration id
-  - creating a new amended row starts from latest calculated data and links back to `original_report_id`
+  - creating a new amended row starts from latest calculated data, compares against the selected `previous_report_id`, and links the chain root through `original_report_id`
+  - the normal create action should use the latest active confirmed declaration as `previous_report_id`; older or `voided` comparison sources require an explicit user path
 - Editor separation:
   - create and edit form content is not rendered on this page
   - the page only launches the dedicated editor route

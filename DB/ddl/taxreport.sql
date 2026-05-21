@@ -186,6 +186,12 @@ create unique index tax_reports_amended_declaration_unique
   on public.tax_reports (tenant_id, tax_type, tax_year, tax_month, amendment_no)
   where declaration_type = 'amended' and status <> 'voided';
 
+create unique index if not exists tax_reports_active_previous_report_unique
+  on public.tax_reports (tenant_id, previous_report_id)
+  where declaration_type = 'amended'
+    and status <> 'voided'
+    and previous_report_id is not null;
+
 create index if not exists idx_tax_reports_previous_report
   on public.tax_reports (tenant_id, previous_report_id)
   where previous_report_id is not null;

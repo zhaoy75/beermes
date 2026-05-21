@@ -3222,7 +3222,14 @@
       "subtitle": "課税種別と対象期間を選択してください。",
       "selectOriginal": "提出済みまたは承認済みの申告を選択",
       "selectAmendmentReason": "修正理由を選択",
-      "confirm": "生成"
+      "confirm": "生成",
+      "next": "次へ",
+      "back": "戻る",
+      "steps": {
+        "details": "申告情報",
+        "correction": "税務訂正",
+        "generate": "生成"
+      }
     },
     "templateMissing": "XMLテンプレートが見つかりません。",
     "fileUnavailable": "保存済みファイルが見つからないためダウンロードできません。",

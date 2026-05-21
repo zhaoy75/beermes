@@ -1,10 +1,13 @@
+drop function if exists public._tax_batch_correction_preview_payload(uuid, uuid, uuid, text, numeric, numeric);
+
 create or replace function public._tax_batch_correction_preview_payload(
   p_tenant uuid,
   p_comparison_report_id uuid,
   p_batch_id uuid,
   p_new_beer_category_id text default null,
   p_new_actual_abv numeric default null,
-  p_new_target_abv numeric default null
+  p_new_target_abv numeric default null,
+  p_allow_voided_comparison boolean default false
 )
 returns jsonb
 language plpgsql
@@ -34,8 +37,12 @@ begin
     raise exception 'TBC002: comparison tax report not found';
   end if;
 
-  if v_report.status not in ('submitted', 'approved') then
-    raise exception 'TBC003: comparison tax report must be submitted or approved';
+  if v_report.status = 'voided' and not coalesce(p_allow_voided_comparison, false) then
+    raise exception 'TBC003: voided comparison tax report requires explicit permission';
+  end if;
+
+  if v_report.status not in ('submitted', 'approved', 'voided') then
+    raise exception 'TBC003: comparison tax report must be submitted, approved, or explicitly selected as voided';
   end if;
 
   if nullif(btrim(coalesce(p_new_beer_category_id, '')), '') is not null
@@ -442,4 +449,4 @@ begin
   return v_payload;
 end;
 $$;
-comment on function public._tax_batch_correction_preview_payload(uuid, uuid, uuid, text, numeric, numeric) is '{"version":2}';
+comment on function public._tax_batch_correction_preview_payload(uuid, uuid, uuid, text, numeric, numeric, boolean) is '{"version":3}';

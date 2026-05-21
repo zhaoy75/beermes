@@ -68,7 +68,7 @@
 
 ### Create Amended Tax Report
 - From a submitted/approved report detail page or list row, user clicks `修正申告書を作成`.
-- The create flow is a wizard. Step 1 asks for amendment reason:
+- The create flow is hosted inside the `申告書作成` modal dialog as a wizard. Step 1 asks for amendment reason:
   - `batch_added_deleted`
   - `movement_rollback`
   - `movement_added`
@@ -79,6 +79,12 @@
 - The create flow must preserve both values independently:
   - `amendment_reason_code` controls the system workflow reason
   - `declaration_reason` remains the official/free-text reason carried into the amended report and XML
+- The selected comparison source must be explicit:
+  - save/pass it as `previous_report_id`
+  - keep `original_report_id` as the chain root
+  - for the first amendment, `previous_report_id` and `original_report_id` may point to the same base report
+  - for later amendments, `previous_report_id` points to the selected latest confirmed amendment and `original_report_id` remains the original base report
+  - `voided` comparison sources require an explicit user path and `allow_voided_comparison = true`
 - If the reason is `tax_info_correction`, the wizard inserts a required `税務訂正` step before report generation:
   - show existing draft/approved/used corrections for the selected comparison report
   - show batch options sourced from that comparison report's movement refs
@@ -91,35 +97,64 @@
   - approve the correction
 - The `tax_info_correction` path cannot continue to amended report generation until at least one correction for the selected comparison report is approved.
 - The `tax_info_correction` path must not discard the official free-text `declaration_reason` entered in the create flow. Correction reasons may supplement details, but they do not replace the official amended-report reason.
+- When the selected comparison report is `voided`, the `tax_info_correction` path must carry the same explicit voided-comparison permission through correction preview/save and amended draft generation.
 - If the reason is not `tax_info_correction`, the wizard skips the correction step and proceeds directly to regeneration.
-- Step 2 regenerates current tax data for the same period and compares it with the selected confirmed report snapshot.
+- Amendment reason and actual comparison data do not need to match perfectly for every reason code, but the UI must enforce the integrity boundary:
+  - `tax_info_correction` is strict: at least one approved category/ABV correction must exist for the selected comparison report.
+  - `batch_added_deleted`, `movement_rollback`, and `movement_added` are advisory: if the comparison does not show matching evidence, warn the user and require the official reason text to explain the mismatch, but allow draft creation when there is still a real report difference.
+  - `other` is allowed for real report differences with a clear official reason.
+  - no-difference comparisons are blocked regardless of reason code.
+- The generation step regenerates current tax data for the same period and compares it with the selected confirmed report snapshot.
 - For `tax_info_correction`, regeneration applies the approved tax correction overlay before building the comparison.
-- Step 3 shows comparison:
+- The generated amended draft opens in `申告書編集`, which shows comparison:
   - previous volume/tax
   - current volume/tax
   - delta volume/tax
   - changed rows only option
-- User creates a draft amended report from the comparison.
 - User reviews preview/XML and submits or approves the amended report through the existing status flow.
 - If the comparison has no difference, the UI must not create an amended report.
 - If the delta tax amount is negative, the draft comparison can be saved and exported for review, but submit/approve actions must be disabled with a clear `更正の請求が必要です` message until a correction-claim workflow exists.
 - If the delta tax amount is zero but volume/category/ABV rows changed, the draft amended report can be created for evidence; submit rules should be confirmed with tax-domain requirements before implementation.
 
-### Batch Added / Deleted
+### Batch Added / Deleted / Cancelled
 - Batch creation stays in the batch UI.
 - If the added batch creates reportable movements in a period with a confirmed tax report, show a notice that an amended report is required and provide a direct `修正申告書を作成` action for the affected period.
 - Batch deletion must not physically remove tax-referenced history.
 - Proposed behavior:
   - no related movements and no tax corrections: physical delete may remain allowed
-  - related movements or confirmed report refs: use archive/void status instead of physical delete
+  - related movements or confirmed report refs: use controlled batch cancellation instead of physical delete
+- Controlled batch cancellation must rollback all rollback-supported related movements before the batch is hidden from normal work lists.
+- If any related live movement cannot be safely rolled back, including unsupported movement types such as `PACKAGE_UNPACK`, the cancellation is blocked and the batch remains active.
+- Controlled batch cancellation is tenant-admin-only:
+  - non-admin users may still physically delete batches with no movement history, no tax refs, and no active tax corrections
+  - hide the cancellation preview/execute action from non-admin users
+  - show an admin-required warning when a non-admin attempts to delete a batch with movements or other business history
+  - enforce tenant-admin authorization in the backend preview/execute RPCs
+  - reject direct API calls from non-admin users
+- The cancellation flow must use backend orchestration, not frontend loops:
+  - preview related movements and blockers
+  - rollback downstream product movements first
+  - rollback filling movements next
+  - rollback produce movements last
+  - mark draft reports that reference rollback target movements as `stale`
+  - detect plan changes between preview and execution and require a fresh preview
+  - mark the batch cancelled/archived only after all required rollback succeeds
+- Existing rollback RPCs should remain the authority for lot/inventory changes:
+  - `product_move_rollback`
+  - `product_filling_rollback`
+  - `product_produce_rollback`
+- If any related movement cannot be rolled back because of downstream non-void usage, the batch cancellation is blocked and the batch remains active.
+- Structured cancellation audit is mandatory, either through dedicated cancellation event/ref tables or equivalent immutable `mes_batches.meta.batch_cancellation` data.
 - Batch archive uses explicit archive metadata on `mes_batches`, not the production `status` enum:
   - `archived_at timestamptz`
   - `archived_by uuid`
   - `archive_reason text`
+- UI copy may label delete-with-rollback rows as `取消済み` even if the first implementation stores the state in the archive metadata.
 - Normal batch lists hide archived batches by default and expose an `アーカイブ済みを表示` toggle.
 - After the batch/movement change, user opens the confirmed tax report and creates an amended report with reason `batch_added_deleted`.
 - Batch-only changes without reportable movements or approved tax correction overlays do not affect tax reports and should not create amended reports.
-- If deleting/archiving a batch removes reportable live movements from the current calculation, the amended report will show reduced or removed rows. If that creates a negative tax delta, submission is blocked as correction-claim-required.
+- If cancelling a batch removes reportable live movements from the current calculation, the amended report will show reduced or removed rows. If that creates a negative tax delta, submission is blocked as correction-claim-required.
+- If the cancellation affects submitted/approved tax-report periods, the system should create a persisted notification that amended reporting may be required. The header notification menu should display this notice when a real notification store is available.
 
 ### Movement Rollback / New Movement
 - New movement creation remains in the movement UI.
@@ -152,7 +187,8 @@
 - User starts from the confirmed tax report and clicks `修正申告書を作成`.
 - User selects reason `tax_info_correction`.
 - The create-amended wizard shows the integrated `税務訂正` step described above.
-- Existing tax correction panels in the tax report editor may remain as an advanced/editing entry point, but the primary user path is inside `修正申告書を作成`.
+- The category/ABV `税務訂正` form belongs in the `申告書作成` modal wizard, not as the primary workflow on the `申告書編集` page.
+- The `申告書編集` page may show approved/used tax corrections as read-only history and may expose limited draft/stale maintenance only when needed, but it should not be the normal place to define category/ABV corrections.
 - After at least one correction is approved in the wizard, the user continues directly to amended report regeneration and comparison.
 - The original batch data remains unchanged; the approved correction is applied only during amended tax report generation.
 
@@ -187,6 +223,7 @@
 - Add indexes to support chain checks:
   - `(tenant_id, previous_report_id)` for direct descendant lookup
   - `(tenant_id, original_report_id)` for full chain lookup
+- Add a partial unique index for active amended children by `(tenant_id, previous_report_id)` so one comparison report cannot have parallel active amended reports even under concurrent RPC calls.
 
 ### Tax Report RPCs
 - Add `tax_report_void(p_tax_report_id uuid, p_reason text)`:
@@ -210,6 +247,7 @@
   - ignore `voided` reports when finding or regenerating active base reports
   - allow `voided` comparison sources only with an explicit request field, such as `allow_voided_comparison: true`
   - persist the explicit voided-comparison permission on the draft amended report so later regeneration works without a transient UI flag
+  - reuse an existing draft/stale amended child after resolving the comparison source, even when callers provide only `original_report_id`
   - allow draft amended report creation for negative deltas, but mark the result as correction-claim-required for submission
   - calculate the next `amendment_no` from active non-voided amended reports unless the user is explicitly regenerating an existing draft/stale report
 - Update `tax_report_set_status`:
@@ -227,6 +265,7 @@
   - save correction draft
   - approve correction
   - void correction before use
+- Correction preview/save RPCs must require the explicit voided-comparison flag before accepting a `voided` comparison report.
 - `tax_report_generate` must apply only approved corrections for the selected `previous_report_id` / comparison report.
 - Once an amended report is submitted or approved, the approved corrections used by that report become `used` and cannot be changed.
 - If that amended report is later voided, its used corrections return to `approved` so the user can create a replacement amended report without duplicating correction rows.
@@ -248,13 +287,36 @@
 - Add a helper query/RPC for movement screens to detect whether a movement date or movement id belongs to an active confirmed tax period and return the affected report ids.
 
 ### Batch APIs
-- Add batch archive behavior for tax-referenced batches.
+- Add controlled batch cancellation behavior for history-bearing batches.
 - Physical batch deletion should remain allowed only when there are no reportable movements, no confirmed report refs, and no tax corrections requiring the batch row.
-- Existing hard delete in the batch list should route to archive when tax history exists.
+- Existing hard delete in the batch list should route to a preview/execute cancellation flow when business history exists.
+- Non-admin hard delete is allowed only for batches with no movement history, no tax refs, and no active tax corrections.
+- If a non-admin attempts to delete a history-bearing batch, the UI should show a warning and the backend should reject direct calls.
+- Add `batch_delete_rollback_preview(p_batch_id uuid)`:
+  - tenant-admin-only
+  - returns related movement rollback plan
+  - returns affected submitted/approved tax reports
+  - returns blockers
+  - does not mutate data
+- Add `batch_delete_rollback_execute(p_batch_id uuid, p_reason text, p_expected_plan_hash text)`:
+  - tenant-admin-only
+  - requires reason
+  - requires the preview `plan_hash`
+  - recomputes the plan inside the transaction
+  - rejects with `plan_changed` when the execution plan differs from the user's preview
+  - rolls back rollback-supported related product/filling/produce movements in dependency-safe order
+  - marks draft reports that reference rollback targets as `stale`
+  - marks the batch cancelled/archived only after rollback succeeds
+  - creates tax-report-change notifications when confirmed periods are affected
+- Add mandatory cancellation audit storage:
+  - preferred: `batch_cancellation_events` and `batch_cancellation_event_movements`
+  - acceptable first step: immutable structured `mes_batches.meta.batch_cancellation`
+- Unsupported related movement types must block cancellation unless a supported rollback path exists.
 - Add a helper query/RPC for batch screens to detect whether the batch has reportable movements in active submitted/approved reports.
-- Add archive metadata to `mes_batches`: `archived_at`, `archived_by`, `archive_reason`.
+- Add or reuse archive/cancellation metadata on `mes_batches`: `archived_at`, `archived_by`, `archive_reason`, plus mandatory structured cancellation audit data in dedicated tables or immutable `meta.batch_cancellation`.
 - Archived batches remain available for historical report display and comparison labels.
-- Batch search/list APIs hide archived batches by default and can include them explicitly for historical/reporting screens.
+- Batch search/list APIs hide archived/cancelled batches by default and can include them explicitly for historical/reporting screens.
+- See `specs/batch-delete-rollback-grand-design.md` for the full batch cancellation design.
 
 ## Proposed Affected Files For Implementation
 - `DB/ddl/taxreport.sql`
@@ -306,6 +368,7 @@
 - Controlled rollback excludes the voided original movement from current amended calculation; rollback audit movements are not reportable unless explicitly marked with a reportable tax event.
 - Tax-related batch category/ABV changes are handled inside the `修正申告書を作成` wizard when reason `tax_info_correction` is selected.
 - Batch tax category/ABV changes should use the existing correction-overlay pattern instead of direct source edits.
+- The `申告書編集` page displays amended report metadata (`理由`, `修正理由`, `修正回数`, `税額差`) as one compact table row, with warning styling for negative `税額差`.
 - Batch-only changes affect tax reports only when they change reportable movements or approved tax correction overlays.
 - Tax-referenced batches are archived with `archived_at`, `archived_by`, and `archive_reason`; they are not physically deleted.
 - Negative-delta amended reports can be generated as drafts for comparison evidence, but cannot be submitted/approved until a correction-claim workflow is designed.

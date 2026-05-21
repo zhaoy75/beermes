@@ -320,7 +320,8 @@ export const schemaMap = {
 - Convert summary-side breakdown rows into paged LIA110 payloads
 - Own:
   - row grouping
-  - generated-summary `⑤税率` / `⑥税額` / `⑨算出税額` calculation from taxable standard quantity and tax rate
+  - generated-summary `⑥税額` / `⑨算出税額` calculation from taxable standard quantity and tax rate
+  - generated-summary `⑤税率` output only for rows whose `区分` is not `8` or `9`
   - page splitting
   - form page numbering
 
@@ -393,7 +394,8 @@ These are implementation assumptions based on the current template-driven flow.
     - `registry_def(kind='alcohol_tax')`
     - `movement_get_rules(...)`
 - Exclude rows where `tax_event = NONE` or `RETURN_TO_FACTORY_NON_TAXABLE`; they are not displayed as `LIA110` detail rows and are not output to `LIA110` XML.
-- Generated `区分小計`, `酒類分類小計`, and `全酒類` rows must output real values in `EHD00090` / `⑤税率`, `EHD00100` / `⑥税額`, and `EHD00140` / `⑨算出税額`.
+- Generated subtotal rows whose `区分` is not `8` or `9` must output real values in `EHD00090` / `⑤税率`, `EHD00100` / `⑥税額`, and `EHD00140` / `⑨算出税額`.
+- Generated `酒類分類小計` (`区分 = 8`) and `全酒類` (`区分 = 9`) rows must omit `EHD00090` / `⑤税率`, while still outputting `EHD00100` / `⑥税額` and `EHD00140` / `⑨算出税額` when values apply.
 - Generated-summary tax values are calculated from taxable standard quantity and tax rate; they must not sum detail rows' display-only `tax_amount` when those detail rows carry zero.
 - Detail rows must leave `EHD00090`, `EHD00100`, and `EHD00140` blank.
 - `⑦軽減後税額` is shown in the LIA110 preview layout, but its value stays blank; reduced-tax calculation and output are handled by `LIA130`.

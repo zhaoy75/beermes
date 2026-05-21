@@ -250,13 +250,30 @@
         </section>
 
         <div v-if="showCreatePrompt" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div class="w-full max-w-xl rounded-xl border bg-white shadow-lg">
+          <div class="max-h-[92vh] w-full max-w-5xl overflow-hidden rounded-xl border bg-white shadow-lg">
             <header class="border-b px-4 py-3">
               <h3 class="font-semibold">{{ t('taxReport.createPrompt.title') }}</h3>
             </header>
-            <section class="space-y-4 p-4">
+            <section class="max-h-[72vh] space-y-4 overflow-y-auto p-4">
               <p class="text-sm text-gray-500">{{ t('taxReport.createPrompt.subtitle') }}</p>
-              <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div v-if="promptForm.declaration_type === 'amended'" class="grid grid-cols-3 gap-2 text-xs">
+                <div
+                  class="rounded border px-3 py-2"
+                  :class="createPromptStep === 'details' ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-gray-200 bg-gray-50 text-gray-500'"
+                >
+                  {{ t('taxReport.createPrompt.steps.details') }}
+                </div>
+                <div
+                  class="rounded border px-3 py-2"
+                  :class="createPromptStep === 'correction' ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-gray-200 bg-gray-50 text-gray-500'"
+                >
+                  {{ t('taxReport.createPrompt.steps.correction') }}
+                </div>
+                <div class="rounded border border-gray-200 bg-gray-50 px-3 py-2 text-gray-500">
+                  {{ t('taxReport.createPrompt.steps.generate') }}
+                </div>
+              </div>
+              <div v-if="createPromptStep === 'details'" class="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div>
                   <label class="mb-1 block text-sm text-gray-600">{{ t('taxReport.form.taxType') }}</label>
                   <select v-model="promptForm.tax_type" class="h-[40px] w-full rounded border bg-white px-3">
@@ -311,13 +328,181 @@
                   />
                 </div>
               </div>
+              <div v-else class="space-y-3">
+                <div class="rounded border border-gray-200 bg-gray-50 p-3 text-sm">
+                  <div class="font-medium text-gray-900">{{ originalReportOptionLabel(selectedPromptComparisonReport) }}</div>
+                  <div class="mt-1 text-xs text-gray-500">
+                    {{ t('taxReport.form.amendmentReasonCode') }}: {{ amendmentReasonLabel(promptForm.amendment_reason_code) }}
+                  </div>
+                </div>
+
+                <section class="space-y-3 rounded-lg border border-amber-200 bg-amber-50/40 p-3">
+                  <header class="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+                    <div>
+                      <h4 class="text-sm font-semibold text-gray-900">{{ t('taxReportEditor.corrections.title') }}</h4>
+                      <p class="text-xs text-gray-600">{{ t('taxReportEditor.corrections.subtitle') }}</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        class="rounded border border-gray-300 bg-white px-3 py-1.5 text-xs hover:bg-gray-50 disabled:opacity-50"
+                        :disabled="promptCorrectionLoading"
+                        @click="loadPromptTaxCorrections"
+                      >
+                        {{ t('taxReportEditor.corrections.refresh') }}
+                      </button>
+                      <button
+                        type="button"
+                        class="rounded bg-amber-600 px-3 py-1.5 text-xs text-white hover:bg-amber-700 disabled:opacity-50"
+                        :disabled="promptCorrectionLoading || promptCorrectionBatchOptions.length === 0"
+                        @click="openPromptCorrectionForm"
+                      >
+                        {{ t('taxReportEditor.corrections.create') }}
+                      </button>
+                    </div>
+                  </header>
+
+                  <div v-if="promptCorrectionForm.open" class="space-y-3 rounded border border-amber-200 bg-white p-3">
+                    <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                      <div>
+                        <label class="mb-1 block text-xs text-gray-600">{{ t('taxReportEditor.corrections.batch') }}</label>
+                        <select v-model="promptCorrectionForm.batch_id" class="h-[38px] w-full rounded border bg-white px-3 text-sm" @change="resetPromptCorrectionPreview">
+                          <option value="">{{ t('common.select') }}</option>
+                          <option v-for="batch in promptCorrectionBatchOptions" :key="batch.batch_id" :value="batch.batch_id">
+                            {{ correctionBatchLabel(batch) }}
+                          </option>
+                        </select>
+                      </div>
+                      <div>
+                        <label class="mb-1 block text-xs text-gray-600">{{ t('taxReportEditor.corrections.newCategory') }}</label>
+                        <select v-model="promptCorrectionForm.new_beer_category_id" class="h-[38px] w-full rounded border bg-white px-3 text-sm" @change="resetPromptCorrectionPreview">
+                          <option value="">{{ t('taxReportEditor.corrections.noChange') }}</option>
+                          <option v-for="category in promptBeerCategoryOptions" :key="category.value" :value="category.value">
+                            {{ category.label }}
+                          </option>
+                        </select>
+                      </div>
+                      <div class="grid grid-cols-2 gap-2">
+                        <div>
+                          <label class="mb-1 block text-xs text-gray-600">{{ t('taxReportEditor.corrections.newActualAbv') }}</label>
+                          <input v-model="promptCorrectionForm.new_actual_abv" type="number" step="0.1" min="0" class="h-[38px] w-full rounded border px-3 text-sm" @input="resetPromptCorrectionPreview" />
+                        </div>
+                        <div>
+                          <label class="mb-1 block text-xs text-gray-600">{{ t('taxReportEditor.corrections.newTargetAbv') }}</label>
+                          <input v-model="promptCorrectionForm.new_target_abv" type="number" step="0.1" min="0" class="h-[38px] w-full rounded border px-3 text-sm" @input="resetPromptCorrectionPreview" />
+                        </div>
+                      </div>
+                    </div>
+                    <div v-if="selectedPromptCorrectionBatch" class="grid grid-cols-1 gap-2 text-xs text-gray-600 md:grid-cols-3">
+                      <div>{{ t('taxReportEditor.corrections.currentCategory') }}: {{ selectedPromptCorrectionBatch.beer_category_name || '—' }}</div>
+                      <div>{{ t('taxReportEditor.corrections.currentActualAbv') }}: {{ formatAbv(selectedPromptCorrectionBatch.actual_abv) }}</div>
+                      <div>{{ t('taxReportEditor.corrections.currentTargetAbv') }}: {{ formatAbv(selectedPromptCorrectionBatch.target_abv) }}</div>
+                    </div>
+                    <div>
+                      <label class="mb-1 block text-xs text-gray-600">{{ t('taxReportEditor.corrections.reason') }}</label>
+                      <textarea v-model.trim="promptCorrectionForm.reason" rows="2" class="w-full rounded border px-3 py-2 text-sm" />
+                    </div>
+                    <div v-if="promptCorrectionPreview" class="grid grid-cols-1 gap-2 rounded bg-gray-50 p-3 text-xs md:grid-cols-4">
+                      <div>
+                        <div class="text-gray-500">{{ t('taxReportEditor.corrections.affectedMovements') }}</div>
+                        <div class="font-medium">{{ promptCorrectionPreview.affected_movement_count }}</div>
+                      </div>
+                      <div>
+                        <div class="text-gray-500">{{ t('taxReportEditor.corrections.affectedVolume') }}</div>
+                        <div class="font-medium">{{ formatVolume(promptCorrectionPreview.affected_volume_l) }}</div>
+                      </div>
+                      <div>
+                        <div class="text-gray-500">{{ t('taxReportEditor.corrections.deltaTax') }}</div>
+                        <div class="font-medium">{{ formatSignedCurrency(promptCorrectionPreview.delta_tax_amount) }}</div>
+                      </div>
+                      <div>
+                        <div class="text-gray-500">{{ t('taxReportEditor.corrections.correctedTax') }}</div>
+                        <div class="font-medium">{{ formatCurrency(promptCorrectionPreview.corrected_tax_amount) }}</div>
+                      </div>
+                    </div>
+                    <footer class="flex flex-wrap justify-end gap-2">
+                      <button type="button" class="rounded border px-3 py-1.5 text-xs hover:bg-gray-50" @click="closePromptCorrectionForm">
+                        {{ t('common.cancel') }}
+                      </button>
+                      <button type="button" class="rounded border px-3 py-1.5 text-xs hover:bg-gray-50 disabled:opacity-50" :disabled="promptCorrectionSaving" @click="previewPromptBatchCorrection">
+                        {{ t('taxReportEditor.corrections.preview') }}
+                      </button>
+                      <button type="button" class="rounded bg-blue-600 px-3 py-1.5 text-xs text-white hover:bg-blue-700 disabled:opacity-50" :disabled="promptCorrectionSaving" @click="savePromptBatchCorrection">
+                        {{ t('taxReportEditor.corrections.saveDraft') }}
+                      </button>
+                    </footer>
+                  </div>
+
+                  <div class="overflow-x-auto rounded border bg-white">
+                    <table class="min-w-full text-xs">
+                      <thead class="bg-gray-50 text-gray-500">
+                        <tr>
+                          <th class="px-3 py-2 text-left">{{ t('taxReportEditor.corrections.batch') }}</th>
+                          <th class="px-3 py-2 text-left">{{ t('taxReportEditor.corrections.status') }}</th>
+                          <th class="px-3 py-2 text-left">{{ t('taxReportEditor.corrections.categoryChange') }}</th>
+                          <th class="px-3 py-2 text-left">{{ t('taxReportEditor.corrections.abvChange') }}</th>
+                          <th class="px-3 py-2 text-left">{{ t('taxReportEditor.corrections.reason') }}</th>
+                          <th class="px-3 py-2 text-right">{{ t('common.actions') }}</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-gray-100">
+                        <tr v-for="correction in promptTaxCorrections" :key="correction.id">
+                          <td class="px-3 py-2">{{ correction.batch_code || correction.batch_id }}</td>
+                          <td class="px-3 py-2">{{ correctionStatusLabel(correction.status) }}</td>
+                          <td class="px-3 py-2">
+                            {{ correction.old_beer_category_name || correction.old_beer_category_id || '—' }}
+                            <span class="text-gray-400">→</span>
+                            {{ correction.new_beer_category_name || correction.new_beer_category_id || t('taxReportEditor.corrections.noChange') }}
+                          </td>
+                          <td class="px-3 py-2">{{ formatCorrectionAbvChange(correction) }}</td>
+                          <td class="max-w-xs px-3 py-2 text-gray-600">{{ correction.reason }}</td>
+                          <td class="px-3 py-2 text-right">
+                            <button
+                              v-if="correction.status === 'draft'"
+                              type="button"
+                              class="mr-2 rounded border px-2 py-1 hover:bg-gray-50 disabled:opacity-50"
+                              :disabled="promptCorrectionSaving"
+                              @click="approvePromptBatchCorrection(correction.id)"
+                            >
+                              {{ t('taxReportEditor.corrections.approve') }}
+                            </button>
+                            <button
+                              v-if="correction.status === 'draft' || correction.status === 'approved'"
+                              type="button"
+                              class="rounded border px-2 py-1 hover:bg-gray-50 disabled:opacity-50"
+                              :disabled="promptCorrectionSaving"
+                              @click="voidPromptBatchCorrection(correction.id)"
+                            >
+                              {{ t('taxReportEditor.corrections.void') }}
+                            </button>
+                          </td>
+                        </tr>
+                        <tr v-if="!promptCorrectionLoading && promptTaxCorrections.length === 0">
+                          <td colspan="6" class="px-3 py-4 text-center text-gray-400">{{ t('taxReportEditor.corrections.empty') }}</td>
+                        </tr>
+                        <tr v-if="promptCorrectionLoading">
+                          <td colspan="6" class="px-3 py-4 text-center text-gray-400">{{ t('common.loading') }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
             </section>
             <footer class="flex items-center justify-end gap-2 border-t px-4 py-3">
               <button class="rounded border px-3 py-2 hover:bg-gray-50" @click="closeCreatePrompt">
                 {{ t('common.cancel') }}
               </button>
-              <button class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700" @click="startCreateFromPrompt">
-                {{ t('taxReport.createPrompt.confirm') }}
+              <button
+                v-if="createPromptStep === 'correction'"
+                class="rounded border px-3 py-2 hover:bg-gray-50"
+                type="button"
+                @click="createPromptStep = 'details'"
+              >
+                {{ t('taxReport.createPrompt.back') }}
+              </button>
+              <button class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700 disabled:opacity-50" :disabled="promptCorrectionSaving" @click="continueCreatePrompt">
+                {{ createPromptPrimaryLabel }}
               </button>
             </footer>
           </div>
@@ -418,6 +603,51 @@ const AMENDMENT_REASON_OPTIONS: TaxReportAmendmentReasonCode[] = [
   'tax_info_correction',
   'other',
 ]
+type CreatePromptStep = 'details' | 'correction'
+type TaxBatchCorrectionStatus = 'draft' | 'approved' | 'used' | 'void'
+
+interface CorrectionBatchOption {
+  batch_id: string
+  batch_code: string | null
+  batch_label: string | null
+  affected_movement_count: number
+  beer_category_id: string | null
+  beer_category_name: string | null
+  actual_abv: number | null
+  target_abv: number | null
+}
+
+interface TaxBatchCorrectionRow {
+  id: string
+  comparison_report_id: string
+  used_report_id: string | null
+  batch_id: string
+  batch_code: string | null
+  batch_label: string | null
+  old_beer_category_id: string | null
+  old_beer_category_name: string | null
+  new_beer_category_id: string | null
+  new_beer_category_name: string | null
+  old_actual_abv: number | null
+  new_actual_abv: number | null
+  old_target_abv: number | null
+  new_target_abv: number | null
+  reason: string
+  status: TaxBatchCorrectionStatus
+}
+
+interface TaxBatchCorrectionPreview {
+  affected_movement_count: number
+  affected_volume_l: number
+  previous_tax_amount: number
+  corrected_tax_amount: number
+  delta_tax_amount: number
+}
+
+interface BeerCategoryOption {
+  value: string
+  label: string
+}
 type ReportTableSortKey =
   | 'taxType'
   | 'period'
@@ -439,6 +669,7 @@ const loading = ref(false)
 const deletingReportId = ref('')
 const showVoidedReports = ref(false)
 const showCreatePrompt = ref(false)
+const createPromptStep = ref<CreatePromptStep>('details')
 const tenantId = ref<string | null>(null)
 const tenantName = ref('')
 const tenantProfile = ref<TaxReportProfile>(createEmptyTaxReportProfile())
@@ -452,6 +683,20 @@ const promptForm = reactive({
   declaration_reason: '',
   amendment_reason_code: '' as TaxReportAmendmentReasonCode | '',
   original_report_id: '',
+})
+const promptCorrectionLoading = ref(false)
+const promptCorrectionSaving = ref(false)
+const promptTaxCorrections = ref<TaxBatchCorrectionRow[]>([])
+const promptCorrectionBatchOptions = ref<CorrectionBatchOption[]>([])
+const promptCorrectionPreview = ref<TaxBatchCorrectionPreview | null>(null)
+const promptBeerCategoryOptions = ref<BeerCategoryOption[]>([])
+const promptCorrectionForm = reactive({
+  open: false,
+  batch_id: '',
+  new_beer_category_id: '',
+  new_actual_abv: '',
+  new_target_abv: '',
+  reason: '',
 })
 const voidPrompt = reactive({
   open: false,
@@ -507,9 +752,32 @@ const amendmentSourceOptions = computed(() =>
       row.tax_month === promptForm.tax_month &&
       (row.status === 'submitted' || row.status === 'approved' || (showVoidedReports.value && row.status === 'voided')) &&
       (row.declaration_type === 'on_time' || row.declaration_type === 'late' || row.declaration_type === 'amended') &&
-      !hasActiveChildReport(row, amendmentSourceRows.value),
+      !hasActiveConfirmedChildReport(row, amendmentSourceRows.value),
     )
     .sort((a, b) => declarationTypeSortValue(b).localeCompare(declarationTypeSortValue(a))),
+)
+const selectedPromptComparisonReport = computed(() =>
+  amendmentSourceRows.value.find((row) => row.id === promptForm.original_report_id) ??
+  rows.value.find((row) => row.id === promptForm.original_report_id) ??
+  null,
+)
+const promptRequiresTaxCorrection = computed(() =>
+  promptForm.declaration_type === 'amended' &&
+  promptForm.amendment_reason_code === 'tax_info_correction',
+)
+const promptApprovedTaxCorrections = computed(() =>
+  promptTaxCorrections.value.filter((correction) =>
+    correction.status === 'approved' &&
+    correction.comparison_report_id === promptForm.original_report_id,
+  ),
+)
+const selectedPromptCorrectionBatch = computed(() =>
+  promptCorrectionBatchOptions.value.find((batch) => batch.batch_id === promptCorrectionForm.batch_id) ?? null,
+)
+const createPromptPrimaryLabel = computed(() =>
+  createPromptStep.value === 'details' && promptRequiresTaxCorrection.value
+    ? t('taxReport.createPrompt.next')
+    : t('taxReport.createPrompt.confirm'),
 )
 
 const yearOptions = computed(() => {
@@ -562,7 +830,8 @@ function declarationTypeSortValue(row: Pick<TaxReportRow, 'declaration_type' | '
   return String(rank).padStart(4, '0')
 }
 
-function originalReportOptionLabel(row: TaxReportRow) {
+function originalReportOptionLabel(row: TaxReportRow | null) {
+  if (!row) return '—'
   return `${formatPeriod(row)} · ${declarationTypeLabel(row.declaration_type, row.amendment_no)} · ${statusLabel(row.status)} · ${formatCurrency(displayTotalTax(row))}`
 }
 
@@ -590,12 +859,51 @@ function formatCurrency(value: number | null | undefined) {
   return formatYen(value, locale.value)
 }
 
+function formatSignedCurrency(value: number | null | undefined) {
+  if (!Number.isFinite(value)) return formatCurrency(0)
+  const amount = Number(value)
+  const prefix = amount > 0 ? '+' : ''
+  return `${prefix}${formatCurrency(amount)}`
+}
+
 function formatVolume(value: number | null | undefined) {
   return formatTotalVolumeFromLiters(value, locale.value)
 }
 
 function formatAbv(value: number | null | undefined) {
   return formatAbvPercent(value, locale.value, t('taxReport.abvUnknown'))
+}
+
+function correctionStatusLabel(status: string) {
+  const map = tm('taxReportEditor.corrections.statusMap')
+  if (!map || typeof map !== 'object') return status
+  const label = (map as Record<string, unknown>)[status]
+  return typeof label === 'string' ? label : status
+}
+
+function correctionBatchLabel(batch: CorrectionBatchOption) {
+  const name = [batch.batch_code, batch.batch_label].filter(Boolean).join(' · ')
+  return `${name || batch.batch_id} (${batch.affected_movement_count})`
+}
+
+function formatCorrectionAbvChange(correction: TaxBatchCorrectionRow) {
+  const actualChanged = correction.new_actual_abv != null
+  const targetChanged = correction.new_target_abv != null
+  const actual = `${t('taxReportEditor.corrections.actualAbvShort')}: ${formatAbv(correction.old_actual_abv)} → ${
+    actualChanged ? formatAbv(correction.new_actual_abv) : t('taxReportEditor.corrections.noChange')
+  }`
+  const target = `${t('taxReportEditor.corrections.targetAbvShort')}: ${formatAbv(correction.old_target_abv)} → ${
+    targetChanged ? formatAbv(correction.new_target_abv) : t('taxReportEditor.corrections.noChange')
+  }`
+  return `${actual} / ${target}`
+}
+
+function nullableNumberInput(value: unknown) {
+  if (value == null) return null
+  const trimmed = String(value).trim()
+  if (!trimmed) return null
+  const parsed = Number(trimmed)
+  return Number.isFinite(parsed) ? parsed : null
 }
 
 function breakdownLabel(item: TaxVolumeItem) {
@@ -642,14 +950,14 @@ function canCreateAmendedFromRow(row: TaxReportRow) {
       row.status === 'approved' ||
       (showVoidedReports.value && row.status === 'voided')
     ) &&
-    !hasActiveChildReport(row)
+    !hasActiveConfirmedChildReport(row)
   )
 }
 
-function hasActiveChildReport(row: Pick<TaxReportRow, 'id'>, sourceRows = rows.value) {
+function hasActiveConfirmedChildReport(row: Pick<TaxReportRow, 'id'>, sourceRows = rows.value) {
   return sourceRows.some((candidate) =>
     candidate.previous_report_id === row.id &&
-    candidate.status !== 'voided',
+    (candidate.status === 'submitted' || candidate.status === 'approved'),
   )
 }
 
@@ -755,6 +1063,226 @@ async function fetchAmendmentSourceRows() {
   }
 }
 
+function normalizeCorrectionBatchOption(row: JsonMap): CorrectionBatchOption {
+  return {
+    batch_id: String(row.batch_id ?? ''),
+    batch_code: row.batch_code != null ? String(row.batch_code) : null,
+    batch_label: row.batch_label != null ? String(row.batch_label) : null,
+    affected_movement_count: Number(row.affected_movement_count ?? 0),
+    beer_category_id: row.beer_category_id != null ? String(row.beer_category_id) : null,
+    beer_category_name: row.beer_category_name != null ? String(row.beer_category_name) : null,
+    actual_abv: Number.isFinite(Number(row.actual_abv)) ? Number(row.actual_abv) : null,
+    target_abv: Number.isFinite(Number(row.target_abv)) ? Number(row.target_abv) : null,
+  }
+}
+
+function normalizeTaxBatchCorrection(row: JsonMap): TaxBatchCorrectionRow {
+  return {
+    id: String(row.id ?? ''),
+    comparison_report_id: String(row.comparison_report_id ?? ''),
+    used_report_id: row.used_report_id != null ? String(row.used_report_id) : null,
+    batch_id: String(row.batch_id ?? ''),
+    batch_code: row.batch_code != null ? String(row.batch_code) : null,
+    batch_label: row.batch_label != null ? String(row.batch_label) : null,
+    old_beer_category_id: row.old_beer_category_id != null ? String(row.old_beer_category_id) : null,
+    old_beer_category_name: row.old_beer_category_name != null ? String(row.old_beer_category_name) : null,
+    new_beer_category_id: row.new_beer_category_id != null ? String(row.new_beer_category_id) : null,
+    new_beer_category_name: row.new_beer_category_name != null ? String(row.new_beer_category_name) : null,
+    old_actual_abv: Number.isFinite(Number(row.old_actual_abv)) ? Number(row.old_actual_abv) : null,
+    new_actual_abv: Number.isFinite(Number(row.new_actual_abv)) ? Number(row.new_actual_abv) : null,
+    old_target_abv: Number.isFinite(Number(row.old_target_abv)) ? Number(row.old_target_abv) : null,
+    new_target_abv: Number.isFinite(Number(row.new_target_abv)) ? Number(row.new_target_abv) : null,
+    reason: String(row.reason ?? ''),
+    status: ['draft', 'approved', 'used', 'void'].includes(String(row.status))
+      ? (String(row.status) as TaxBatchCorrectionStatus)
+      : 'draft',
+  }
+}
+
+function normalizeCorrectionPreview(row: JsonMap): TaxBatchCorrectionPreview {
+  return {
+    affected_movement_count: Number(row.affected_movement_count ?? 0),
+    affected_volume_l: Number(row.affected_volume_l ?? 0),
+    previous_tax_amount: Number(row.previous_tax_amount ?? 0),
+    corrected_tax_amount: Number(row.corrected_tax_amount ?? 0),
+    delta_tax_amount: Number(row.delta_tax_amount ?? 0),
+  }
+}
+
+async function loadPromptBeerCategoryOptions() {
+  if (promptBeerCategoryOptions.value.length > 0) return
+  try {
+    const { data, error } = await supabase
+      .from('v_alcohol_type_options')
+      .select('def_id, def_key, key, label, spec')
+      .order('value', { ascending: true })
+    if (error) throw error
+    promptBeerCategoryOptions.value = (data ?? []).map((row: JsonMap) => ({
+      value: String(row.def_id ?? ''),
+      label: String(row.label ?? (row.spec as JsonMap | null)?.name ?? row.def_key ?? row.key ?? row.def_id ?? ''),
+    })).filter((row: BeerCategoryOption) => row.value)
+  } catch (err) {
+    console.error(err)
+    promptBeerCategoryOptions.value = []
+  }
+}
+
+async function loadPromptTaxCorrections() {
+  if (!promptForm.original_report_id) {
+    promptTaxCorrections.value = []
+    promptCorrectionBatchOptions.value = []
+    return
+  }
+
+  try {
+    promptCorrectionLoading.value = true
+    const { data, error } = await supabase.rpc('tax_batch_correction_list_for_report', {
+      p_tax_report_id: promptForm.original_report_id,
+    })
+    if (error) throw error
+    const payload = data && typeof data === 'object' ? data as JsonMap : {}
+    promptCorrectionBatchOptions.value = Array.isArray(payload.batch_options)
+      ? payload.batch_options.map((row) => normalizeCorrectionBatchOption(row as JsonMap)).filter((row) => row.batch_id)
+      : []
+    promptTaxCorrections.value = Array.isArray(payload.corrections)
+      ? payload.corrections.map((row) => normalizeTaxBatchCorrection(row as JsonMap)).filter((row) => row.id)
+      : []
+  } catch (err) {
+    console.error(err)
+    toast.error(err instanceof Error ? err.message : String(err))
+  } finally {
+    promptCorrectionLoading.value = false
+  }
+}
+
+function resetPromptCorrectionState() {
+  promptTaxCorrections.value = []
+  promptCorrectionBatchOptions.value = []
+  promptCorrectionPreview.value = null
+  promptCorrectionForm.open = false
+  promptCorrectionForm.batch_id = ''
+  promptCorrectionForm.new_beer_category_id = ''
+  promptCorrectionForm.new_actual_abv = ''
+  promptCorrectionForm.new_target_abv = ''
+  promptCorrectionForm.reason = ''
+}
+
+function openPromptCorrectionForm() {
+  promptCorrectionForm.open = true
+  promptCorrectionForm.batch_id = ''
+  promptCorrectionForm.new_beer_category_id = ''
+  promptCorrectionForm.new_actual_abv = ''
+  promptCorrectionForm.new_target_abv = ''
+  promptCorrectionForm.reason = ''
+  promptCorrectionPreview.value = null
+}
+
+function closePromptCorrectionForm() {
+  promptCorrectionForm.open = false
+  promptCorrectionPreview.value = null
+}
+
+function resetPromptCorrectionPreview() {
+  promptCorrectionPreview.value = null
+}
+
+function promptCorrectionPayload() {
+  return {
+    comparison_report_id: promptForm.original_report_id,
+    batch_id: promptCorrectionForm.batch_id,
+    new_beer_category_id: promptCorrectionForm.new_beer_category_id || null,
+    new_actual_abv: nullableNumberInput(promptCorrectionForm.new_actual_abv),
+    new_target_abv: nullableNumberInput(promptCorrectionForm.new_target_abv),
+    allow_voided_comparison: selectedPromptComparisonReport.value?.status === 'voided',
+    reason: promptCorrectionForm.reason.trim(),
+  }
+}
+
+async function previewPromptBatchCorrection() {
+  if (!promptCorrectionForm.batch_id) {
+    toast.info(t('taxReportEditor.corrections.batchRequired'))
+    return
+  }
+  try {
+    promptCorrectionSaving.value = true
+    const { data, error } = await supabase.rpc('tax_batch_correction_preview', {
+      p_doc: promptCorrectionPayload(),
+    })
+    if (error) throw error
+    promptCorrectionPreview.value = normalizeCorrectionPreview((data ?? {}) as JsonMap)
+  } catch (err) {
+    console.error(err)
+    toast.error(err instanceof Error ? err.message : String(err))
+  } finally {
+    promptCorrectionSaving.value = false
+  }
+}
+
+async function savePromptBatchCorrection() {
+  if (!promptCorrectionForm.batch_id) {
+    toast.info(t('taxReportEditor.corrections.batchRequired'))
+    return
+  }
+  if (!promptCorrectionForm.reason.trim()) {
+    toast.info(t('taxReportEditor.corrections.reasonRequired'))
+    return
+  }
+
+  try {
+    promptCorrectionSaving.value = true
+    const { data, error } = await supabase.rpc('tax_batch_correction_save', {
+      p_doc: promptCorrectionPayload(),
+    })
+    if (error) throw error
+    const payload = data && typeof data === 'object' ? data as JsonMap : {}
+    if (payload.preview && typeof payload.preview === 'object') {
+      promptCorrectionPreview.value = normalizeCorrectionPreview(payload.preview as JsonMap)
+    }
+    toast.success(t('taxReportEditor.corrections.saved'))
+    closePromptCorrectionForm()
+    await loadPromptTaxCorrections()
+  } catch (err) {
+    console.error(err)
+    toast.error(err instanceof Error ? err.message : String(err))
+  } finally {
+    promptCorrectionSaving.value = false
+  }
+}
+
+async function approvePromptBatchCorrection(correctionId: string) {
+  try {
+    promptCorrectionSaving.value = true
+    const { error } = await supabase.rpc('tax_batch_correction_approve', {
+      p_correction_id: correctionId,
+    })
+    if (error) throw error
+    toast.success(t('taxReportEditor.corrections.approved'))
+    await loadPromptTaxCorrections()
+  } catch (err) {
+    console.error(err)
+    toast.error(err instanceof Error ? err.message : String(err))
+  } finally {
+    promptCorrectionSaving.value = false
+  }
+}
+
+async function voidPromptBatchCorrection(correctionId: string) {
+  try {
+    promptCorrectionSaving.value = true
+    const { error } = await supabase.rpc('tax_batch_correction_void', {
+      p_correction_id: correctionId,
+    })
+    if (error) throw error
+    toast.success(t('taxReportEditor.corrections.voided'))
+    await loadPromptTaxCorrections()
+  } catch (err) {
+    console.error(err)
+    toast.error(err instanceof Error ? err.message : String(err))
+  } finally {
+    promptCorrectionSaving.value = false
+  }
+}
+
 function openCreate() {
   promptForm.tax_type = filters.taxType || 'monthly'
   promptForm.tax_year = filters.taxYear ? Number(filters.taxYear) : new Date().getFullYear()
@@ -763,8 +1291,11 @@ function openCreate() {
   promptForm.declaration_reason = ''
   promptForm.amendment_reason_code = ''
   promptForm.original_report_id = ''
+  createPromptStep.value = 'details'
+  resetPromptCorrectionState()
   showCreatePrompt.value = true
   void fetchAmendmentSourceRows()
+  void loadPromptBeerCategoryOptions()
 }
 
 function openCreateAmendedFromRow(row: TaxReportRow) {
@@ -775,34 +1306,122 @@ function openCreateAmendedFromRow(row: TaxReportRow) {
   promptForm.declaration_reason = ''
   promptForm.amendment_reason_code = ''
   promptForm.original_report_id = row.id
+  createPromptStep.value = 'details'
+  resetPromptCorrectionState()
   showCreatePrompt.value = true
   void fetchAmendmentSourceRows()
+  void loadPromptBeerCategoryOptions()
 }
 
 function closeCreatePrompt() {
   showCreatePrompt.value = false
+  createPromptStep.value = 'details'
+  resetPromptCorrectionState()
 }
 
-async function startCreateFromPrompt() {
-  if (!promptForm.tax_year) {
-    toast.info(t('taxReport.errors.taxYearRequired'))
-    return
+function originalReportIdForComparison(row: TaxReportRow | null) {
+  if (!row) return ''
+  return row.original_report_id || row.id
+}
+
+function reportRowFromGenerateResponse(data: unknown) {
+  const response = data && typeof data === 'object' ? (data as JsonMap) : {}
+  const report = response.report
+  if (!report || typeof report !== 'object') {
+    throw new Error('tax_report_generate did not return a report row')
   }
-  if (promptForm.tax_type === 'monthly' && !promptForm.tax_month) {
-    toast.info(t('taxReport.errors.taxMonthRequired'))
-    return
-  }
-  if ((promptForm.declaration_type === 'late' || promptForm.declaration_type === 'amended') && !promptForm.declaration_reason.trim()) {
-    toast.info(t('taxReport.errors.declarationReasonRequired'))
-    return
-  }
-  if (promptForm.declaration_type === 'amended' && !promptForm.original_report_id) {
+  return normalizeReport(report as JsonMap)
+}
+
+async function findExistingPromptDraftAmendedReport() {
+  const source = selectedPromptComparisonReport.value
+  if (!source) return null
+  const tenant = await ensureTenant()
+  const { data, error } = await supabase
+    .from(TABLE)
+    .select(REPORT_SELECT)
+    .eq('tenant_id', tenant)
+    .eq('tax_type', promptForm.tax_type)
+    .eq('tax_year', promptForm.tax_year)
+    .eq('tax_month', promptForm.tax_month)
+    .eq('declaration_type', 'amended')
+    .eq('previous_report_id', source.id)
+    .in('status', ['draft', 'stale'])
+    .order('amendment_no', { ascending: false })
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw error
+  return data ? normalizeReport(data as JsonMap) : null
+}
+
+async function createAmendedReportFromPromptCorrections() {
+  const source = selectedPromptComparisonReport.value
+  if (!source) {
     toast.info(t('taxReport.errors.originalReportRequired'))
     return
   }
+  if (promptApprovedTaxCorrections.value.length === 0) {
+    toast.info(t('taxReportEditor.corrections.approveBeforeAmendment'))
+    return
+  }
+
+  try {
+    promptCorrectionSaving.value = true
+    const existingDraft = await findExistingPromptDraftAmendedReport()
+    const { data, error } = await supabase.rpc('tax_report_generate', {
+      p_doc: {
+        report_id: existingDraft?.id ?? null,
+        tax_type: promptForm.tax_type,
+        tax_year: promptForm.tax_year,
+        tax_month: promptForm.tax_month,
+        status: 'draft',
+        declaration_type: 'amended',
+        declaration_reason: promptForm.declaration_reason.trim() || null,
+        amendment_reason_code: promptForm.amendment_reason_code,
+        allow_voided_comparison: source.status === 'voided',
+        original_report_id: originalReportIdForComparison(source),
+        previous_report_id: source.id,
+        amendment_no: existingDraft?.amendment_no ?? null,
+      },
+    })
+    if (error) throw error
+    const saved = reportRowFromGenerateResponse(data)
+    toast.success(
+      existingDraft
+        ? t('taxReportEditor.corrections.amendedReportUpdated')
+        : t('taxReportEditor.corrections.amendedReportCreated'),
+    )
+    closeCreatePrompt()
+    await router.push({ name: 'TaxReportEdit', params: { id: saved.id } })
+  } catch (err) {
+    console.error(err)
+    toast.error(err instanceof Error ? err.message : String(err))
+  } finally {
+    promptCorrectionSaving.value = false
+  }
+}
+
+async function validateCreatePromptBase() {
+  if (!promptForm.tax_year) {
+    toast.info(t('taxReport.errors.taxYearRequired'))
+    return false
+  }
+  if (promptForm.tax_type === 'monthly' && !promptForm.tax_month) {
+    toast.info(t('taxReport.errors.taxMonthRequired'))
+    return false
+  }
+  if ((promptForm.declaration_type === 'late' || promptForm.declaration_type === 'amended') && !promptForm.declaration_reason.trim()) {
+    toast.info(t('taxReport.errors.declarationReasonRequired'))
+    return false
+  }
+  if (promptForm.declaration_type === 'amended' && !promptForm.original_report_id) {
+    toast.info(t('taxReport.errors.originalReportRequired'))
+    return false
+  }
   if (promptForm.declaration_type === 'amended' && !promptForm.amendment_reason_code) {
     toast.info(t('taxReport.errors.amendmentReasonRequired'))
-    return
+    return false
   }
   if (promptForm.declaration_type !== 'amended') {
     const lockedBase = rows.value.find((row) =>
@@ -814,33 +1433,44 @@ async function startCreateFromPrompt() {
     )
     if (lockedBase) {
       toast.info(t('taxReport.errors.baseDeclarationLocked'))
-      return
+      return false
     }
   }
   if (promptForm.declaration_type === 'amended') {
     await fetchAmendmentSourceRows()
     const selectedSource = amendmentSourceRows.value.find((row) => row.id === promptForm.original_report_id)
-    if (selectedSource && hasActiveChildReport(selectedSource, amendmentSourceRows.value)) {
+    if (selectedSource && hasActiveConfirmedChildReport(selectedSource, amendmentSourceRows.value)) {
       toast.info(t('taxReport.errors.amendmentSourceNotLatest'))
-      return
+      return false
     }
+  }
+  return true
+}
+
+async function continueCreatePrompt() {
+  const valid = await validateCreatePromptBase()
+  if (!valid) return
+  if (promptRequiresTaxCorrection.value && createPromptStep.value === 'details') {
+    createPromptStep.value = 'correction'
+    await loadPromptBeerCategoryOptions()
+    await loadPromptTaxCorrections()
+    return
+  }
+  await startCreateFromPrompt()
+}
+
+async function startCreateFromPrompt() {
+  const valid = await validateCreatePromptBase()
+  if (!valid) return
+  if (promptRequiresTaxCorrection.value) {
+    await loadPromptTaxCorrections()
+    await createAmendedReportFromPromptCorrections()
+    return
   }
   showCreatePrompt.value = false
   const selectedComparison =
     amendmentSourceRows.value.find((row) => row.id === promptForm.original_report_id) ??
     rows.value.find((row) => row.id === promptForm.original_report_id)
-  if (promptForm.declaration_type === 'amended' && promptForm.amendment_reason_code === 'tax_info_correction') {
-    await router.push({
-      name: 'TaxReportEdit',
-      params: { id: promptForm.original_report_id },
-      query: {
-        correctionMode: 'tax_info_correction',
-        declarationReason: promptForm.declaration_reason.trim() || undefined,
-        amendmentReasonCode: promptForm.amendment_reason_code,
-      },
-    })
-    return
-  }
   await router.push({
     name: 'TaxReportCreate',
     query: {
@@ -849,7 +1479,7 @@ async function startCreateFromPrompt() {
       taxMonth: promptForm.tax_type === 'monthly' ? String(promptForm.tax_month) : undefined,
       declarationType: promptForm.declaration_type,
       declarationReason: promptForm.declaration_reason.trim() || undefined,
-      originalReportId: promptForm.declaration_type === 'amended' ? promptForm.original_report_id : undefined,
+      originalReportId: promptForm.declaration_type === 'amended' ? originalReportIdForComparison(selectedComparison ?? null) : undefined,
       previousReportId: promptForm.declaration_type === 'amended' ? promptForm.original_report_id : undefined,
       amendmentReasonCode: promptForm.declaration_type === 'amended' ? promptForm.amendment_reason_code : undefined,
       allowVoidedComparison: promptForm.declaration_type === 'amended' && selectedComparison?.status === 'voided' ? 'true' : undefined,

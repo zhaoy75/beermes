@@ -81,7 +81,7 @@
               <p v-if="errors.status" class="mt-1 text-xs text-red-600">{{ errors.status }}</p>
             </div>
           </section>
-          <section v-if="form.declaration_type === 'late' || form.declaration_type === 'amended'" class="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <section v-if="form.declaration_type === 'late'" class="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div class="md:col-span-2">
               <label class="mb-1 block text-sm text-gray-600">
                 {{ t('taxReport.form.declarationReason') }}<span class="text-red-600">*</span>
@@ -94,36 +94,55 @@
               />
               <p v-if="errors.declaration_reason" class="mt-1 text-xs text-red-600">{{ errors.declaration_reason }}</p>
             </div>
-            <div v-if="form.declaration_type === 'amended'" class="space-y-2 text-sm">
-              <div class="rounded border border-gray-200 p-3">
-                <div class="text-xs text-gray-500">{{ t('taxReport.form.amendmentReasonCode') }}</div>
-                <select
-                  v-if="canEditAmendmentReason"
-                  v-model="form.amendment_reason_code"
-                  class="mt-1 h-[38px] w-full rounded border bg-white px-3 text-sm"
-                >
-                  <option value="">{{ t('taxReport.createPrompt.selectAmendmentReason') }}</option>
-                  <option v-for="reason in amendmentReasonOptions" :key="reason" :value="reason">
-                    {{ amendmentReasonLabel(reason) }}
-                  </option>
-                </select>
-                <div v-else class="font-medium">{{ amendmentReasonLabel(form.amendment_reason_code) || '—' }}</div>
-                <p v-if="errors.amendment_reason_code" class="mt-1 text-xs text-red-600">{{ errors.amendment_reason_code }}</p>
-              </div>
-              <div class="rounded border border-gray-200 p-3">
-                <div class="text-xs text-gray-500">{{ t('taxReportEditor.amendment.amendmentNo') }}</div>
-                <div class="font-medium">{{ form.amendment_no || '—' }}</div>
-              </div>
-              <div class="rounded border border-gray-200 p-3">
-                <div class="text-xs text-gray-500">{{ t('taxReportEditor.amendment.deltaTax') }}</div>
-                <div class="font-medium" :class="(form.correction_delta_tax_amount ?? 0) < 0 ? 'text-amber-700' : ''">
-                  {{ formatCurrency(form.correction_delta_tax_amount) }}
-                </div>
-              </div>
-              <p v-if="(form.correction_delta_tax_amount ?? 0) < 0" class="text-xs text-amber-700">
-                {{ t('taxReportEditor.amendment.negativeDeltaWarning') }}
-              </p>
+          </section>
+          <section v-if="form.declaration_type === 'amended'" class="space-y-2">
+            <div class="overflow-x-auto rounded-lg border border-gray-200">
+              <table class="min-w-full table-fixed text-sm">
+                <thead class="bg-gray-50 text-xs text-gray-500">
+                  <tr>
+                    <th class="w-1/2 px-3 py-2 text-left font-medium">{{ t('taxReport.form.declarationReason') }}</th>
+                    <th class="w-1/5 px-3 py-2 text-left font-medium">{{ t('taxReport.form.amendmentReasonCode') }}</th>
+                    <th class="w-[7rem] px-3 py-2 text-right font-medium">{{ t('taxReportEditor.amendment.amendmentNo') }}</th>
+                    <th class="w-[10rem] px-3 py-2 text-right font-medium">{{ t('taxReportEditor.amendment.deltaTax') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="align-top">
+                    <td class="border-t border-gray-200 px-3 py-2">
+                      <textarea
+                        v-if="canEditDeclarationReason"
+                        v-model="form.declaration_reason"
+                        rows="2"
+                        class="w-full min-w-[18rem] rounded border px-3 py-2 text-sm"
+                      />
+                      <div v-else class="min-h-[2rem] whitespace-pre-wrap text-gray-900">{{ form.declaration_reason || '—' }}</div>
+                      <p v-if="errors.declaration_reason" class="mt-1 text-xs text-red-600">{{ errors.declaration_reason }}</p>
+                    </td>
+                    <td class="border-t border-gray-200 px-3 py-2">
+                      <select
+                        v-if="canEditAmendmentReason"
+                        v-model="form.amendment_reason_code"
+                        class="h-[38px] w-full min-w-[12rem] rounded border bg-white px-3 text-sm"
+                      >
+                        <option value="">{{ t('taxReport.createPrompt.selectAmendmentReason') }}</option>
+                        <option v-for="reason in amendmentReasonOptions" :key="reason" :value="reason">
+                          {{ amendmentReasonLabel(reason) }}
+                        </option>
+                      </select>
+                      <div v-else class="font-medium">{{ amendmentReasonLabel(form.amendment_reason_code) || '—' }}</div>
+                      <p v-if="errors.amendment_reason_code" class="mt-1 text-xs text-red-600">{{ errors.amendment_reason_code }}</p>
+                    </td>
+                    <td class="border-t border-gray-200 px-3 py-2 text-right font-medium">{{ form.amendment_no || '—' }}</td>
+                    <td class="border-t border-gray-200 px-3 py-2 text-right font-medium" :class="(form.correction_delta_tax_amount ?? 0) < 0 ? 'text-amber-700' : 'text-gray-900'">
+                      {{ formatSignedCurrency(form.correction_delta_tax_amount) }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
+            <p v-if="(form.correction_delta_tax_amount ?? 0) < 0" class="text-xs text-amber-700">
+              {{ t('taxReportEditor.amendment.negativeDeltaWarning') }}
+            </p>
           </section>
 
           <section v-if="showCorrectionPanel" class="space-y-3 rounded-lg border border-amber-200 bg-amber-50/40 p-3">
@@ -261,7 +280,7 @@
                     <td class="max-w-xs px-3 py-2 text-gray-600">{{ correction.reason }}</td>
                     <td class="px-3 py-2 text-right">
                       <button
-                        v-if="correction.status === 'draft'"
+                        v-if="canCreateBatchCorrection && correction.status === 'draft'"
                         type="button"
                         class="mr-2 rounded border px-2 py-1 hover:bg-gray-50 disabled:opacity-50"
                         :disabled="correctionSaving"
@@ -270,7 +289,7 @@
                         {{ t('taxReportEditor.corrections.approve') }}
                       </button>
                       <button
-                        v-if="correction.status === 'draft' || correction.status === 'approved'"
+                        v-if="canCreateBatchCorrection && (correction.status === 'draft' || correction.status === 'approved')"
                         type="button"
                         class="rounded border px-2 py-1 hover:bg-gray-50 disabled:opacity-50"
                         :disabled="correctionSaving"
@@ -1480,6 +1499,7 @@ import {
   resolveTaxEvent,
   isReturnTaxEvent,
   lia110KubunCodeForItem,
+  shouldIncludeLia110TaxRate,
   sortTaxVolumeItems,
   summaryItemsFromBreakdown,
   type TaxReportAmendmentReasonCode,
@@ -1879,15 +1899,20 @@ const canEditPriorCumulativeOverride = computed(() =>
   savedReportStatus.value !== 'approved' &&
   savedReportStatus.value !== 'voided',
 )
-const canEditAmendmentReason = computed(() =>
-  form.declaration_type === 'amended' &&
+const canEditDeclarationReason = computed(() =>
   savedReportStatus.value !== 'submitted' &&
   savedReportStatus.value !== 'approved' &&
   savedReportStatus.value !== 'voided',
 )
-const canCreateBatchCorrection = computed(() =>
-  Boolean(form.id) && (savedReportStatus.value === 'submitted' || savedReportStatus.value === 'approved'),
+const canEditAmendmentReason = computed(() =>
+  form.declaration_type === 'amended' &&
+  !form.amendment_reason_code &&
+  comparisonBreakdown.value.length === 0 &&
+  savedReportStatus.value !== 'submitted' &&
+  savedReportStatus.value !== 'approved' &&
+  savedReportStatus.value !== 'voided',
 )
+const canCreateBatchCorrection = computed(() => false)
 const approvedTaxCorrections = computed(() =>
   taxCorrections.value.filter((correction) =>
     correction.status === 'approved' &&
@@ -2440,7 +2465,7 @@ function isLia110GeneratedRow(item: TaxVolumeItem) {
 }
 
 function formatLia110TaxRate(item: TaxVolumeItem) {
-  return formatInteger(isLia110GeneratedRow(item) ? item.tax_rate : null)
+  return formatInteger(shouldIncludeLia110TaxRate(item) ? item.tax_rate : null)
 }
 
 function formatLia110TaxAmount(item: TaxVolumeItem) {
@@ -2780,6 +2805,7 @@ function correctionPayload() {
     new_beer_category_id: correctionForm.new_beer_category_id || null,
     new_actual_abv: nullableNumberInput(correctionForm.new_actual_abv),
     new_target_abv: nullableNumberInput(correctionForm.new_target_abv),
+    allow_voided_comparison: route.query.allowVoidedComparison === 'true',
     reason: correctionForm.reason.trim(),
   }
 }
@@ -2924,6 +2950,7 @@ async function createAmendedReportFromCorrections() {
         declaration_type: 'amended',
         declaration_reason: routeDeclarationReason || existingNormalized?.declaration_reason || correctionAmendmentReason(),
         amendment_reason_code: 'tax_info_correction',
+        allow_voided_comparison: route.query.allowVoidedComparison === 'true',
         original_report_id: form.original_report_id || null,
         previous_report_id: form.id,
         amendment_no: existingNormalized?.amendment_no ?? null,

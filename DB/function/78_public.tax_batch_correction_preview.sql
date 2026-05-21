@@ -10,6 +10,7 @@ declare
   v_new_beer_category_id text;
   v_new_actual_abv numeric;
   v_new_target_abv numeric;
+  v_allow_voided_comparison boolean;
 begin
   if p_doc is null then
     raise exception 'TBC001: p_doc is required';
@@ -21,6 +22,10 @@ begin
   v_new_beer_category_id := nullif(btrim(coalesce(p_doc ->> 'new_beer_category_id', p_doc ->> 'newBeerCategoryId', '')), '');
   v_new_actual_abv := nullif(coalesce(p_doc ->> 'new_actual_abv', p_doc ->> 'newActualAbv'), '')::numeric;
   v_new_target_abv := nullif(coalesce(p_doc ->> 'new_target_abv', p_doc ->> 'newTargetAbv'), '')::numeric;
+  v_allow_voided_comparison := coalesce(
+    nullif(coalesce(p_doc ->> 'allow_voided_comparison', p_doc ->> 'allowVoidedComparison'), '')::boolean,
+    false
+  );
 
   return public._tax_batch_correction_preview_payload(
     v_tenant,
@@ -28,8 +33,9 @@ begin
     v_batch_id,
     v_new_beer_category_id,
     v_new_actual_abv,
-    v_new_target_abv
+    v_new_target_abv,
+    v_allow_voided_comparison
   );
 end;
 $$;
-comment on function public.tax_batch_correction_preview(jsonb) is '{"version":1}';
+comment on function public.tax_batch_correction_preview(jsonb) is '{"version":2}';

@@ -1,4 +1,9 @@
-import { lia110KubunCodeForItem, volumeMillilitersForItem, type TaxVolumeItem } from '@/lib/taxReport'
+import {
+  lia110KubunCodeForItem,
+  shouldIncludeLia110TaxRate,
+  volumeMillilitersForItem,
+  type TaxVolumeItem,
+} from '@/lib/taxReport'
 import { nonNegativeYen, taxAmountFromMilliliters } from '@/lib/moneyFormat'
 import type { RLI0010_232_Input } from '../types'
 import { paginate } from '../../core/pagination'
@@ -49,6 +54,7 @@ function buildLia110Row(item: TaxVolumeItem) {
     item.taxable_volume_l ?? (taxEvent === 'TAXABLE_REMOVAL' ? item.volume_l : 0),
   )
   const includeGeneratedTaxFields = rowRole !== 'detail'
+  const includeTaxRate = shouldIncludeLia110TaxRate(item)
   const includeSummaryText = rowRole === 'detail'
   return element('EHD00000', joinXml([
     element('EHD00010', optionalElement('kubun_CD', kubunCode)),
@@ -59,7 +65,7 @@ function buildLia110Row(item: TaxVolumeItem) {
     optionalElement('EHD00060', nonTaxableRemovalVolume),
     optionalElement('EHD00070', exportExemptVolume),
     optionalElement('EHD00080', taxableStandardVolume, { AutoCalc: 1 }),
-    optionalElement('EHD00090', includeGeneratedTaxFields ? taxRate : null, { AutoCalc: 1 }),
+    optionalElement('EHD00090', includeTaxRate ? taxRate : null, { AutoCalc: 1 }),
     optionalElement('EHD00100', includeGeneratedTaxFields ? taxAmount : null, { AutoCalc: 1 }),
     optionalElement('EHD00140', includeGeneratedTaxFields ? taxAmount : null, { AutoCalc: 1 }),
     optionalElement('EHD00150', includeSummaryText ? moveTypeSummary(item.move_type, item.tax_event) : null),

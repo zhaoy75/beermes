@@ -11,6 +11,7 @@ declare
   v_new_beer_category_id text;
   v_new_actual_abv numeric;
   v_new_target_abv numeric;
+  v_allow_voided_comparison boolean;
   v_reason text;
   v_existing public.tax_batch_corrections%rowtype;
   v_preview jsonb;
@@ -27,6 +28,10 @@ begin
   v_new_beer_category_id := nullif(btrim(coalesce(p_doc ->> 'new_beer_category_id', p_doc ->> 'newBeerCategoryId', '')), '');
   v_new_actual_abv := nullif(coalesce(p_doc ->> 'new_actual_abv', p_doc ->> 'newActualAbv'), '')::numeric;
   v_new_target_abv := nullif(coalesce(p_doc ->> 'new_target_abv', p_doc ->> 'newTargetAbv'), '')::numeric;
+  v_allow_voided_comparison := coalesce(
+    nullif(coalesce(p_doc ->> 'allow_voided_comparison', p_doc ->> 'allowVoidedComparison'), '')::boolean,
+    false
+  );
   v_reason := nullif(btrim(coalesce(p_doc ->> 'reason', '')), '');
 
   if v_reason is null then
@@ -62,7 +67,8 @@ begin
     v_batch_id,
     v_new_beer_category_id,
     v_new_actual_abv,
-    v_new_target_abv
+    v_new_target_abv,
+    v_allow_voided_comparison
   );
 
   if coalesce((v_preview ->> 'old_category_count')::int, 0) > 1
@@ -140,4 +146,4 @@ exception
     raise exception 'TBC008: an active correction already exists for this report and batch';
 end;
 $$;
-comment on function public.tax_batch_correction_save(jsonb) is '{"version":1}';
+comment on function public.tax_batch_correction_save(jsonb) is '{"version":2}';

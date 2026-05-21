@@ -332,6 +332,11 @@ export function lia110KubunCodeForItem(item: TaxVolumeItem) {
   return 0
 }
 
+export function shouldIncludeLia110TaxRate(item: TaxVolumeItem) {
+  const kubunCode = lia110KubunCodeForItem(item)
+  return isGeneratedTaxVolumeItem(item) && kubunCode !== 8 && kubunCode !== 9
+}
+
 export function buildLia110ReportRows(items: TaxVolumeItem[]) {
   const detailRows = items
     .filter(isLia110DetailItem)

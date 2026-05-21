@@ -250,7 +250,7 @@ const { t, locale } = useI18n()
 const router = useRouter()
 
 const pageTitle = computed(() => t('batch.list.title'))
-const BATCH_LIST_DATE_FILTER_STORAGE_KEY = 'beeradmin.batchList.dateFilters.v1'
+const BATCH_LIST_DATE_FILTER_STORAGE_KEY = 'beeradmin.batchList.dateFilters.v2'
 
 interface RawBatchRow {
   id: string
@@ -608,31 +608,14 @@ async function fetchBatches() {
     loading.value = true
     const tenant = await ensureTenant()
     await loadAttrFields()
-    const query = supabase
-      .from('mes_batches')
-      .select('*')
-      .eq('tenant_id', tenant)
-      .order('created_at', { ascending: false })
 
-    const searchStart = normalizeDateOnly(search.start)
-    const searchEndNext = nextDateOnly(search.end)
-    if (searchStart) {
-      query.gte('planned_start', searchStart)
+    let { data, error } = await buildBatchListQuery(tenant, !search.showArchived)
+    if (error && !search.showArchived && isMissingColumnError(error, 'archived_at')) {
+      console.warn('Archive columns are not available yet; loading batches without archived filter', error)
+      const fallback = await buildBatchListQuery(tenant, false)
+      data = fallback.data
+      error = fallback.error
     }
-    if (searchEndNext) {
-      query.lt('planned_start', searchEndNext)
-    }
-    if (search.name) {
-      query.or(`batch_code.ilike.%${search.name}%,batch_label.ilike.%${search.name}%`)
-    }
-    if (search.status) {
-      query.eq('status', search.status)
-    }
-    if (!search.showArchived) {
-      query.is('archived_at', null)
-    }
-
-    const { data, error } = await query
     if (error) throw error
 
     batches.value = (data ?? []).map((row) => {
@@ -652,6 +635,52 @@ async function fetchBatches() {
   } finally {
     loading.value = false
   }
+}
+
+function buildBatchListQuery(tenant: string, includeArchiveFilter: boolean) {
+  const query = supabase
+    .from('mes_batches')
+    .select('*')
+    .eq('tenant_id', tenant)
+    .order('created_at', { ascending: false })
+
+  const searchStart = normalizeDateOnly(search.start)
+  const searchEndNext = nextDateOnly(search.end)
+  if (searchStart) {
+    query.gte('planned_start', searchStart)
+  }
+  if (searchEndNext) {
+    query.lt('planned_start', searchEndNext)
+  }
+  if (search.name) {
+    query.or(`batch_code.ilike.%${search.name}%,batch_label.ilike.%${search.name}%`)
+  }
+  if (search.status) {
+    query.eq('status', search.status)
+  }
+  if (includeArchiveFilter) {
+    query.is('archived_at', null)
+  }
+  return query
+}
+
+function isMissingColumnError(error: unknown, columnName: string) {
+  const record = error && typeof error === 'object' ? error as Record<string, unknown> : {}
+  const text = [
+    record.code,
+    record.message,
+    record.details,
+    record.hint,
+  ]
+    .filter((value) => typeof value === 'string')
+    .join(' ')
+    .toLowerCase()
+  const column = columnName.toLowerCase()
+  return text.includes(column) && (
+    text.includes('column') ||
+    text.includes('schema cache') ||
+    text.includes('pgrst204')
+  )
 }
 
 async function fetchRecipes() {
@@ -1016,12 +1045,7 @@ function fmtDateTime(value: string | null | undefined) {
 }
 
 function defaultStartDate() {
-  const d = new Date()
-  d.setMonth(d.getMonth() - 2)
-  const yyyy = d.getFullYear()
-  const mm = String(d.getMonth() + 1).padStart(2, '0')
-  const dd = String(d.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
+  return ''
 }
 
 function statusClass(status: string | null) {

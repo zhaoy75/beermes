@@ -3227,7 +3227,14 @@
       "subtitle": "Select the tax type and reporting period before generating.",
       "selectOriginal": "Select a submitted or approved report",
       "selectAmendmentReason": "Select amendment reason",
-      "confirm": "Generate"
+      "confirm": "Generate",
+      "next": "Next",
+      "back": "Back",
+      "steps": {
+        "details": "Report info",
+        "correction": "Tax correction",
+        "generate": "Generate"
+      }
     },
     "templateMissing": "Template file is not available for XML generation.",
     "fileUnavailable": "The saved file is not available for download.",

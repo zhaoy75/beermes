@@ -134,6 +134,53 @@ begin
     end if;
   end if;
 
+  if v_existing.id is null
+     and v_declaration_type = 'amended'
+     and v_previous_report_id is null
+     and v_original_report_id is not null then
+    select *
+      into v_previous_report
+    from public.tax_reports r
+    where r.tenant_id = v_tenant
+      and r.tax_type = v_tax_type
+      and r.tax_year = v_tax_year
+      and r.tax_month = v_tax_month
+      and r.declaration_type = 'amended'
+      and r.status in ('submitted', 'approved')
+      and (v_report_id is null or r.id <> v_report_id)
+    order by r.amendment_no desc nulls last, r.created_at desc
+    limit 1
+    for update;
+
+    if v_previous_report.id is null then
+      select *
+        into v_previous_report
+      from public.tax_reports r
+      where r.tenant_id = v_tenant
+        and r.id = v_original_report_id
+      for update;
+    end if;
+
+    if v_previous_report.id is not null then
+      v_previous_report_id := v_previous_report.id;
+      v_original_report_id := coalesce(v_original_report_id, v_previous_report.original_report_id, v_previous_report.id);
+
+      select *
+        into v_existing
+      from public.tax_reports r
+      where r.tenant_id = v_tenant
+        and r.tax_type = v_tax_type
+        and r.tax_year = v_tax_year
+        and r.tax_month = v_tax_month
+        and r.declaration_type = 'amended'
+        and r.previous_report_id = v_previous_report_id
+        and r.status in ('draft', 'stale')
+      order by r.updated_at desc nulls last, r.created_at desc
+      limit 1
+      for update;
+    end if;
+  end if;
+
   if v_existing.id is not null and v_existing.status in ('submitted', 'approved', 'voided') then
     raise exception 'TRG004: submitted or approved tax report cannot be regenerated';
   end if;
@@ -254,33 +301,38 @@ begin
       raise exception 'TRG006: amended report requires an original or previous report';
     end if;
 
-    if v_previous_report_id is not null then
-      select *
-        into v_previous_report
-      from public.tax_reports r
-      where r.tenant_id = v_tenant
-        and r.id = v_previous_report_id;
-    elsif v_original_report_id is not null then
-      select *
-        into v_previous_report
-      from public.tax_reports r
-      where r.tenant_id = v_tenant
-        and r.tax_type = v_tax_type
-        and r.tax_year = v_tax_year
-        and r.tax_month = v_tax_month
-        and r.declaration_type = 'amended'
-        and r.status in ('submitted', 'approved')
-        and r.status <> 'voided'
-        and r.id <> v_report_id
-      order by r.amendment_no desc nulls last, r.created_at desc
-      limit 1;
-
-      if v_previous_report.id is null then
+    if v_previous_report.id is null then
+      if v_previous_report_id is not null then
         select *
           into v_previous_report
         from public.tax_reports r
         where r.tenant_id = v_tenant
-          and r.id = v_original_report_id;
+          and r.id = v_previous_report_id
+        for update;
+      elsif v_original_report_id is not null then
+        select *
+          into v_previous_report
+        from public.tax_reports r
+        where r.tenant_id = v_tenant
+          and r.tax_type = v_tax_type
+          and r.tax_year = v_tax_year
+          and r.tax_month = v_tax_month
+          and r.declaration_type = 'amended'
+          and r.status in ('submitted', 'approved')
+          and r.status <> 'voided'
+          and r.id <> v_report_id
+        order by r.amendment_no desc nulls last, r.created_at desc
+        limit 1
+        for update;
+
+        if v_previous_report.id is null then
+          select *
+            into v_previous_report
+          from public.tax_reports r
+          where r.tenant_id = v_tenant
+            and r.id = v_original_report_id
+          for update;
+        end if;
       end if;
     end if;
 
@@ -1083,4 +1135,4 @@ begin
   );
 end;
 $$;
-comment on function public.tax_report_generate(jsonb) is '{"version":10}';
+comment on function public.tax_report_generate(jsonb) is '{"version":11}';

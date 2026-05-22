@@ -1,187 +1,46 @@
 # Current Task
 
 ## Goal
-- Implement the amended alcohol tax report (`修正酒税申告書`) design from `specs/tax-report-amendment-grand-design.md`.
+- Create `scripts/sql_deploy_local.sh` based on `scripts/export_sql_deploy_commands.sh` so changed SQL files can be deployed directly to a local development database.
 
 ## Scope
-- Add audited cancellation (`取消済み` / `voided`) for submitted and approved tax reports.
-- Keep hard delete only for draft/stale tax reports through a dedicated RPC.
-- Add amendment reason codes and pass them from the UI into report generation.
-- Allow amended draft generation for negative tax deltas while keeping submit/approve blocked.
-- Integrate the existing batch tax correction workflow into the amended report creation flow.
-- Archive tax-referenced batches instead of physically deleting their history.
-- Ignore voided reports for active tax locks, active uniqueness, and normal generation lookup.
-- Allow explicit controlled movement rollback to bypass the normal submitted/approved tax lock.
-- Refine the amendment chain so a new amended report can be created only from the latest active confirmed report in the period chain.
-- Repair legacy amended reports that do not yet have `amendment_reason_code`.
-- Preserve official free-text `declaration_reason` through the `tax_info_correction` flow.
-- Make regeneration of amended drafts based on explicitly selected `voided` comparison reports stable after reopening the draft.
-- Refine follow-up source review findings:
-  - enforce one active amended child per comparison report with database-level protection
-  - reuse existing draft/stale amended reports even when callers provide only `original_report_id`
-  - carry voided-comparison permission through the `tax_info_correction` path
-  - keep the list action consistent with draft/stale amended report reuse
-- Fix the batch management list regression after archive support:
-  - do not hide all older batches with an implicit default start-date filter
-  - keep the list usable if the database archive columns have not been migrated yet
-- Make `DB/ddl/mes_batches.sql` migration-safe/idempotent for existing databases.
-- Align `DB/ddl/mes_batches.sql` with MES schema ownership:
-  - keep `public.mes_batches` as the compatibility anchor used by existing functions/UI
-  - use `mes.mst_recipe` / `mes.mst_recipe_version` metadata when available
-  - stop recreating removed legacy `public.mes_batch_steps`
-- Move category/ABV `税務訂正` entry for amended reports from the `申告書編集` page into the `申告書作成` modal flow.
-- Show `理由`, `修正理由`, `修正回数`, and `税額差` as one compact amended-report metadata table on the `申告書編集` page.
-- Refine batch deletion grand design so history-bearing batch deletion means controlled batch cancellation:
-  - rollback all rollback-supported related produce/fill/product movements
-  - block cancellation when a related live movement cannot be safely rolled back
-  - keep auditable batch and movement history
-  - notify users when confirmed tax-report periods may need amended reports
-  - expose preview/execute controls only to tenant admin users and enforce that in backend RPCs
-  - allow non-admin physical delete only for batches with no movements/history and warn otherwise
-- Resolve batch rollback integrity review findings:
-  - produce/filling rollback RPCs must perform tax-report stale handling internally before voiding movements
-  - no-history physical delete must also reject batches with MES execution/business history
-- Implement the controlled batch deletion/cancellation flow end to end:
-  - lock batch rows for every new batch-linked inventory/MES write
-  - add backend preview/execute RPCs that plan rollback, compare plan hashes, execute rollback in one transaction, and archive/delete the batch
-  - keep non-admin delete limited to physically deleting no-history batches
-  - show the preview, blockers, tax impact, and execution result from `バッチ管理`
+- Reuse the existing git-diff based SQL file selection behavior.
+- Execute changed SQL files locally through `docker exec -i ... psql`.
+- Keep the script configurable with environment variables for local DB container, PostgreSQL user, database name, and optional dry-run mode.
+- Preserve deterministic deployment order from `git diff --name-only`.
+- Add usage/help text and basic input validation.
 
 ## Non-Goals
-- Do not implement the future correction-claim (`更正の請求`) submission workflow.
-- Do not physically delete submitted/approved tax reports.
-- Do not change official XML calculation formulas.
-- Do not refactor unrelated batch, inventory, or report editor behavior.
-- Do not implement a new persistent header notification service in this pass; store tax-impact notification payload in the batch cancellation audit metadata until the real notification source is introduced.
+- Do not change SQL files, stored functions, or function version comments.
+- Do not add schema migrations or modify Supabase configuration.
+- Do not change the remote command export script behavior.
+- Do not start, stop, or reset Docker/Supabase services.
 
 ## Affected Files
 - `specs/current-task.md`
-- `specs/tax-report-amendment-grand-design.md`
-- `specs/batch-delete-rollback-grand-design.md`
-- `specs/batch-list-page.md`
-- `docs/UI/batchlist.md`
-- `docs/db/dbfunction.md`
-- `docs/db/dbfuntion.md`
-- `docs/db/function/README.md`
-- `docs/db/function/public.batch_search.md`
-- `docs/db/function/public.batch_archive_or_delete.md`
-- `docs/db/function/stored-function-error-catalog.md`
-- `docs/db/function/ProductProduceRollback.md`
-- `docs/db/function/ProductFillingRollback.md`
-- `docs/db/function/ProductMoveRollback.md`
-- `DB/ddl/taxreport.sql`
-- `DB/ddl/mes_batches.sql`
-- `DB/function/74_public.tax_report_generate.sql`
-- `DB/function/77_public._tax_batch_correction_preview_payload.sql`
-- `DB/function/78_public.tax_batch_correction_preview.sql`
-- `DB/function/79_public.tax_batch_correction_save.sql`
-- `DB/function/75_public.tax_report_set_status.sql`
-- `DB/function/76_public.tax_report_mark_stale_for_movement.sql`
-- `DB/function/45_public.product_produce_rollback.sql`
-- `DB/function/47_public.product_filling_rollback.sql`
-- `DB/function/48_public.product_move_rollback.sql`
-- `DB/function/04_public._assert_tenant_admin.sql`
-- `DB/function/05_public._assert_live_batch_for_write.sql`
-- `DB/function/86_public._batch_delete_rollback_plan.sql`
-- `DB/function/87_public.batch_delete_rollback_preview.sql`
-- `DB/function/88_public.batch_delete_rollback_execute.sql`
-- `DB/function/42_public.product_produce.sql`
-- `DB/function/43_public.product_filling.sql`
-- `DB/function/44_public.product_move.sql`
-- `DB/function/71_public.product_unpacking.sql`
-- `DB/function/72_public.batch_step_complete_backflush.sql`
-- `DB/function/73_public.batch_step_save_equipment_assignments.sql`
-- `DB/function/85_public.batch_archive_or_delete.sql`
-- `DB/function/12_public.batch_search.sql`
-- new tax report/batch RPC files
-- `beeradmin_tail/src/lib/taxReport.ts`
-- `beeradmin_tail/src/views/Pages/TaxReport.vue`
-- `beeradmin_tail/src/views/Pages/TaxReportEditor.vue`
-- `beeradmin_tail/src/views/Pages/BatchList.vue`
-- `beeradmin_tail/src/views/Pages/components/BatchDeleteDialog.vue`
-- locale files
+- `scripts/sql_deploy_local.sh`
 
 ## Data Model / API Changes
-- Add `tax_reports.status = 'voided'` plus void audit fields.
-- Add `tax_reports.amendment_reason_code`.
-- Change tax report active unique indexes to exclude `voided`.
-- Add `tax_report_void(p_tax_report_id uuid, p_reason text)`.
-- Add `tax_report_delete_draft(p_tax_report_id uuid)`.
-- Extend `tax_report_generate(p_doc jsonb)` with amendment reason code and voided comparison controls.
-- Enforce one active child per amendment chain parent in `tax_report_generate`.
-- Extend `tax_report_mark_stale_for_movement` with an explicit controlled rollback flag.
-- Add `mes_batches` archive metadata and a batch archive RPC.
-- Backfill or default legacy amended reports to a valid `amendment_reason_code`.
-- Add active child uniqueness for amended report chains by `previous_report_id`.
-- Allow tax batch correction preview/save against explicitly selected `voided` comparison reports so the tax-info amendment path can complete.
-- Make `mes_batches` DDL rerunnable by using `if not exists`, dropping/recreating named constraints once, and adding missing columns idempotently.
-- Make legacy public recipe/step dependencies optional because active recipe/step tables now live under `mes`.
-- No new backend RPC is required for moving category/ABV `税務訂正` into the create modal; reuse existing tax batch correction RPCs.
-- Add batch delete/cancellation RPCs:
-  - `batch_delete_rollback_preview(p_batch_id uuid)`
-  - `batch_delete_rollback_execute(p_batch_id uuid, p_reason text, p_expected_plan_hash text)`
-- Both batch delete/cancellation RPCs are tenant-admin-only.
-- Backend tenant-admin checks must not trust `user_metadata`; use trusted `app_metadata` or tenant membership/role tables.
-- Add `_assert_tenant_admin()` for trusted tenant-admin checks.
-- Add `_assert_live_batch_for_write(p_batch_id uuid)` and call it from batch-linked inventory/MES write RPCs so a concurrent batch cancellation cannot race with new history creation.
-- Add mandatory future batch cancellation audit storage, preferably `batch_cancellation_events` and `batch_cancellation_event_movements`.
-- Add mandatory plan-hash comparison so execute returns `plan_changed` when movement state changes after preview.
-- Add explicit stale marking for draft tax reports that reference any rollback target movement.
-- Add blocker handling for unsupported related movement types such as unpacking.
-- Add future persisted notification design for `tax_report_change_required` messages, unless an existing real notification table is available.
-- Add MES execution/business-history checks to the safe physical batch delete path.
-- For this implementation pass, use mandatory `mes_batches.meta.batch_cancellation` audit metadata and `tax_report_notifications` metadata because no real persisted header-notification table exists yet.
+- None.
 
 ## Validation Plan
-- Run `git diff --check`.
-- Run frontend type-check.
-- Run focused lint for edited frontend files where possible.
-- SQL validation is limited to static review unless a local database is available; the new RPCs should be syntax-reviewed and kept transaction-scoped by relying on single PostgreSQL function-call transactions.
+- Run shell syntax validation with `bash -n` for the new script.
+- Run the script help path to confirm usage text renders.
+- Run a dry-run invocation against `HEAD` or another valid local commit to confirm changed-file discovery behaves without applying SQL.
 
 ## Final Decisions
-- Implement in backend-first order: schema/RPCs, tax generation/status rules, then frontend UI.
-- Preserve audit history instead of deleting confirmed tax records.
-- Use dedicated RPCs for confirmed tax report cancellation and draft/stale physical delete.
-- Integrate the tax-info correction flow into the `申告書作成` modal so category/ABV corrections are saved and approved before amended draft generation.
-- Use batch archive metadata for referenced batches and hide archived batches by default.
-- Only the latest active confirmed report in a period chain may be offered or accepted as the default amendment comparison source.
-- Draft/stale amended reports may retain and edit amendment reason metadata before submission.
-- The selected free-text amendment reason must survive the tax-info correction path.
-- Once a draft amended report is created from a voided comparison source, the draft itself must carry enough metadata for future regeneration without relying on route-only flags.
-- Source-review refinements keep the backend as the final integrity boundary: UI guidance is helpful, but chain branching is blocked by SQL and API rules.
-- The `tax_info_correction` path supports explicitly selected `voided` comparison reports by carrying the permission through correction and generation calls.
-- Category/ABV `税務訂正` is entered before amended draft creation in the `申告書作成` modal. The editor page should review the resulting amended report and show approved/used correction history, not be the primary correction-entry surface.
-- Existing generated amended drafts keep `修正理由` read-only after comparison generation; legacy missing reason codes can be repaired before regeneration.
-- Batch deletion with related movements should not be archive-only. The target design is a controlled batch cancellation that rolls back rollback-supported related movements, blocks unsupported live related movements, then marks the batch cancelled/archived and creates tax-impact notifications when confirmed periods are affected.
-- Controlled batch cancellation preview/execute must be visible only to tenant admin users, and backend RPCs must reject non-admin direct calls.
-- Non-admin users may physically delete no-history batches, but must receive an admin-required warning when trying to delete batches with movement/business history.
-- Controlled batch cancellation must block unsupported related live movements, mark draft reports stale for every rollback target, compare preview and execute plan hashes, and write structured cancellation audit.
-- `product_produce_rollback`, `product_filling_rollback`, and `product_move_rollback` perform tax-report stale handling before voiding the target movement, so direct RPC calls cannot skip draft stale marking.
-- No-history batch physical delete means no movement refs, no tax refs, no active tax corrections, and no MES execution/business-history records.
-- Batch-linked write RPCs must lock the live batch row before inserting `inv_movement_lines.batch_id`, `lot.batch_id`, or MES execution history, so controlled delete cannot pass history checks while a concurrent write is attaching new history.
-- `batch_archive_or_delete` remains the safe non-admin/no-history delete path. It must reject history-bearing batches instead of silently archiving them; history-bearing cancellation goes through `batch_delete_rollback_preview/execute`.
-- The first implemented cancellation audit is stored in `mes_batches.meta.batch_cancellation`. A later notification-table implementation can consume the same affected-tax-report payload without changing rollback semantics.
+- `scripts/sql_deploy_local.sh` accepts one base git commit/hash, matching the remote export script's diff source.
+- The local default database container is `supabase_db_beer`, matching the local Supabase project id and existing local database docs.
+- SQL execution uses `docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "$sql_file"` so deployment stops at the first SQL error.
+- `--dry-run` and `DRY_RUN=1` print the exact local deploy commands without applying SQL.
+- The remote `scripts/export_sql_deploy_commands.sh` was left unchanged.
 
 ## Validation Results
-- `node -e "JSON.parse(...ja.json); JSON.parse(...en.json)"` passed.
-- `git diff --check -- <changed implementation files>` passed.
-- Whole-repo `git diff --check` passed after the source-review refinements.
+- `bash -n scripts/sql_deploy_local.sh` passed.
+- `scripts/sql_deploy_local.sh --help` passed.
+- `scripts/sql_deploy_local.sh --dry-run HEAD` passed with no changed SQL files.
+- `scripts/sql_deploy_local.sh --dry-run HEAD~1` passed and printed local `docker exec ... psql` commands for changed SQL files.
+- `git diff --check -- specs/current-task.md scripts/sql_deploy_local.sh` passed.
 - `npm run type-check` passed in `beeradmin_tail`.
-- Focused `npx eslint` passed for edited frontend files.
-- `npm run build` passed in `beeradmin_tail`; existing CSS minification warnings remain unrelated.
-- No unit test script is defined in `beeradmin_tail/package.json`.
-- Refinement validation passed for the follow-up scope: amendment source branching guard, legacy amendment reason repair/default, tax-info correction reason preservation, and persisted voided comparison metadata.
-- Source-review refinement validation passed for active child uniqueness, original-only draft reuse, explicit voided tax-info correction permission, and draft/stale child UI reuse.
-- Batch list regression validation passed: default date filter no longer hides older batches, archive-column fallback is in place, `BatchList.vue` lint passed, and frontend type-check/build passed.
-- `mes_batches.sql` migration-safety validation passed by static review, `git diff --check`, and frontend type-check; it was not applied to a live database in this run.
-- `mes_batches.sql` MES-schema alignment validation passed by static review, `git diff --check`, and frontend type-check; old public recipe/step dependencies are now optional while `public.mes_batches` remains the compatibility anchor.
-- Amended-report create modal and editor metadata table validation passed: locale JSON parsing, focused `git diff --check`, frontend type-check, and focused ESLint all passed.
-- Batch delete rollback grand-design documentation validation passed with `git diff --check` for the edited spec files.
-- Follow-up data-integrity/UI-flow refinements passed `git diff --check`: trusted tenant-admin authorization, draft stale marking, unsupported movement blockers, preview plan hashing, and mandatory cancellation audit are now documented.
-- Follow-up spec consistency validation passed with `git diff --check`: cancellation execute now requires `p_expected_plan_hash`, and cancellation audit wording no longer describes structured audit as optional.
-- Existing batch page and stored-function docs validation passed with `git diff --check`: batch list delete permissions, current `batch_archive_or_delete`, batch search archived filtering, rollback function integration notes, and batch delete error codes are now documented.
-- High review finding first documented the risk that produce/filling rollback lacked internal tax stale handling; follow-up implementation moves that guard into the rollback RPCs.
-- Follow-up high/medium review findings resolved: produce/filling rollback now own tax stale handling internally, and batch no-history delete now includes MES execution/business-history checks.
-- High/medium implementation validation passed with `git diff --check` and static SQL review; the updated stored functions were not applied to a live database in this run.
-- Batch deletion implementation validation passed: locale JSON parse, `git diff --check`, frontend type-check, and focused ESLint for `BatchList.vue` and `BatchDeleteDialog.vue`.
-- Batch deletion SQL validation was static review only; the new RPC files were not applied to a live database in this run.
+- `shellcheck` is not installed, so shell linting was not run.
+- No unit test script applies to this shell-only change.

@@ -1,46 +1,47 @@
 # Current Task
 
 ## Goal
-- Create `scripts/sql_deploy_local.sh` based on `scripts/export_sql_deploy_commands.sh` so changed SQL files can be deployed directly to a local development database.
+- Adjust the `バッチ管理` search panel so non-attribute filters fit on one line and the `バッチ名／メモ` search field is shorter.
 
 ## Scope
-- Reuse the existing git-diff based SQL file selection behavior.
-- Execute changed SQL files locally through `docker exec -i ... psql`.
-- Keep the script configurable with environment variables for local DB container, PostgreSQL user, database name, and optional dry-run mode.
-- Preserve deterministic deployment order from `git diff --name-only`.
-- Add usage/help text and basic input validation.
+- Modify `BatchList.vue` search panel layout only.
+- Keep dynamic attribute search fields in their existing separate horizontal row.
+- Put all non-attribute filters in one desktop line:
+  - `バッチ名／メモ`
+  - status
+  - start date
+  - end date
+  - reset
+  - `アーカイブ済みを表示`
+- Update canonical UI docs for the batch list page.
 
 ## Non-Goals
-- Do not change SQL files, stored functions, or function version comments.
-- Do not add schema migrations or modify Supabase configuration.
-- Do not change the remote command export script behavior.
-- Do not start, stop, or reset Docker/Supabase services.
+- Do not change search/filter behavior or persisted date-filter behavior.
+- Do not change batch table columns, delete behavior, or bulk delete behavior.
+- Do not alter backend data model or RPCs.
+- Do not revert unrelated worktree changes.
 
 ## Affected Files
 - `specs/current-task.md`
-- `scripts/sql_deploy_local.sh`
+- `docs/UI/batchlist.md`
+- `beeradmin_tail/src/views/Pages/BatchList.vue`
 
 ## Data Model / API Changes
 - None.
 
 ## Validation Plan
-- Run shell syntax validation with `bash -n` for the new script.
-- Run the script help path to confirm usage text renders.
-- Run a dry-run invocation against `HEAD` or another valid local commit to confirm changed-file discovery behaves without applying SQL.
+- Run focused ESLint for `BatchList.vue`.
+- Run frontend type-check.
+- Run `git diff --check` for changed files.
 
 ## Final Decisions
-- `scripts/sql_deploy_local.sh` accepts one base git commit/hash, matching the remote export script's diff source.
-- The local default database container is `supabase_db_beer`, matching the local Supabase project id and existing local database docs.
-- SQL execution uses `docker exec -i "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" < "$sql_file"` so deployment stops at the first SQL error.
-- `--dry-run` and `DRY_RUN=1` print the exact local deploy commands without applying SQL.
-- The remote `scripts/export_sql_deploy_commands.sh` was left unchanged.
+- Changed the non-attribute search controls to a single desktop grid row.
+- Removed the previous two-column span from the `バッチ名／メモ` field so it is shorter.
+- Kept dynamic attribute filters below the non-attribute row in the existing horizontal overflow area.
+- Added no behavior changes to search, reset, archived filtering, or date persistence.
+- Updated `docs/UI/batchlist.md` to document the one-row non-attribute search layout.
 
 ## Validation Results
-- `bash -n scripts/sql_deploy_local.sh` passed.
-- `scripts/sql_deploy_local.sh --help` passed.
-- `scripts/sql_deploy_local.sh --dry-run HEAD` passed with no changed SQL files.
-- `scripts/sql_deploy_local.sh --dry-run HEAD~1` passed and printed local `docker exec ... psql` commands for changed SQL files.
-- `git diff --check -- specs/current-task.md scripts/sql_deploy_local.sh` passed.
+- `npx eslint src/views/Pages/BatchList.vue` passed in `beeradmin_tail`.
 - `npm run type-check` passed in `beeradmin_tail`.
-- `shellcheck` is not installed, so shell linting was not run.
-- No unit test script applies to this shell-only change.
+- `git diff --check -- specs/current-task.md docs/UI/batchlist.md beeradmin_tail/src/views/Pages/BatchList.vue` passed.

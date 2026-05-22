@@ -341,6 +341,10 @@
       "bulk": {
         "selected": "{count}件選択中",
         "clearSelection": "選択解除",
+        "deleteSelected": "選択を削除",
+        "deleteConfirm": "選択中のバッチ {count} 件を削除しますか？各バッチは通常の削除ルールで確認し、削除または取消します。",
+        "deleteSuccess": "選択中のバッチ {count} 件を削除または取消しました。",
+        "deleteFailed": "選択中のバッチ削除に失敗しました。",
         "selectVisible": "表示中のバッチを選択",
         "selectRow": "バッチを選択"
       },
@@ -384,6 +388,7 @@
       "archiveReason": "アーカイブ理由",
       "cancelReason": "取消理由",
       "defaultArchiveReason": "バッチ削除操作によるアーカイブ",
+      "defaultBulkReason": "バッチ管理画面からの一括削除（選択 {count} 件）",
       "archived": "バッチをアーカイブしました。",
       "cancelled": "バッチを取消しました。関連移動 {count} 件を取消済みにしました。",
       "deleteFailed": "バッチ削除に失敗しました。",
@@ -404,7 +409,9 @@
       "taxImpactDetail": "取消後、{count} 件の確認済み申告で修正申告が必要になる可能性があります。",
       "taxImpact": "{count} 件の確認済み酒税申告に影響があります。修正申告を確認してください。",
       "planChanged": "プレビュー後に関連データが変わりました。内容を再確認してください。",
-      "blocked": "取消できない関連移動があります。内容を確認してください。"
+      "blocked": "取消できない関連移動があります。内容を確認してください。",
+      "planChangedForBatch": "バッチ {code} の関連データがプレビュー後に変わりました。内容を再確認してください。",
+      "blockedForBatch": "バッチ {code} は取消できません。ブロック理由を確認してください。"
     },
     "summary": {
       "title": "バッチ {code} サマリー",

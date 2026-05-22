@@ -15,8 +15,8 @@
         </div>
       </div>
       <form class="space-y-2" @submit.prevent>
-        <div class="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-6 lg:items-end">
-          <div class="lg:col-span-2">
+        <div class="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-[minmax(160px,1fr)_minmax(120px,0.8fr)_minmax(130px,0.8fr)_minmax(130px,0.8fr)_auto_auto] lg:items-end">
+          <div>
             <label class="mb-0.5 block text-xs text-gray-600" for="batchNameFilter">{{ t('batch.list.nameLabel') }}</label>
             <input id="batchNameFilter" v-model.trim="search.name" type="search" class="h-8 w-full rounded border px-2 text-sm" :placeholder="t('batch.list.namePlaceholder')" />
           </div>
@@ -35,10 +35,10 @@
             <label class="mb-0.5 block text-xs text-gray-600" for="endFilter">{{ t('batch.list.endDate') }}</label>
             <AppDateTimePicker id="endFilter" v-model="search.end" class="h-8 w-full rounded border px-2 text-sm" @change="rememberDateFilters" />
           </div>
-          <div class="flex items-end">
+          <div class="flex items-end lg:whitespace-nowrap">
             <button class="h-8 rounded border border-gray-300 px-2.5 text-sm hover:bg-gray-100" type="button" @click="resetFilters">{{ t('common.reset') }}</button>
           </div>
-          <label class="flex items-end gap-2 pb-1 text-sm text-gray-700">
+          <label class="flex items-end gap-2 pb-1 text-sm text-gray-700 lg:whitespace-nowrap">
             <input v-model="search.showArchived" type="checkbox" class="h-4 w-4 rounded border-gray-300" />
             <span>{{ t('batch.list.showArchived') }}</span>
           </label>
@@ -117,6 +117,14 @@
         <span>{{ t('batch.list.bulk.selected', { count: selectedBatchIds.length }) }}</span>
         <button class="rounded border border-gray-300 px-2 py-1 hover:bg-gray-50" type="button" @click="clearSelectedBatches">
           {{ t('batch.list.bulk.clearSelection') }}
+        </button>
+        <button
+          class="rounded bg-red-600 px-2 py-1 text-white hover:bg-red-700 disabled:opacity-50"
+          type="button"
+          :disabled="loading || selectedBatchRows.length === 0"
+          @click="confirmDeleteSelectedBatches"
+        >
+          {{ loading ? t('common.loading') : t('batch.list.bulk.deleteSelected') }}
         </button>
       </div>
 
@@ -219,6 +227,17 @@
       @cancel="cancelDelete"
       @confirm="deleteBatch"
     />
+
+    <ConfirmActionDialog
+      :open="confirmDialog.open"
+      :title="confirmDialog.title"
+      :message="confirmDialog.message"
+      :confirm-label="confirmDialog.confirmLabel"
+      :cancel-label="confirmDialog.cancelLabel"
+      :tone="confirmDialog.tone"
+      @cancel="cancelConfirmation"
+      @confirm="acceptConfirmation"
+    />
   </AdminLayout>
 </template>
 
@@ -231,8 +250,10 @@ import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
+import ConfirmActionDialog from '@/components/common/ConfirmActionDialog.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import TableColumnHeader from '@/components/common/TableColumnHeader.vue'
+import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import type { ColumnFilterType, ColumnSortDirection } from '@/composables/useColumnTableControls'
 import {
   buildAlcoholTypeLabelMap,
@@ -258,6 +279,7 @@ import ConfirmDeleteDialog from '@/views/Pages/components/BatchDeleteDialog.vue'
 
 const { t, locale } = useI18n()
 const router = useRouter()
+const { confirmDialog, requestConfirmation, cancelConfirmation, acceptConfirmation } = useConfirmDialog()
 
 const pageTitle = computed(() => t('batch.list.title'))
 const BATCH_LIST_DATE_FILTER_STORAGE_KEY = 'beeradmin.batchList.dateFilters.v2'
@@ -374,6 +396,11 @@ type BatchDeletePreview = {
   unsupported_movements?: BatchDeletePreviewMovement[] | null
   rollback_movement_ids?: string[] | null
   notification_count?: number | null
+}
+
+type DeleteBatchOutcome = {
+  payload: BatchDeletePreview
+  stopped: boolean
 }
 
 const baseColumns: ColumnDef[] = [
@@ -948,6 +975,10 @@ const sortedBatches = computed(() => {
 })
 
 const selectedBatchIdSet = computed(() => new Set(selectedBatchIds.value))
+const selectedBatchRows = computed(() => {
+  const byId = new Map(batches.value.map((batch) => [batch.id, batch]))
+  return selectedBatchIds.value.map((id) => byId.get(id)).filter((batch): batch is BatchRow => Boolean(batch))
+})
 const allVisibleBatchesSelected = computed(() =>
   sortedBatches.value.length > 0 && sortedBatches.value.every((batch) => selectedBatchIdSet.value.has(batch.id)),
 )
@@ -1294,11 +1325,7 @@ async function loadDeletePreview(batch: BatchRow) {
   try {
     deletePreviewLoading.value = true
     await ensureTenant()
-    const { data, error } = await supabase.rpc('batch_delete_rollback_preview', {
-      p_batch_id: batch.id,
-    })
-    if (error) throw error
-    deletePreview.value = normalizeDeletePreview(data)
+    deletePreview.value = await fetchDeletePreview(batch)
   } catch (err) {
     console.error(err)
     toast.error(formatRpcErrorMessage(err, {
@@ -1307,6 +1334,14 @@ async function loadDeletePreview(batch: BatchRow) {
   } finally {
     deletePreviewLoading.value = false
   }
+}
+
+async function fetchDeletePreview(batch: BatchRow) {
+  const { data, error } = await supabase.rpc('batch_delete_rollback_preview', {
+    p_batch_id: batch.id,
+  })
+  if (error) throw error
+  return normalizeDeletePreview(data)
 }
 
 function deleteResultMessage(payload: BatchDeletePreview) {
@@ -1325,26 +1360,10 @@ async function deleteBatch(reason = '') {
     loading.value = true
     await ensureTenant()
     const batch = toDelete.value
-    const { data, error } = isAdmin.value && deletePreview.value
-      ? await supabase.rpc('batch_delete_rollback_execute', {
-          p_batch_id: batch.id,
-          p_reason: reason,
-          p_expected_plan_hash: deletePreview.value.plan_hash ?? '',
-        })
-      : await supabase.rpc('batch_archive_or_delete', {
-          p_batch_id: batch.id,
-          p_reason: reason || t('batch.delete.defaultArchiveReason'),
-        })
-    if (error) throw error
-    const payload: BatchDeletePreview = normalizeDeletePreview(data) ?? {}
-    if (payload.action === 'plan_changed') {
+    const { payload, stopped } = await executeBatchDelete(batch, reason, deletePreview.value)
+    if (stopped) {
       deletePreview.value = payload
-      toast.warning(t('batch.delete.planChanged'))
-      return
-    }
-    if (payload.action === 'blocked') {
-      deletePreview.value = payload
-      toast.warning(t('batch.delete.blocked'))
+      toast.warning(deleteStopMessage(payload, batch))
       return
     }
     toast.success(deleteResultMessage(payload))
@@ -1358,6 +1377,97 @@ async function deleteBatch(reason = '') {
     toast.error(formatRpcErrorMessage(err, {
       fallbackKey: 'batch.delete.deleteFailed',
     }))
+  } finally {
+    loading.value = false
+  }
+}
+
+async function executeBatchDelete(
+  batch: BatchRow,
+  reason: string,
+  preview: BatchDeletePreview | null,
+): Promise<DeleteBatchOutcome> {
+  if (isAdmin.value && !preview) {
+    throw new Error(t('batch.delete.previewFailed'))
+  }
+  const { data, error } = isAdmin.value && preview
+    ? await supabase.rpc('batch_delete_rollback_execute', {
+        p_batch_id: batch.id,
+        p_reason: reason || t('batch.delete.defaultArchiveReason'),
+        p_expected_plan_hash: preview.plan_hash ?? '',
+      })
+    : await supabase.rpc('batch_archive_or_delete', {
+        p_batch_id: batch.id,
+        p_reason: reason || t('batch.delete.defaultArchiveReason'),
+      })
+  if (error) throw error
+  const payload: BatchDeletePreview = normalizeDeletePreview(data) ?? {}
+  return {
+    payload,
+    stopped: payload.action === 'plan_changed' || payload.action === 'blocked',
+  }
+}
+
+function deleteStopMessage(payload: BatchDeletePreview, batch: BatchRow) {
+  if (payload.action === 'plan_changed') {
+    return t('batch.delete.planChangedForBatch', { code: batch.batch_code })
+  }
+  return t('batch.delete.blockedForBatch', { code: batch.batch_code })
+}
+
+async function confirmDeleteSelectedBatches() {
+  const rows = selectedBatchRows.value
+  if (!rows.length) return
+
+  const confirmed = await requestConfirmation({
+    title: t('batch.list.bulk.deleteSelected'),
+    message: t('batch.list.bulk.deleteConfirm', { count: rows.length }),
+    confirmLabel: t('batch.list.bulk.deleteSelected'),
+    tone: 'danger',
+  })
+  if (!confirmed) return
+
+  await deleteSelectedBatches(rows)
+}
+
+async function deleteSelectedBatches(rows: BatchRow[]) {
+  let deletedCount = 0
+  let notificationCount = 0
+  const deletedIds = new Set<string>()
+  const reason = t('batch.delete.defaultBulkReason', { count: rows.length })
+
+  try {
+    loading.value = true
+    await ensureTenant()
+    for (const batch of rows) {
+      const preview = isAdmin.value ? await fetchDeletePreview(batch) : null
+      const { payload, stopped } = await executeBatchDelete(batch, reason, preview)
+      if (stopped) {
+        selectedBatchIds.value = selectedBatchIds.value.filter((id) => !deletedIds.has(id))
+        toDelete.value = batch
+        deletePreview.value = payload
+        toast.warning(deleteStopMessage(payload, batch))
+        await fetchBatches()
+        return
+      }
+      deletedCount += 1
+      deletedIds.add(batch.id)
+      notificationCount += payload.notification_count ?? 0
+    }
+
+    selectedBatchIds.value = selectedBatchIds.value.filter((id) => !deletedIds.has(id))
+    await fetchBatches()
+    toast.success(t('batch.list.bulk.deleteSuccess', { count: deletedCount }))
+    if (notificationCount > 0) {
+      toast.info(t('batch.delete.taxImpact', { count: notificationCount }))
+    }
+  } catch (err) {
+    console.error(err)
+    selectedBatchIds.value = selectedBatchIds.value.filter((id) => !deletedIds.has(id))
+    toast.error(formatRpcErrorMessage(err, {
+      fallbackKey: 'batch.list.bulk.deleteFailed',
+    }))
+    if (deletedCount > 0) await fetchBatches()
   } finally {
     loading.value = false
   }

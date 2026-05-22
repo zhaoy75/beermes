@@ -45,7 +45,7 @@
   - `beeradmin_tail/src/locales/en.json`
 - Related behavior specs:
   - `specs/domestic-removal-complete-redesign.md`
-  - `specs/produced-beer-unpacking-page.md`
+  - `docs/UI/produced-beer-unpacking.md`
   - `docs/UI/inventory-search-shortcut-modal-spec.md`
 
 ### Data Source
@@ -189,7 +189,7 @@
   - save behavior is not implemented on the inventory page itself
   - the destination page must call a dedicated unpacking RPC
   - unpacking must create a new bulk lot rather than directly rewriting the historical source lot before filling
-  - see dedicated spec: [produced-beer-unpacking-page.md](/Users/zhao/dev/other/beer/specs/produced-beer-unpacking-page.md)
+  - see dedicated spec: [produced-beer-unpacking.md](/Users/zhao/dev/other/beer/docs/UI/produced-beer-unpacking.md)
 
 ### Row Merge
 - inventory rows are merged only when manufacturing batch, lot code, lot tax type, package type, and site all match

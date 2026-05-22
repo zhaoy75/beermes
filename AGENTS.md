@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Core workflow
-- Before changing code, always search existing spec/docs.
+- Before changing source code, always search existing spec/docs under ./docs.
 - If no spec exists, create or update `specs/current-task.md` first.
 - Do not implement until a spec is written or modified.
 - Treat `specs/current-task.md` as the source of truth for scope.

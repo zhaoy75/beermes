@@ -33,6 +33,9 @@
       ステータス
 	      開始日  with shared Flatpickr calendar picker, date-only YYYY-MM-DD
 	      終了日  with shared Flatpickr calendar picker, date-only YYYY-MM-DD
+      アーカイブ済みを表示 checkbox
+      all non-attribute search controls should be shown in one desktop row
+      バッチ名／メモ search should be shorter than before so status, dates, reset, and アーカイブ済みを表示 fit in the same row
       a horizontal line 
       fields in entity_attr_set in domain "batch". 
         field name should be choose according to system language setting
@@ -40,7 +43,9 @@
         date fields should use entity_attr.value_date as YYYY-MM-DD
   　
 ### バッチリスト
-    a list columns include the same fields in search section and a 操作 column with edit & delete button 
+    a list columns include the same fields in search section and a 操作 column with edit & delete button
+    the table has row checkboxes and a header checkbox for selecting visible rows
+    when one or more rows are selected, show selected count, clear selection, and selected delete action
 
 ### Batch Add Dialog
     Modal dialog to let user input 
@@ -83,6 +88,20 @@
      block when unsupported related live movements exist
      mark the batch cancelled/archived only after rollback succeeds
      show affected tax-report periods and next action
+
+- Multi-select Delete
+  user can select multiple batches with row checkboxes
+  header checkbox selects or clears the currently visible filtered/sorted rows only
+  selected delete asks for one confirmation before processing
+  selected delete does not use a backend bulk RPC; process selected batches sequentially with the normal per-batch delete rules
+  for tenant admin:
+    call `batch_delete_rollback_preview` for each selected batch
+    call `batch_delete_rollback_execute` with preview `plan_hash`
+  for non-admin:
+    call `batch_archive_or_delete` for each selected batch
+  if one selected batch returns `plan_changed` or `blocked`, stop processing and show the normal batch delete dialog for that batch with returned preview/blocker data
+  after successful processing, remove deleted/cancelled batches from selection and refresh the list
+  while selected delete is running, disable row actions, row checkboxes, and bulk controls
    
 ## Business Rules
 - default value of search section
@@ -97,6 +116,9 @@
 - existing status checks may remain as UI guardrails, but backend history/authority checks are final
 - history-bearing batch cancellation is tenant-admin-only
 - execute must stop with `plan_changed` and require re-preview when movement state changed after preview
+- bulk selected delete must preserve the same backend validation and authority rules as single-row delete
+- bulk selected delete must stop at the first `plan_changed`, `blocked`, or RPC failure instead of skipping unsafe batches
+- bulk selected delete should show a localized processed-count success message and tax-impact message when confirmed tax reports are affected
 
 ## Data Handling
 - batch basic information stored in mes_batches
@@ -114,6 +136,7 @@
 - batch deletion/cancellation:
   - no-history delete uses a safe physical delete path
   - history-bearing cancellation uses backend preview/execute RPCs
+  - selected delete loops over selected batch ids and uses the same safe physical delete or controlled cancellation RPCs per batch
   - cancellation audit is stored in `mes_batches.meta.batch_cancellation` in the first implementation
   - confirmed tax report snapshots remain immutable
   - draft reports referencing rollback targets are marked `stale`

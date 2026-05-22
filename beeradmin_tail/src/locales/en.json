@@ -341,6 +341,10 @@
       "bulk": {
         "selected": "{count} selected",
         "clearSelection": "Clear selection",
+        "deleteSelected": "Delete selected",
+        "deleteConfirm": "Delete {count} selected batches? Each batch will be checked and deleted or cancelled using the normal batch delete rules.",
+        "deleteSuccess": "{count} selected batches were deleted or cancelled.",
+        "deleteFailed": "Failed to delete selected batches.",
         "selectVisible": "Select visible batches",
         "selectRow": "Select batch"
       },
@@ -384,6 +388,7 @@
       "archiveReason": "Archive reason",
       "cancelReason": "Cancellation reason",
       "defaultArchiveReason": "Archived from the batch delete action",
+      "defaultBulkReason": "Bulk delete from the batch management page ({count} selected)",
       "archived": "Batch archived.",
       "cancelled": "Batch cancelled. {count} related movements were reversed.",
       "deleteFailed": "Failed to delete batch.",
@@ -404,7 +409,9 @@
       "taxImpactDetail": "After cancellation, {count} confirmed tax reports may need amended reports.",
       "taxImpact": "{count} confirmed tax reports may be affected. Check amended tax reports.",
       "planChanged": "Related data changed after preview. Review the updated preview.",
-      "blocked": "Some related movements cannot be reversed. Review the blockers."
+      "blocked": "Some related movements cannot be reversed. Review the blockers.",
+      "planChangedForBatch": "Related data changed for batch {code}. Review the updated preview.",
+      "blockedForBatch": "Batch {code} cannot be cancelled. Review the blockers."
     },
     "summary": {
       "title": "Batch {code} Summary",

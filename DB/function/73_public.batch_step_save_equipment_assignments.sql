@@ -28,6 +28,18 @@ begin
     into v_batch_id
   from mes.batch_step s
   where s.tenant_id = v_tenant
+    and s.id = p_batch_step_id;
+
+  if v_batch_id is null then
+    raise exception 'BSEA003: batch step not found';
+  end if;
+
+  perform public._assert_live_batch_for_write(v_batch_id);
+
+  select s.batch_id
+    into v_batch_id
+  from mes.batch_step s
+  where s.tenant_id = v_tenant
     and s.id = p_batch_step_id
   for update of s;
 
@@ -293,4 +305,4 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_save_equipment_assignments(uuid, jsonb) is '{"version":1}';
+comment on function public.batch_step_save_equipment_assignments(uuid, jsonb) is '{"version":2}';

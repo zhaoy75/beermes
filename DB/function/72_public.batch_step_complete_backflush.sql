@@ -82,6 +82,18 @@ begin
     raise exception 'BSBC003: status must be completed';
   end if;
 
+  select s.batch_id
+    into v_batch_id
+  from mes.batch_step s
+  where s.tenant_id = v_tenant
+    and s.id = p_batch_step_id;
+
+  if v_batch_id is null then
+    raise exception 'BSBC004: batch step not found';
+  end if;
+
+  perform public._assert_live_batch_for_write(v_batch_id);
+
   select
     s.batch_id,
     s.step_no,
@@ -623,4 +635,4 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":1}';
+comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":2}';

@@ -52,6 +52,7 @@ declare
   v_remaining_qty numeric;
   v_unpack_units numeric;
   v_remaining_units numeric;
+  v_lock_batch_id uuid;
   v_zero_material_id uuid := '00000000-0000-0000-0000-000000000000'::uuid;
 begin
   if p_doc is null then
@@ -118,6 +119,25 @@ begin
       return v_movement_id;
     end if;
   end if;
+
+  select l.batch_id
+    into v_source_batch_id
+  from public.lot l
+  where l.tenant_id = v_tenant
+    and l.id = v_src_lot_id;
+
+  if not found then
+    raise exception 'PU003: source lot not found';
+  end if;
+
+  for v_lock_batch_id in
+    select distinct lock_id
+    from (values (v_target_batch_id), (v_source_batch_id)) as locks(lock_id)
+    where lock_id is not null
+    order by lock_id
+  loop
+    perform public._assert_live_batch_for_write(v_lock_batch_id);
+  end loop;
 
   select
     l.lot_no,
@@ -542,4 +562,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_unpacking(jsonb) is '{"version":1}';
+comment on function public.product_unpacking(jsonb) is '{"version":2}';

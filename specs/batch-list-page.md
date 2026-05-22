@@ -117,6 +117,32 @@
 - edit
 - delete
 
+### Delete / Cancel Action
+- The row action remains `削除`, but behavior depends on batch history and user authority.
+- A batch with no movement history, no tax report refs, no active tax corrections, and no MES execution/business history may be physically deleted.
+- Non-admin users may physically delete only no-history batches.
+- A batch with movement history, tax refs, active tax corrections, or MES execution/business history must not be physically deleted from the list page.
+- History-bearing batch deletion routes to controlled batch cancellation:
+  - tenant-admin only
+  - preview before execute
+  - rollback-supported related movements are rolled back in backend transaction
+  - unsupported related live movement types block cancellation
+  - batch is marked cancelled/archived only after rollback succeeds
+  - affected confirmed tax-report periods create notification/next-action guidance
+  - first implementation stores cancellation audit and tax-impact notification payload in `mes_batches.meta.batch_cancellation`
+- Non-admin users attempting to delete a history-bearing batch should receive a multilingual warning, not a raw RPC error:
+  - Japanese example: `移動履歴があるバッチの取消はテナント管理者のみ実行できます。`
+- The delete dialog must make the operation explicit:
+  - no history: physical delete confirmation
+  - history-bearing: `バッチ取消` / rollback preview and required reason
+- The controlled cancellation confirmation must include:
+  - rollback plan grouped by movement type
+  - unsupported/blocking movements
+  - affected submitted/approved tax reports
+  - preview plan hash used by execute
+- Execute must pass the preview `plan_hash`; if the backend returns `plan_changed`, the UI must refresh preview and ask the user to confirm again.
+- Backend write guards must prevent new batch-linked history from being added after cancellation starts by using `_assert_live_batch_for_write`.
+
 ### Row Click
 - clicking the batch name or edit opens batch edit page
 
@@ -218,7 +244,12 @@
   - `entity_attr`
 
 ## Business Rules
-- batch delete remains blocked for normal users when status is `in_progress` or `completed`
+- batch delete/cancellation authority is based on business history:
+  - normal users may physically delete no-history batches
+  - normal users may not delete/cancel batches with movement history, tax refs, active tax corrections, or MES execution/business history
+  - tenant admins may run controlled cancellation for history-bearing batches
+- no-history means no inventory movement refs, no tax refs, no active tax corrections, and no MES execution/business records such as material actuals, equipment assignments/reservations, execution logs, deviations, or started/non-open batch steps
+- existing status checks still apply as UI guardrails, but backend history/authority checks are final
 - blocked delete feedback from row actions should use multilingual toast messaging, not browser `window.alert`
 - batch list should not query legacy `public.mes_recipes`
 - batch list should not query legacy `public.mes_batch_steps` for execution progress

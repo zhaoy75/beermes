@@ -115,6 +115,8 @@ begin
     raise exception 'PFR003: target movement is already rolled back';
   end if;
 
+  perform public.tax_report_mark_stale_for_movement(v_target_movement_id, true);
+
   if v_movement_at < v_target_movement_at then
     v_movement_at := v_target_movement_at;
     v_movement_at_adjusted := true;
@@ -446,4 +448,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_filling_rollback(jsonb) is '{"version":1}';
+comment on function public.product_filling_rollback(jsonb) is '{"version":2}';

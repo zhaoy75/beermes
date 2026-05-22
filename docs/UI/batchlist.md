@@ -7,8 +7,11 @@
 - 製造管理 -> バッチ管理
 
 ## Users and Permissions
-- Admin: edit and delete batch of all states
-- Tenant User: can not delete in in_progress and completed status
+- Admin / tenant admin: can edit batches and can run controlled cancellation for batches with movement/business history.
+- Tenant User:
+  - can physically delete only batches with no movement history, no tax report refs, no active tax corrections, and no MES execution/business history
+  - cannot delete/cancel a batch with movements or other business history
+  - receives a warning message when trying to delete a history-bearing batch without enough privilege
 
 ## Page Layout
 ### Header: バッチ管理
@@ -68,9 +71,18 @@
   move to batchedit page
 
 - Delete
-  check the status of batch
-   if status is in_progress or complete show error message window. 
-   other status, delete the db record
+  check the batch history and user authority
+   if batch has no movement history, no tax report refs, no active tax corrections, and no MES execution/business history, physical delete is allowed
+   if the user is non-admin and the batch has movements or other business history, show warning:
+     `移動履歴があるバッチの取消はテナント管理者のみ実行できます。`
+   if the batch has business history and the user is tenant admin, use controlled cancellation:
+     call `batch_delete_rollback_preview` and preview rollback plan
+     require cancellation reason
+     pass preview `plan_hash` to `batch_delete_rollback_execute`
+     rollback supported related movements in backend transaction
+     block when unsupported related live movements exist
+     mark the batch cancelled/archived only after rollback succeeds
+     show affected tax-report periods and next action
    
 ## Business Rules
 - default value of search section
@@ -79,7 +91,12 @@
 - Reset restores 開始日 to the two-month default and clears 終了日, and the reset values become the remembered values
 - 開始日 and 終了日 are date-only business dates; do not show or save time
 - 終了日 filters are inclusive for the whole selected day
-- normal user can not delete batch whose status is in_progress or completed
+- normal users can delete only no-history batches
+- normal users can not delete/cancel batches with movement history, tax refs, active tax corrections, or MES execution/business history
+- no-history means no inventory movement refs, no tax refs, no active tax corrections, and no MES execution/business records such as material actuals, equipment assignments/reservations, execution logs, deviations, or started/non-open batch steps
+- existing status checks may remain as UI guardrails, but backend history/authority checks are final
+- history-bearing batch cancellation is tenant-admin-only
+- execute must stop with `plan_changed` and require re-preview when movement state changed after preview
 
 ## Data Handling
 - batch basic information stored in mes_batches
@@ -94,6 +111,12 @@
   - read active `attr_set`, `attr_set_rule`, and `attr_def` rows for domain `batch`
   - assign batch attr sets to `entity_attr_set`
   - save non-empty values to `entity_attr`
+- batch deletion/cancellation:
+  - no-history delete uses a safe physical delete path
+  - history-bearing cancellation uses backend preview/execute RPCs
+  - cancellation audit is stored in `mes_batches.meta.batch_cancellation` in the first implementation
+  - confirmed tax report snapshots remain immutable
+  - draft reports referencing rollback targets are marked `stale`
 
 ## other
 - this page should be multilanguage (english and japanese)

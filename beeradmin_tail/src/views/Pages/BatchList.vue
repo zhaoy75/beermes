@@ -208,7 +208,17 @@
       @submit="handleCreate"
     />
 
-    <ConfirmDeleteDialog v-if="toDelete" :open="!!toDelete" :batch="toDelete" :loading="loading" @cancel="toDelete = null" @confirm="deleteBatch" />
+    <ConfirmDeleteDialog
+      v-if="toDelete"
+      :open="!!toDelete"
+      :batch="toDelete"
+      :loading="loading"
+      :preview="deletePreview"
+      :preview-loading="deletePreviewLoading"
+      :is-admin="isAdmin"
+      @cancel="cancelDelete"
+      @confirm="deleteBatch"
+    />
   </AdminLayout>
 </template>
 
@@ -336,6 +346,36 @@ type StoredBatchListDateFilters = {
   end?: unknown
 }
 
+type BatchDeletePreviewMovement = {
+  movement_id?: string
+  doc_no?: string | null
+  movement_intent?: string | null
+  rollback_rpc?: string | null
+  order_no?: number | null
+  reason?: string | null
+  status?: string | null
+}
+
+type BatchDeleteTaxReportImpact = {
+  tax_report_id?: string
+  tax_year?: number | null
+  tax_month?: number | null
+  status?: string | null
+}
+
+type BatchDeletePreview = {
+  action?: string | null
+  can_execute?: boolean | null
+  plan_hash?: string | null
+  counts?: Record<string, number | null | undefined> | null
+  rollback_plan?: BatchDeletePreviewMovement[] | null
+  affected_tax_reports?: BatchDeleteTaxReportImpact[] | null
+  blockers?: BatchDeletePreviewMovement[] | null
+  unsupported_movements?: BatchDeletePreviewMovement[] | null
+  rollback_movement_ids?: string[] | null
+  notification_count?: number | null
+}
+
 const baseColumns: ColumnDef[] = [
   { key: 'batch_code', label: 'batch.list.colBatchCode', sortable: true, i18n: true, filterType: 'text' },
   { key: 'status', label: 'batch.list.colStatus', sortable: true, i18n: true, filterType: 'select' },
@@ -366,6 +406,8 @@ const showSummary = ref(false)
 const summaryState = ref<BatchRow | null>(null)
 const showCreate = ref(false)
 const toDelete = ref<BatchRow | null>(null)
+const deletePreview = ref<BatchDeletePreview | null>(null)
+const deletePreviewLoading = ref(false)
 const selectedBatchIds = ref<string[]>([])
 
 const batchStatusRows = ref<Array<{ status_code: string, label_ja: string | null, label_en: string | null, sort_order: number | null }>>([])
@@ -489,9 +531,20 @@ async function ensureTenant() {
   if (!id) {
     throw new Error('Tenant not resolved in session')
   }
-  const role = String(data.user?.app_metadata?.role ?? data.user?.user_metadata?.role ?? '').toLowerCase()
-  const adminFlag = Boolean(data.user?.app_metadata?.is_admin || data.user?.user_metadata?.is_admin)
-  isAdmin.value = adminFlag || role === 'admin'
+  const role = String(data.user?.app_metadata?.role ?? '').toLowerCase()
+  const adminFlag = Boolean(data.user?.app_metadata?.is_admin)
+  let membershipAdmin = false
+  if (data.user?.id) {
+    const { data: membership } = await supabase
+      .from('tenant_members')
+      .select('role')
+      .eq('tenant_id', id)
+      .eq('user_id', data.user.id)
+      .maybeSingle()
+    const membershipRole = String(membership?.role ?? '').toLowerCase()
+    membershipAdmin = membershipRole === 'owner' || membershipRole === 'admin'
+  }
+  isAdmin.value = adminFlag || role === 'admin' || role === 'owner' || role === 'tenant_admin' || membershipAdmin
   tenantId.value = id
   return id
 }
@@ -1214,50 +1267,96 @@ function matchAttrValue(raw: unknown, query: string, field?: AttrField) {
   return String(normalized).toLowerCase().includes(queryTrimmed.toLowerCase())
 }
 
-function isRestrictedStatus(status: string | null | undefined) {
-  if (!status) return false
-  const lower = status.toLowerCase()
-  return lower.includes('progress') || lower.includes('complete')
-}
-
 function goEdit(batch: BatchRow) {
   router.push({ path: `/batches/${batch.id}` })
 }
 
-function confirmDelete(batch: BatchRow) {
-  if (!isAdmin.value && isRestrictedStatus(batch.status)) {
-    toast.warning(t('batch.list.deleteBlocked'))
-    return
-  }
+async function confirmDelete(batch: BatchRow) {
   toDelete.value = batch
+  deletePreview.value = null
+  if (isAdmin.value) {
+    await loadDeletePreview(batch)
+  }
+}
+
+function cancelDelete() {
+  toDelete.value = null
+  deletePreview.value = null
+  deletePreviewLoading.value = false
+}
+
+function normalizeDeletePreview(data: unknown): BatchDeletePreview | null {
+  if (!data || typeof data !== 'object') return null
+  return data as BatchDeletePreview
+}
+
+async function loadDeletePreview(batch: BatchRow) {
+  try {
+    deletePreviewLoading.value = true
+    await ensureTenant()
+    const { data, error } = await supabase.rpc('batch_delete_rollback_preview', {
+      p_batch_id: batch.id,
+    })
+    if (error) throw error
+    deletePreview.value = normalizeDeletePreview(data)
+  } catch (err) {
+    console.error(err)
+    toast.error(formatRpcErrorMessage(err, {
+      fallbackKey: 'batch.delete.previewFailed',
+    }))
+  } finally {
+    deletePreviewLoading.value = false
+  }
+}
+
+function deleteResultMessage(payload: BatchDeletePreview) {
+  if (payload.action === 'rollback_and_voided') {
+    return t('batch.delete.cancelled', {
+      count: payload.rollback_movement_ids?.length ?? payload.rollback_plan?.length ?? 0,
+    })
+  }
+  if (payload.action === 'archived') return t('batch.delete.archived')
+  return t('common.deleted')
 }
 
 async function deleteBatch(reason = '') {
   if (!toDelete.value) return
-  if (!isAdmin.value && isRestrictedStatus(toDelete.value.status)) {
-    toast.warning(t('batch.list.deleteBlocked'))
-    return
-  }
   try {
     loading.value = true
     await ensureTenant()
-    const { data, error } = await supabase.rpc('batch_archive_or_delete', {
-      p_batch_id: toDelete.value.id,
-      p_reason: reason || t('batch.delete.defaultArchiveReason'),
-    })
+    const batch = toDelete.value
+    const { data, error } = isAdmin.value && deletePreview.value
+      ? await supabase.rpc('batch_delete_rollback_execute', {
+          p_batch_id: batch.id,
+          p_reason: reason,
+          p_expected_plan_hash: deletePreview.value.plan_hash ?? '',
+        })
+      : await supabase.rpc('batch_archive_or_delete', {
+          p_batch_id: batch.id,
+          p_reason: reason || t('batch.delete.defaultArchiveReason'),
+        })
     if (error) throw error
-    const payload = data && typeof data === 'object' ? data as Record<string, unknown> : {}
-    toast.success(
-      payload.action === 'archived'
-        ? t('batch.delete.archived')
-        : t('common.deleted'),
-    )
-    toDelete.value = null
+    const payload: BatchDeletePreview = normalizeDeletePreview(data) ?? {}
+    if (payload.action === 'plan_changed') {
+      deletePreview.value = payload
+      toast.warning(t('batch.delete.planChanged'))
+      return
+    }
+    if (payload.action === 'blocked') {
+      deletePreview.value = payload
+      toast.warning(t('batch.delete.blocked'))
+      return
+    }
+    toast.success(deleteResultMessage(payload))
+    if ((payload.notification_count ?? 0) > 0) {
+      toast.info(t('batch.delete.taxImpact', { count: payload.notification_count }))
+    }
+    cancelDelete()
     fetchBatches()
   } catch (err) {
     console.error(err)
     toast.error(formatRpcErrorMessage(err, {
-      fallbackKey: 'batch.create.createFailed',
+      fallbackKey: 'batch.delete.deleteFailed',
     }))
   } finally {
     loading.value = false

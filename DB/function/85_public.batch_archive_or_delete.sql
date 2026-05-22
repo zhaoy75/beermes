@@ -9,17 +9,18 @@ as $$
 declare
   v_tenant uuid;
   v_batch public.mes_batches%rowtype;
-  v_reason text;
   v_movement_ref_count int := 0;
+  v_lot_ref_count int := 0;
   v_tax_ref_count int := 0;
   v_correction_count int := 0;
+  v_mes_history_count int := 0;
+  v_count int := 0;
   v_should_archive boolean;
 begin
   if p_batch_id is null then
     raise exception 'BAD001: p_batch_id is required';
   end if;
 
-  v_reason := nullif(btrim(coalesce(p_reason, '')), '');
   v_tenant := public._assert_tenant();
 
   select *
@@ -38,6 +39,12 @@ begin
   from public.inv_movement_lines ml
   where ml.tenant_id = v_tenant
     and ml.batch_id = p_batch_id;
+
+  select count(*)
+    into v_lot_ref_count
+  from public.lot l
+  where l.tenant_id = v_tenant
+    and l.batch_id = p_batch_id;
 
   select count(*)
     into v_tax_ref_count
@@ -59,27 +66,101 @@ begin
     and c.batch_id = p_batch_id
     and c.status <> 'void';
 
-  v_should_archive := v_movement_ref_count > 0 or v_tax_ref_count > 0 or v_correction_count > 0;
+  if to_regclass('mes.batch_step') is not null then
+    execute $sql$
+      select count(*)
+      from mes.batch_step s
+      where s.tenant_id = $1
+        and s.batch_id = $2
+        and (
+          s.status::text <> 'open'
+          or s.started_at is not null
+          or s.ended_at is not null
+          or coalesce(s.actual_params, '{}'::jsonb) <> '{}'::jsonb
+          or coalesce(s.quality_checks_json, '[]'::jsonb) <> '[]'::jsonb
+          or nullif(btrim(coalesce(s.notes, '')), '') is not null
+        )
+    $sql$
+    into v_count
+    using v_tenant, p_batch_id;
+
+    v_mes_history_count := v_mes_history_count + coalesce(v_count, 0);
+  end if;
+
+  if to_regclass('mes.batch_material_actual') is not null then
+    execute $sql$
+      select count(*)
+      from mes.batch_material_actual a
+      where a.tenant_id = $1
+        and a.batch_id = $2
+    $sql$
+    into v_count
+    using v_tenant, p_batch_id;
+
+    v_mes_history_count := v_mes_history_count + coalesce(v_count, 0);
+  end if;
+
+  if to_regclass('mes.batch_equipment_assignment') is not null then
+    execute $sql$
+      select count(*)
+      from mes.batch_equipment_assignment a
+      where a.tenant_id = $1
+        and a.batch_id = $2
+    $sql$
+    into v_count
+    using v_tenant, p_batch_id;
+
+    v_mes_history_count := v_mes_history_count + coalesce(v_count, 0);
+  end if;
+
+  if to_regclass('mes.equipment_reservation') is not null then
+    execute $sql$
+      select count(*)
+      from mes.equipment_reservation r
+      where r.tenant_id = $1
+        and r.batch_id = $2
+    $sql$
+    into v_count
+    using v_tenant, p_batch_id;
+
+    v_mes_history_count := v_mes_history_count + coalesce(v_count, 0);
+  end if;
+
+  if to_regclass('mes.batch_execution_log') is not null then
+    execute $sql$
+      select count(*)
+      from mes.batch_execution_log l
+      where l.tenant_id = $1
+        and l.batch_id = $2
+    $sql$
+    into v_count
+    using v_tenant, p_batch_id;
+
+    v_mes_history_count := v_mes_history_count + coalesce(v_count, 0);
+  end if;
+
+  if to_regclass('mes.batch_deviation') is not null then
+    execute $sql$
+      select count(*)
+      from mes.batch_deviation d
+      where d.tenant_id = $1
+        and d.batch_id = $2
+    $sql$
+    into v_count
+    using v_tenant, p_batch_id;
+
+    v_mes_history_count := v_mes_history_count + coalesce(v_count, 0);
+  end if;
+
+  v_should_archive := v_movement_ref_count > 0
+    or v_lot_ref_count > 0
+    or v_tax_ref_count > 0
+    or v_correction_count > 0
+    or v_mes_history_count > 0;
 
   if v_should_archive then
-    if v_reason is null then
-      raise exception 'BAD003: archive reason is required for referenced batches';
-    end if;
-
-    update public.mes_batches b
-       set archived_at = coalesce(b.archived_at, now()),
-           archived_by = coalesce(b.archived_by, auth.uid()),
-           archive_reason = v_reason
-     where b.tenant_id = v_tenant
-       and b.id = p_batch_id;
-
-    return jsonb_build_object(
-      'action', 'archived',
-      'batch_id', p_batch_id,
-      'movement_ref_count', v_movement_ref_count,
-      'tax_ref_count', v_tax_ref_count,
-      'correction_count', v_correction_count
-    );
+    perform public._assert_tenant_admin();
+    raise exception 'BAD005: history-bearing batches must be cancelled with batch_delete_rollback_execute';
   end if;
 
   delete from public.mes_batches b
@@ -90,9 +171,11 @@ begin
     'action', 'deleted',
     'batch_id', p_batch_id,
     'movement_ref_count', v_movement_ref_count,
+    'lot_ref_count', v_lot_ref_count,
     'tax_ref_count', v_tax_ref_count,
-    'correction_count', v_correction_count
+    'correction_count', v_correction_count,
+    'mes_history_count', v_mes_history_count
   );
 end;
 $$;
-comment on function public.batch_archive_or_delete(uuid, text) is '{"version":1}';
+comment on function public.batch_archive_or_delete(uuid, text) is '{"version":3}';

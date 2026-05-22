@@ -144,6 +144,33 @@ begin
     raise exception 'PM005: invalid tax_decision_code: %', v_tax_decision_code;
   end if;
 
+  v_doc_type_text := case v_movement_intent
+    when 'INTERNAL_TRANSFER' then 'transfer'
+    when 'SHIP_DOMESTIC' then 'sale'
+    when 'SHIP_EXPORT' then 'sale'
+    when 'RETURN_FROM_CUSTOMER' then 'return'
+    when 'LOSS' then 'adjustment'
+    when 'DISPOSE' then 'waste'
+    when 'PACKAGE_FILL' then 'production_receipt'
+    when 'BREW_PRODUCE' then 'production_receipt'
+    else 'transfer'
+  end;
+
+  if v_idempotency_key is not null then
+    select m.id
+      into v_movement_id
+    from public.inv_movements m
+    where m.tenant_id = v_tenant
+      and m.meta ->> 'idempotency_key' = v_idempotency_key
+      and m.doc_type = v_doc_type_text::public.inv_doc_type
+    order by m.created_at desc
+    limit 1;
+
+    if v_movement_id is not null then
+      return v_movement_id;
+    end if;
+  end if;
+
   select
     case lower(coalesce(rd.def_key, ''))
       when 'brewery' then 'BREWERY_MANUFACTUR'
@@ -221,6 +248,20 @@ begin
   v_edge_type := coalesce(v_intent_rule ->> 'edge_type', 'MOVE');
   if v_edge_type not in ('MOVE', 'CONSUME', 'SPLIT', 'MERGE') then
     raise exception 'PM004: unsupported edge_type for product_move: %', v_edge_type;
+  end if;
+
+  select l.batch_id
+    into v_source_batch_id
+  from public.lot l
+  where l.tenant_id = v_tenant
+    and l.id = v_src_lot_id;
+
+  if not found then
+    raise exception 'PM006: source lot not found';
+  end if;
+
+  if v_source_batch_id is not null then
+    perform public._assert_live_batch_for_write(v_source_batch_id);
   end if;
 
   select
@@ -339,33 +380,6 @@ begin
 
     if not found or coalesce(v_source_inv_qty, 0) < v_qty then
       raise exception 'PM007: source inventory insufficient quantity';
-    end if;
-  end if;
-
-  v_doc_type_text := case v_movement_intent
-    when 'INTERNAL_TRANSFER' then 'transfer'
-    when 'SHIP_DOMESTIC' then 'sale'
-    when 'SHIP_EXPORT' then 'sale'
-    when 'RETURN_FROM_CUSTOMER' then 'return'
-    when 'LOSS' then 'adjustment'
-    when 'DISPOSE' then 'waste'
-    when 'PACKAGE_FILL' then 'production_receipt'
-    when 'BREW_PRODUCE' then 'production_receipt'
-    else 'transfer'
-  end;
-
-  if v_idempotency_key is not null then
-    select m.id
-      into v_movement_id
-    from public.inv_movements m
-    where m.tenant_id = v_tenant
-      and m.meta ->> 'idempotency_key' = v_idempotency_key
-      and m.doc_type = v_doc_type_text::public.inv_doc_type
-    order by m.created_at desc
-    limit 1;
-
-    if v_movement_id is not null then
-      return v_movement_id;
     end if;
   end if;
 
@@ -737,4 +751,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_move(jsonb) is '{"version":1}';
+comment on function public.product_move(jsonb) is '{"version":2}';

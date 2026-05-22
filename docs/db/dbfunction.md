@@ -9,7 +9,7 @@ This list is aligned to current tables in:
 
 All functions are expected in `public` schema and tenant-aware via existing RLS/default `tenant_id`.
 
-## 1) Batch: create/save/search
+## 1) Batch: create/save/search/delete
 
 1. `public.batch_create(p_doc jsonb) returns uuid`
 - Purpose: create a new batch header.
@@ -29,6 +29,19 @@ All functions are expected in `public` schema and tenant-aware via existing RLS/
 4. `public.batch_get_detail(p_batch_id uuid) returns jsonb`
 - Purpose: retrieve one batch with lineage summary.
 - Main tables: `mes_batches`, `mes_batch_relation`.
+
+5. `public.batch_archive_or_delete(p_batch_id uuid, p_reason text default null) returns jsonb`
+- Purpose: safe no-history physical delete RPC for batch list.
+- Main tables: `mes_batches`, `lot`, `inv_movement_lines`, `tax_report_movement_refs`, `tax_reports`, `tax_batch_corrections`, MES execution tables.
+- Notes: physically deletes only no-history batches; rejects history-bearing batches so they must use controlled cancellation.
+
+6. `public.batch_delete_rollback_preview(p_batch_id uuid) returns jsonb`
+- Purpose: tenant-admin preview for controlled batch cancellation.
+- Notes: classifies rollback targets, blockers, affected tax reports, and returns a plan hash.
+
+7. `public.batch_delete_rollback_execute(p_batch_id uuid, p_reason text, p_expected_plan_hash text) returns jsonb`
+- Purpose: tenant-admin execution for controlled batch cancellation.
+- Notes: recomputes and compares plan hash, rolls back supported movements transactionally, archives/cancels the batch, and writes cancellation audit metadata.
 
 ## 2) Movement
 
@@ -62,10 +75,13 @@ All functions are expected in `public` schema and tenant-aware via existing RLS/
 6. `public.product_filling_rollback(p_doc jsonb) returns uuid`
 - Purpose: rollback a filling movement and restore source lot quantity.
 
-7. `public.product_unpacking(p_doc jsonb) returns uuid`
+7. `public.product_move_rollback(p_doc jsonb) returns uuid`
+- Purpose: rollback a product movement and reverse lot/inventory balances.
+
+8. `public.product_unpacking(p_doc jsonb) returns uuid`
 - Purpose: unpack product lot quantities.
 
-8. `public.domestic_removal_complete(...) returns uuid`
+9. `public.domestic_removal_complete(...) returns uuid`
 - Purpose: complete domestic removal through standard movement logic.
 
 ## 4) Trace lot

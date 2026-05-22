@@ -33,7 +33,7 @@
 ## Current System Summary
 - `BatchList.vue` calls `public.batch_archive_or_delete(p_batch_id, p_reason)` when the user confirms delete.
 - `public.batch_archive_or_delete` currently:
-  - physically deletes only when no movement refs, confirmed tax refs, or active tax corrections exist
+  - physically deletes only when no movement refs, confirmed tax refs, active tax corrections, or MES execution/business history exist
   - archives the batch when related history exists
   - does not rollback related movements
 - Existing movement rollback RPCs already perform the correct lot/inventory reversal and audit creation:
@@ -43,6 +43,7 @@
 - Existing rollback RPCs intentionally block unsafe rollback when downstream non-void usage exists.
 - `public.product_move_rollback` does not support `PACKAGE_UNPACK`; batch cancellation must block if related unpacking movements exist until a dedicated rollback path is designed.
 - Current header notification UI is mostly static/sample. A real persisted notification source is needed before tax-change notifications can be reliable.
+- The current safe physical delete path must treat MES execution/business records as history, not only inventory/tax references.
 
 ## Design Principles
 - Batch deletion with history is compensation, not physical removal.
@@ -102,6 +103,7 @@
 ### Authorization
 - `batch_delete_rollback_preview` and `batch_delete_rollback_execute` are tenant-admin-only RPCs.
 - Simple physical delete of a no-history batch may remain available to non-admin users through a separate safe path.
+- "No-history" means no movement refs, no tax refs, no active tax corrections, and no MES execution/business records such as material actuals, equipment assignments/reservations, execution logs, deviations, or non-open/started batch steps.
 - The backend must verify tenant-admin authority from trusted auth claims or a trusted membership table, not from frontend state.
 - Tenant-admin recognition should use one of these trusted server-side sources:
   - a tenant membership/role table owned by the backend
@@ -173,7 +175,7 @@ public.batch_delete_rollback_execute(
 ```
 
 Responsibilities:
-- Require a non-empty reason.
+- Require a non-empty reason for history-bearing cancellation.
 - Verify tenant-admin authority.
 - Lock the batch row.
 - Recompute the rollback plan inside the same transaction.
@@ -264,8 +266,8 @@ Returned JSON should include:
 
 ## Tax Report Impact
 - Before voiding each target movement, the controlled cancellation path must mark any draft report that references the movement as `stale`.
-- This stale-marking rule applies to produce, filling, and ordinary product movement rollbacks. The orchestrator may call `tax_report_mark_stale_for_movement(target_movement_id, true)` itself or require every rollback RPC to implement the same contract.
-- Do not assume produce/filling rollback functions already perform draft/stale tax-report handling unless their contracts explicitly say so.
+- This stale-marking rule applies to produce, filling, and ordinary product movement rollbacks.
+- Produce, filling, and ordinary product rollback RPCs must run `tax_report_mark_stale_for_movement(target_movement_id, true)` internally before voiding the target movement, so direct rollback RPC calls cannot skip draft stale marking.
 - For each rolled-back target movement, find active submitted/approved tax reports through `tax_report_movement_refs`.
 - Confirmed tax report rows remain unchanged.
 - The old report refs remain evidence of what the confirmed snapshot used.
@@ -281,7 +283,7 @@ Returned JSON should include:
 - Notify users that a batch cancellation changed current live data for a period that already has a confirmed tax report.
 
 ### Persistence
-Add a persisted notification table or reuse an existing real notification table if introduced elsewhere:
+Target design: add a persisted notification table or reuse an existing real notification table if introduced elsewhere:
 
 ```sql
 public.app_notifications (
@@ -321,9 +323,14 @@ For batch delete rollback, use:
   - tax report list filtered by affected year/month, or
   - create amended report flow when a safe target report can be resolved.
 
+### First Implementation Decision
+- No real persisted notification table exists in the current system.
+- The first implementation stores the tax-report-impact notification payload in `mes_batches.meta.batch_cancellation.tax_report_notifications`.
+- Header notification integration is deferred until a durable notification table/source is introduced.
+
 ## Data Model / API Changes
 - Add or formalize a lightweight delete eligibility check for the batch list:
-  - returns whether the batch has movement history, tax refs, or active tax corrections
+  - returns whether the batch has movement history, tax refs, active tax corrections, or MES execution/business history
   - returns whether non-admin physical delete is allowed
   - does not expose rollback plan details to non-admin users
 - Add preview RPC:
@@ -336,27 +343,27 @@ For batch delete rollback, use:
 - Keep or deprecate `batch_archive_or_delete`:
   - physical delete only for batches with no business history
   - delegate history-bearing batches to the new cancellation flow, or reject with guidance
-- Add notification persistence if no real notification table exists.
+- First implementation uses `mes_batches.meta.batch_cancellation` for structured cancellation audit and tax-impact notification payload.
+- Add notification persistence later when the real header notification source is introduced.
 - Add unsupported movement blocker handling for any related live movement that cannot be rolled back by a supported RPC.
 
 ## System Integrity Rules
 - Authorization must be enforced in the execute RPC even if the UI already hides the action.
 - Preview should also be tenant-admin-only because it exposes rollback and tax-impact details.
-- Non-admin physical delete must recheck that the batch still has no movements, no tax refs, and no active tax corrections at execution time.
+- Non-admin physical delete must recheck that the batch still has no movements, no tax refs, no active tax corrections, and no MES execution/business history at execution time.
 - If a no-history batch gains movement history between UI eligibility check and delete execution, the delete must be rejected with an admin-required warning instead of falling through to cancellation.
 - The execute RPC must run in one transaction.
 - The plan used for execution must be recomputed inside execution, not trusted from the frontend.
 - If the recomputed execution plan differs from the preview plan hash provided by the UI, execution must stop with `plan_changed` and require a fresh preview.
 - Every target movement must be marked stale for draft tax reports before it is voided, regardless of rollback type.
 - Every rollback call must use deterministic idempotency keys, for example:
-  - `batch_delete:<batch_id>:move:<movement_id>`
-  - `batch_delete:<batch_id>:fill:<movement_id>`
-  - `batch_delete:<batch_id>:produce:<movement_id>`
+  - `batch-delete:<batch_id>:<movement_id>`
 - If a rollback RPC reports "already rolled back" but the target movement is void and references the expected rollback id, treat it as idempotent success.
 - If any rollback target is locked by unsafe downstream use, block the whole cancellation.
 - If any related live movement is unsupported by rollback logic, block the whole cancellation.
 - Do not mark the batch cancelled until all required rollbacks have succeeded.
 - Normal movement edit paths must still block submitted/approved tax-report refs; only controlled rollback paths may proceed.
+- Batch-linked writer RPCs must call `_assert_live_batch_for_write` before adding `inv_movement_lines.batch_id`, `lot.batch_id`, or MES execution/business history. This serializes new history writes with batch cancellation through the batch row lock.
 
 ## UI Experience Requirements
 - Non-admin users should not see the controlled cancellation controls.

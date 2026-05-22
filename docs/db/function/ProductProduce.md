@@ -60,6 +60,7 @@ Optional fields:
 - Tenant exists via `public._assert_tenant()`.
 - `qty > 0`.
 - `dest_site_id`, `batch_id`, `uom_id` are present.
+- `batch_id` must reference a live, non-archived batch. The function locks the batch through `public._assert_live_batch_for_write` before writing movement lines or lots.
 - `dest_site_id` must resolve to a valid site_type and that site_type must be `BREWERY_MANUFACTUR`.
 - `doc_no` unique per tenant in `inv_movements`.
 - `src_site_id` is either `NULL` or same as `dest_site_id` for this intent.
@@ -67,28 +68,30 @@ Optional fields:
 
 ## Transaction Behavior (Atomic)
 1. Resolve tenant id (`v_tenant`) and normalize payload.
-2. Insert one row into `inv_movements`:
+2. Reuse an existing posted movement when `meta.idempotency_key` matches.
+3. Lock and validate the live batch row.
+4. Insert one row into `inv_movements`:
    - `src_site_id = NULL` or provided manufacturing site
    - `dest_site_id = p_doc.dest_site_id`
    - `doc_type = BREW_PRODUCE`
    - `status = posted`
-3. Insert one row into `inv_movement_lines`:
+5. Insert one row into `inv_movement_lines`:
    - `movement_id = <inserted movement id>`
    - `material_id = '00000000-0000-0000-0000-000000000000'::uuid`
    - `batch_id = p_doc.batch_id`
    - `qty = p_doc.qty`, `uom_id = p_doc.uom_id`
-4. Create one new lot in `lot`:
+6. Create one new lot in `lot`:
    - `lot_no`, `material_id='00000000-0000-0000-0000-000000000000'::uuid`, `batch_id`, `site_id = dest_site_id`,`lot_tax_type = TAX_SUSPENDED`
    - `produced_at`, `expires_at`, `qty`, `uom_id`, `status = active`
-5. Create one `lot_edge` row:
+7. Create one `lot_edge` row:
    - `movement_id`, `movement_line_id`
    - `edge_type = PRODUCE`
    - `from_lot_id = NULL`, `to_lot_id = <new_lot_id>`
    - `qty`, `uom_id`
-6. Upsert inventory in `inv_inventory` on key `(tenant_id, site_id, lot_id, uom_id)`:
+8. Upsert inventory in `inv_inventory` on key `(tenant_id, site_id, lot_id, uom_id)`:
    - if exists: `qty = qty + p_doc.qty`
    - else: insert new row with `qty = p_doc.qty`
-7. Return `<movement_id>`.
+9. Return `<movement_id>`.
 
 ## Suggested Return
 Return `movement_id uuid`.

@@ -83,6 +83,8 @@ These codes have one clear user meaning. They can receive locale entries now. Co
 
 | Code / family | Source | Classification | Notes |
 |---|---|---:|---|
+| `BAD001`-`BAD006` | `85_public.batch_archive_or_delete.sql` / `87_public.batch_delete_rollback_preview.sql` / `88_public.batch_delete_rollback_execute.sql` | Ready | Batch delete/cancellation validation. `BAD004` is tenant-admin-required, `BAD005` redirects history-bearing delete to cancellation, and `BAD006` requires a fresh preview hash. |
+| `BLB001`-`BLB003` | `05_public._assert_live_batch_for_write.sql` | Ready | Live-batch write guard. `BLB003` blocks new history on archived/cancelled batches. |
 | `BSEA001`-`BSEA015` | `73_public.batch_step_save_equipment_assignments.sql` | Ready / Ready + details | Equipment assignment validation. `BSEA010`, `BSEA014`, `BSEA015` should eventually include equipment/time detail. |
 | `BSBC001`-`BSBC027` | `72_public.batch_step_complete_backflush.sql` | Ready / Ready + details | Backflush validation. Codes with lot/material placeholders should move values to JSON detail. |
 | `DRC001`, `DRC002`, `DRC004`-`DRC008` | `70_public.domestic_removal_complete.sql` | Ready / Ready + details | Domestic removal checks. `DRC006`, `DRC008` need details for status/tax type. |
@@ -290,6 +292,9 @@ These exceptions need stable codes before they can participate in the translatio
 
 | Source | Code | Raw message variants | Classification |
 |---|---|---|---|
+| `85_public.batch_archive_or_delete.sql` | `BAD001`, `BAD002`, `BAD004`, `BAD005` | batch id required; batch not found; tenant admin required; history-bearing batches must use controlled cancellation | Ready |
+| `87_public.batch_delete_rollback_preview.sql`, `88_public.batch_delete_rollback_execute.sql` | `BAD001`-`BAD006` | batch id required; batch not found; reason required; tenant admin required; expected plan hash required | Ready |
+| `05_public._assert_live_batch_for_write.sql` | `BLB001`-`BLB003` | batch id required; batch not found; archived batch cannot accept new history | Ready |
 | `73_public.batch_step_save_equipment_assignments.sql:16-221` | `BSEA001`-`BSEA015` | assignment payload, status, date range, duplicate, ownership, overlap errors | Ready / Ready + details |
 | `72_public.batch_step_complete_backflush.sql:69-568` | `BSBC001`-`BSBC027` | backflush payload, status, source site, explicit lot, FIFO lot, stock errors | Ready / Ready + details |
 

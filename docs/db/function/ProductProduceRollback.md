@@ -76,31 +76,44 @@ Optional idempotency:
 - Produced lot has enough inventory to rollback the current lot qty.
 - No active downstream dependency exists:
   - there must be no non-void movement with `lot_edge.from_lot_id = produced_lot_id`.
+- `tax_report_mark_stale_for_movement(produce_movement_id, true)` runs before mutation:
+  - draft report refs become `stale`
+  - submitted/approved report refs are allowed only through this explicit rollback path
+  - confirmed report snapshots remain immutable
 - `doc_no` unique per tenant for rollback movement.
 
 ## Transaction Behavior (Atomic)
 1. Resolve tenant id (`v_tenant`) and normalize payload.
 2. Lock target movement (`produce_movement_id`) `FOR UPDATE`.
 3. Normalize rollback `movement_at` so it is not before the target movement timestamp.
-4. Resolve and lock produced lot row and produced inventory row `FOR UPDATE`.
-5. Check downstream usage:
+4. Run controlled tax-report stale handling for the target movement.
+5. Resolve and lock produced lot row and produced inventory row `FOR UPDATE`.
+6. Check downstream usage:
    - if any non-void movement has `lot_edge.from_lot_id = produced_lot_id`, reject rollback.
-6. Compute rollback qty = current produced lot qty (`lot.qty`, must be `> 0`).
-7. Insert rollback movement (`inv_movements`) with `doc_type='adjustment'`, `status='posted'`, and rollback metadata:
+7. Compute rollback qty = current produced lot qty (`lot.qty`, must be `> 0`).
+8. Insert rollback movement (`inv_movements`) with `doc_type='adjustment'`, `status='posted'`, and rollback metadata:
    - `movement_intent = 'BREW_PRODUCE_ROLLBACK'`
    - `rollback_of_movement_id = produce_movement_id`
    - `rollback_of_lot_id = produced_lot_id`
-8. Insert one rollback movement line (`inv_movement_lines`) for rollback qty.
-9. Insert one rollback `lot_edge` row (`CONSUME`) tied to rollback movement/line.
-10. Decrement inventory for produced lot (`inv_inventory.qty -= rollback_qty`).
-11. Decrement lot qty and close lot:
+9. Insert one rollback movement line (`inv_movement_lines`) for rollback qty.
+10. Insert one rollback `lot_edge` row (`CONSUME`) tied to rollback movement/line.
+11. Decrement inventory for produced lot (`inv_inventory.qty -= rollback_qty`).
+12. Decrement lot qty and close lot:
     - `lot.qty -= rollback_qty` (expected to become `0`)
     - `lot.status = 'void'` when remaining qty is `<= 0`
-12. Mark original produce movement as void:
+13. Mark original produce movement as void:
     - `inv_movements.status = 'void'`
     - `reason/notes` are updated when provided
     - append metadata: `voided_at`, `void_reason`, `reversed_by_movement_id`
-13. Return rollback movement id.
+14. Return rollback movement id.
+
+## Batch Cancellation Integration
+- Batch-level cancellation may call this RPC for produced lot rollback after all downstream movement/filling usage has been rolled back.
+- The batch orchestrator must:
+  - call produce rollback after product movements and filling rollbacks
+  - pass deterministic idempotency keys
+  - block if downstream live usage remains
+  - write structured batch cancellation audit linking target movement id to rollback movement id
 
 ## Suggested Return
 Return `rollback_movement_id uuid`.

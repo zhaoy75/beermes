@@ -46,9 +46,10 @@ Optional idempotency:
   - the real cancellation operation time remains available from the rollback movement `created_at` and original movement `meta.voided_at`.
 - Target movement must be a `product_move` movement, not produce, filling, unpacking, or rollback.
 - Target movement must have at least one source `lot_edge`.
-- `tax_report_mark_stale_for_movement(target)` must run before mutation:
-  - submitted/approved report refs block rollback
+- `tax_report_mark_stale_for_movement(target, true)` must run before mutation for controlled rollback:
   - draft report refs become `stale`
+  - submitted/approved report refs are allowed only through this explicit rollback path
+  - confirmed report snapshots remain immutable and later amended-report generation compares against current live state
 - Destination lots must not have downstream non-void movement usage.
 - Destination lot must have enough quantity to subtract.
 - Destination inventory handling follows the destination site's inventory policy:
@@ -57,7 +58,7 @@ Optional idempotency:
 
 ## Transaction Behavior
 1. Lock the target movement.
-2. Validate target movement status/type and tax-report lock state.
+2. Validate target movement status/type and run controlled tax-report stale handling.
 3. Normalize rollback `movement_at` so it is not before the target movement timestamp.
 4. Lock and validate source and destination lots/inventory.
 5. Reject rollback when destination lots have downstream non-void use.
@@ -75,6 +76,15 @@ Optional idempotency:
    - increment source lot and reactivate it when it was consumed
 11. Mark the original movement `void` and set `meta.reversed_by_movement_id`.
 12. Return rollback movement id.
+
+## Batch Cancellation Integration
+- Batch-level cancellation may call this RPC for rollback-supported product movements.
+- The batch orchestrator must:
+  - preview related movements first
+  - pass deterministic idempotency keys
+  - rely on this RPC's internal tax-report stale handling before target movement voiding
+  - block unsupported related movement intents
+  - write structured batch cancellation audit linking target movement id to rollback movement id
 
 ## Error Codes
 - `PMR001`: missing rollback input

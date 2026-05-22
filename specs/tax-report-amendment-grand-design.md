@@ -288,7 +288,7 @@
 
 ### Batch APIs
 - Add controlled batch cancellation behavior for history-bearing batches.
-- Physical batch deletion should remain allowed only when there are no reportable movements, no confirmed report refs, and no tax corrections requiring the batch row.
+- Physical batch deletion should remain allowed only when there are no reportable movements, no confirmed report refs, no tax corrections requiring the batch row, and no MES execution/business history.
 - Existing hard delete in the batch list should route to a preview/execute cancellation flow when business history exists.
 - Non-admin hard delete is allowed only for batches with no movement history, no tax refs, and no active tax corrections.
 - If a non-admin attempts to delete a history-bearing batch, the UI should show a warning and the backend should reject direct calls.
@@ -300,17 +300,17 @@
   - does not mutate data
 - Add `batch_delete_rollback_execute(p_batch_id uuid, p_reason text, p_expected_plan_hash text)`:
   - tenant-admin-only
-  - requires reason
+  - requires reason for history-bearing cancellation
   - requires the preview `plan_hash`
   - recomputes the plan inside the transaction
   - rejects with `plan_changed` when the execution plan differs from the user's preview
   - rolls back rollback-supported related product/filling/produce movements in dependency-safe order
   - marks draft reports that reference rollback targets as `stale`
   - marks the batch cancelled/archived only after rollback succeeds
-  - creates tax-report-change notifications when confirmed periods are affected
+  - records tax-report-change notification payload when confirmed periods are affected
 - Add mandatory cancellation audit storage:
   - preferred: `batch_cancellation_events` and `batch_cancellation_event_movements`
-  - acceptable first step: immutable structured `mes_batches.meta.batch_cancellation`
+  - implemented first step: immutable structured `mes_batches.meta.batch_cancellation`
 - Unsupported related movement types must block cancellation unless a supported rollback path exists.
 - Add a helper query/RPC for batch screens to detect whether the batch has reportable movements in active submitted/approved reports.
 - Add or reuse archive/cancellation metadata on `mes_batches`: `archived_at`, `archived_by`, `archive_reason`, plus mandatory structured cancellation audit data in dedicated tables or immutable `meta.batch_cancellation`.

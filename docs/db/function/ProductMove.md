@@ -82,6 +82,7 @@ Not accepted from UI:
 
 ## Lot and Quantity Checks
 - Lock source lot row `for update`.
+- If the source lot has `batch_id`, lock and validate that live batch through `public._assert_live_batch_for_write` before locking the source lot for update. This serializes new movement writes with controlled batch cancellation.
 - Source lot exists, tenant-visible, and status is movable (`active`).
 - Source lot belongs to `src_site`.
 - `uom_id` is required and must match source lot/inventory UOM context.

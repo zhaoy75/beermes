@@ -27,6 +27,7 @@ declare
   v_source_lot_qty numeric;
   v_source_lot_uom uuid;
   v_source_lot_site uuid;
+  v_source_batch_id uuid;
   v_source_inv_qty numeric;
   v_total_qty numeric := 0;
   v_total_deduct_qty numeric := 0;
@@ -46,6 +47,7 @@ declare
   v_line_meta jsonb;
   v_root_lot_no text;
   v_next_lot_seq int;
+  v_lock_batch_id uuid;
 begin
   if p_doc is null then
     raise exception 'PF001: p_doc is required';
@@ -151,6 +153,25 @@ begin
   end loop;
 
   v_total_deduct_qty := v_total_qty + v_loss_qty;
+
+  select l.batch_id
+    into v_source_batch_id
+  from public.lot l
+  where l.tenant_id = v_tenant
+    and l.id = v_from_lot_id;
+
+  if not found then
+    raise exception 'PF007: source lot not found';
+  end if;
+
+  for v_lock_batch_id in
+    select distinct lock_id
+    from (values (v_batch_id), (v_source_batch_id)) as locks(lock_id)
+    where lock_id is not null
+    order by lock_id
+  loop
+    perform public._assert_live_batch_for_write(v_lock_batch_id);
+  end loop;
 
   -- Lock and validate source lot
   select l.qty, l.uom_id, l.site_id
@@ -420,4 +441,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_filling(jsonb) is '{"version":1}';
+comment on function public.product_filling(jsonb) is '{"version":2}';

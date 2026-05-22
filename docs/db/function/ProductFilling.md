@@ -87,6 +87,7 @@ Optional header fields:
 - Source inventory exists at `(src_site_id, from_lot_id, uom_id)` and has enough balance for `sum(lines.qty) + loss_qty`.
 - Source lot `uom_id` must match payload `uom_id`.
 - Source lot `site_id`, when present, must match payload `src_site_id`.
+- `batch_id` and the source lot batch, when present, must reference live, non-archived batches. The function locks those batches through `public._assert_live_batch_for_write` before locking the source lot or writing destination lots/movement lines.
 - Filling `movement_at` must not be before the effective creation time of `from_lot_id`.
 - `src_site_id` and `dest_site_id` normally match for filling; the function may allow same-site filling when packaging happens in the source site.
 - `doc_no` unique per tenant in `inv_movements`.
@@ -102,15 +103,17 @@ Optional header fields:
 
 ## Transaction Behavior (Atomic)
 1. Resolve tenant id (`v_tenant`) and normalize payload.
-2. Lock source lot row (`from_lot_id`) for update.
-3. Validate total required qty against source lot qty and source inventory qty.
-4. Resolve root lot number with the cycle-safe upstream walk described above.
-5. Insert one row into `inv_movements`:
+2. Reuse an existing posted movement when `meta.idempotency_key` matches.
+3. Lock and validate the live target/source batch rows in deterministic order.
+4. Lock source lot row (`from_lot_id`) for update.
+5. Validate total required qty against source lot qty and source inventory qty.
+6. Resolve root lot number with the cycle-safe upstream walk described above.
+7. Insert one row into `inv_movements`:
    - `doc_type = PACKAGE_FILL`
    - `status = posted`
    - `src_site_id = p_doc.src_site_id`
    - `dest_site_id = p_doc.dest_site_id`
-6. For each `lines[]` row:
+8. For each `lines[]` row:
    - Determine `line_no`.
    - Generate `lot_no` from root lot when the line does not provide one.
    - Create destination filled lot in `lot` with line qty and line unit. lot_tax_type set to TAX_SUSPENDED.
@@ -118,15 +121,15 @@ Optional header fields:
    - Insert one `lot_edge` row with `edge_type = SPLIT` from source lot to destination lot.
    - Upsert inventory:
      - increment destination inventory `(dest_site_id, new_lot_id, uom_id)`
-7. If loss qty is > 0:
+9. If loss qty is > 0:
    - Determine `line_no`.
    - Insert one `inv_movement_lines` row.
    - meta.line_role: `LOSS`
    - meta.tank_id: `tank_id`
-8. Decrement source inventory `(src_site_id, from_lot_id, uom_id)` by `sum(lines.qty) + loss_qty`.
-9. Decrease source lot qty by `sum(lines.qty) + loss_qty`.
-10. If source lot qty reaches `0`, set source lot `status = consumed`.
-11. Return `<movement_id>`.
+10. Decrement source inventory `(src_site_id, from_lot_id, uom_id)` by `sum(lines.qty) + loss_qty`.
+11. Decrease source lot qty by `sum(lines.qty) + loss_qty`.
+12. If source lot qty reaches `0`, set source lot `status = consumed`.
+13. Return `<movement_id>`.
 
 ## Suggested Return
 Return `movement_id uuid`.

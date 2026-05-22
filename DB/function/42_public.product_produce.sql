@@ -119,6 +119,8 @@ begin
     end if;
   end if;
 
+  perform public._assert_live_batch_for_write(v_batch_id);
+
   if v_lot_no is null then
     select nullif(btrim(b.batch_code), '')
       into v_batch_code
@@ -253,4 +255,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_produce(jsonb) is '{"version":1}';
+comment on function public.product_produce(jsonb) is '{"version":2}';

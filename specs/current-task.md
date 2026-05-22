@@ -38,18 +38,37 @@
   - notify users when confirmed tax-report periods may need amended reports
   - expose preview/execute controls only to tenant admin users and enforce that in backend RPCs
   - allow non-admin physical delete only for batches with no movements/history and warn otherwise
+- Resolve batch rollback integrity review findings:
+  - produce/filling rollback RPCs must perform tax-report stale handling internally before voiding movements
+  - no-history physical delete must also reject batches with MES execution/business history
+- Implement the controlled batch deletion/cancellation flow end to end:
+  - lock batch rows for every new batch-linked inventory/MES write
+  - add backend preview/execute RPCs that plan rollback, compare plan hashes, execute rollback in one transaction, and archive/delete the batch
+  - keep non-admin delete limited to physically deleting no-history batches
+  - show the preview, blockers, tax impact, and execution result from `バッチ管理`
 
 ## Non-Goals
 - Do not implement the future correction-claim (`更正の請求`) submission workflow.
 - Do not physically delete submitted/approved tax reports.
 - Do not change official XML calculation formulas.
 - Do not refactor unrelated batch, inventory, or report editor behavior.
-- Do not implement batch rollback orchestration in this documentation-only refinement.
+- Do not implement a new persistent header notification service in this pass; store tax-impact notification payload in the batch cancellation audit metadata until the real notification source is introduced.
 
 ## Affected Files
 - `specs/current-task.md`
 - `specs/tax-report-amendment-grand-design.md`
 - `specs/batch-delete-rollback-grand-design.md`
+- `specs/batch-list-page.md`
+- `docs/UI/batchlist.md`
+- `docs/db/dbfunction.md`
+- `docs/db/dbfuntion.md`
+- `docs/db/function/README.md`
+- `docs/db/function/public.batch_search.md`
+- `docs/db/function/public.batch_archive_or_delete.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `docs/db/function/ProductProduceRollback.md`
+- `docs/db/function/ProductFillingRollback.md`
+- `docs/db/function/ProductMoveRollback.md`
 - `DB/ddl/taxreport.sql`
 - `DB/ddl/mes_batches.sql`
 - `DB/function/74_public.tax_report_generate.sql`
@@ -58,7 +77,21 @@
 - `DB/function/79_public.tax_batch_correction_save.sql`
 - `DB/function/75_public.tax_report_set_status.sql`
 - `DB/function/76_public.tax_report_mark_stale_for_movement.sql`
+- `DB/function/45_public.product_produce_rollback.sql`
+- `DB/function/47_public.product_filling_rollback.sql`
 - `DB/function/48_public.product_move_rollback.sql`
+- `DB/function/04_public._assert_tenant_admin.sql`
+- `DB/function/05_public._assert_live_batch_for_write.sql`
+- `DB/function/86_public._batch_delete_rollback_plan.sql`
+- `DB/function/87_public.batch_delete_rollback_preview.sql`
+- `DB/function/88_public.batch_delete_rollback_execute.sql`
+- `DB/function/42_public.product_produce.sql`
+- `DB/function/43_public.product_filling.sql`
+- `DB/function/44_public.product_move.sql`
+- `DB/function/71_public.product_unpacking.sql`
+- `DB/function/72_public.batch_step_complete_backflush.sql`
+- `DB/function/73_public.batch_step_save_equipment_assignments.sql`
+- `DB/function/85_public.batch_archive_or_delete.sql`
 - `DB/function/12_public.batch_search.sql`
 - new tax report/batch RPC files
 - `beeradmin_tail/src/lib/taxReport.ts`
@@ -84,22 +117,26 @@
 - Make `mes_batches` DDL rerunnable by using `if not exists`, dropping/recreating named constraints once, and adding missing columns idempotently.
 - Make legacy public recipe/step dependencies optional because active recipe/step tables now live under `mes`.
 - No new backend RPC is required for moving category/ABV `税務訂正` into the create modal; reuse existing tax batch correction RPCs.
-- Add future batch delete/cancellation RPC design:
+- Add batch delete/cancellation RPCs:
   - `batch_delete_rollback_preview(p_batch_id uuid)`
   - `batch_delete_rollback_execute(p_batch_id uuid, p_reason text, p_expected_plan_hash text)`
-- Both future batch delete/cancellation RPCs are tenant-admin-only.
+- Both batch delete/cancellation RPCs are tenant-admin-only.
 - Backend tenant-admin checks must not trust `user_metadata`; use trusted `app_metadata` or tenant membership/role tables.
+- Add `_assert_tenant_admin()` for trusted tenant-admin checks.
+- Add `_assert_live_batch_for_write(p_batch_id uuid)` and call it from batch-linked inventory/MES write RPCs so a concurrent batch cancellation cannot race with new history creation.
 - Add mandatory future batch cancellation audit storage, preferably `batch_cancellation_events` and `batch_cancellation_event_movements`.
 - Add mandatory plan-hash comparison so execute returns `plan_changed` when movement state changes after preview.
 - Add explicit stale marking for draft tax reports that reference any rollback target movement.
 - Add blocker handling for unsupported related movement types such as unpacking.
 - Add future persisted notification design for `tax_report_change_required` messages, unless an existing real notification table is available.
+- Add MES execution/business-history checks to the safe physical batch delete path.
+- For this implementation pass, use mandatory `mes_batches.meta.batch_cancellation` audit metadata and `tax_report_notifications` metadata because no real persisted header-notification table exists yet.
 
 ## Validation Plan
 - Run `git diff --check`.
 - Run frontend type-check.
 - Run focused lint for edited frontend files where possible.
-- SQL validation is limited to static review unless a local database is available.
+- SQL validation is limited to static review unless a local database is available; the new RPCs should be syntax-reviewed and kept transaction-scoped by relying on single PostgreSQL function-call transactions.
 
 ## Final Decisions
 - Implement in backend-first order: schema/RPCs, tax generation/status rules, then frontend UI.
@@ -119,6 +156,11 @@
 - Controlled batch cancellation preview/execute must be visible only to tenant admin users, and backend RPCs must reject non-admin direct calls.
 - Non-admin users may physically delete no-history batches, but must receive an admin-required warning when trying to delete batches with movement/business history.
 - Controlled batch cancellation must block unsupported related live movements, mark draft reports stale for every rollback target, compare preview and execute plan hashes, and write structured cancellation audit.
+- `product_produce_rollback`, `product_filling_rollback`, and `product_move_rollback` perform tax-report stale handling before voiding the target movement, so direct RPC calls cannot skip draft stale marking.
+- No-history batch physical delete means no movement refs, no tax refs, no active tax corrections, and no MES execution/business-history records.
+- Batch-linked write RPCs must lock the live batch row before inserting `inv_movement_lines.batch_id`, `lot.batch_id`, or MES execution history, so controlled delete cannot pass history checks while a concurrent write is attaching new history.
+- `batch_archive_or_delete` remains the safe non-admin/no-history delete path. It must reject history-bearing batches instead of silently archiving them; history-bearing cancellation goes through `batch_delete_rollback_preview/execute`.
+- The first implemented cancellation audit is stored in `mes_batches.meta.batch_cancellation`. A later notification-table implementation can consume the same affected-tax-report payload without changing rollback semantics.
 
 ## Validation Results
 - `node -e "JSON.parse(...ja.json); JSON.parse(...en.json)"` passed.
@@ -137,3 +179,9 @@
 - Batch delete rollback grand-design documentation validation passed with `git diff --check` for the edited spec files.
 - Follow-up data-integrity/UI-flow refinements passed `git diff --check`: trusted tenant-admin authorization, draft stale marking, unsupported movement blockers, preview plan hashing, and mandatory cancellation audit are now documented.
 - Follow-up spec consistency validation passed with `git diff --check`: cancellation execute now requires `p_expected_plan_hash`, and cancellation audit wording no longer describes structured audit as optional.
+- Existing batch page and stored-function docs validation passed with `git diff --check`: batch list delete permissions, current `batch_archive_or_delete`, batch search archived filtering, rollback function integration notes, and batch delete error codes are now documented.
+- High review finding first documented the risk that produce/filling rollback lacked internal tax stale handling; follow-up implementation moves that guard into the rollback RPCs.
+- Follow-up high/medium review findings resolved: produce/filling rollback now own tax stale handling internally, and batch no-history delete now includes MES execution/business-history checks.
+- High/medium implementation validation passed with `git diff --check` and static SQL review; the updated stored functions were not applied to a live database in this run.
+- Batch deletion implementation validation passed: locale JSON parse, `git diff --check`, frontend type-check, and focused ESLint for `BatchList.vue` and `BatchDeleteDialog.vue`.
+- Batch deletion SQL validation was static review only; the new RPC files were not applied to a live database in this run.

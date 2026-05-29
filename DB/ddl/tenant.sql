@@ -31,6 +31,33 @@ alter table tenant_members
   alter column tenant_id set default (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid;
 
 alter table tenants enable row level security;
+alter table tenant_members enable row level security;
+
+create or replace function public.app_is_system_admin()
+returns boolean
+language sql
+stable
+as $$
+  select
+    coalesce(lower(auth.jwt() -> 'app_metadata' ->> 'is_system_admin') = 'true', false)
+    or coalesce(nullif(auth.jwt() -> 'app_metadata' ->> 'system_role', ''), '') <> ''
+$$;
+
+create or replace function public.app_is_tenant_admin(p_tenant_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.tenant_members tm
+    where tm.tenant_id = p_tenant_id
+      and tm.user_id = auth.uid()
+      and tm.role in ('owner', 'admin')
+  )
+$$;
 
 drop policy if exists tenants_select_current_or_system_admin on tenants;
 create policy tenants_select_current_or_system_admin
@@ -49,6 +76,17 @@ using (
         and tm.user_id = auth.uid()
     )
   )
+);
+
+drop policy if exists tenant_members_select_self_admin_or_system_admin on tenant_members;
+create policy tenant_members_select_self_admin_or_system_admin
+on tenant_members
+for select
+to authenticated
+using (
+  public.app_is_system_admin()
+  or user_id = auth.uid()
+  or public.app_is_tenant_admin(tenant_id)
 );
 
 drop policy if exists tenants_update_admin_or_system_admin on tenants;

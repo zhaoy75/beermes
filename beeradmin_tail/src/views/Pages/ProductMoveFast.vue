@@ -681,6 +681,14 @@ function formatDateTimeLocal(value: Date) {
   return `${yyyy}-${mm}-${dd}T${hh}:${mi}`
 }
 
+function toMovementAtIso(value: string | null | undefined) {
+  const text = String(value ?? '').trim()
+  if (!text) return null
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T00:00` : text
+  const date = new Date(normalized)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
 function formatDateTime(value: string | null | undefined) {
   if (!value) return '—'
   const date = new Date(value)
@@ -809,6 +817,27 @@ function roundPackageCount(value: number | null | undefined) {
   if (value == null || !Number.isFinite(value) || value <= 0) return null
   const rounded = Math.round(value * 1000000) / 1000000
   return Math.abs(rounded - Math.round(rounded)) < 0.0000001 ? Math.round(rounded) : rounded
+}
+
+function litersToWholeMilliliters(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value) || value <= 0) return null
+  return Math.round(value * 1000)
+}
+
+function fixedPackageWholeUnitCount(lot: BeerLotOption, qtyLiters: number) {
+  if (!lot.packageId || lot.packageVolumeFix === false) return null
+  const qtyMl = litersToWholeMilliliters(qtyLiters)
+  const unitMl = litersToWholeMilliliters(lot.packageUnitVolumeLiters)
+  if (qtyMl == null || unitMl == null || unitMl <= 0) return null
+  if (qtyMl % unitMl !== 0) return null
+  return qtyMl / unitMl
+}
+
+function fixedPackageMovementError(lot: BeerLotOption | null | undefined, qtyLiters: number | null | undefined) {
+  if (!lot?.packageId || lot.packageVolumeFix === false || qtyLiters == null || qtyLiters <= 0) return null
+  return fixedPackageWholeUnitCount(lot, qtyLiters) == null
+    ? t('producedBeer.movementFast.errors.fixedPackageWholeUnitRequired')
+    : null
 }
 
 function resolveInventoryPackageCountForLot(
@@ -1685,6 +1714,8 @@ function selectedLotForRow(row: LineRow, option: BeerOption | null | undefined) 
 }
 
 function resolveMovedPackageCount(lot: BeerLotOption, qtyLiters: number) {
+  const fixedCount = fixedPackageWholeUnitCount(lot, qtyLiters)
+  if (fixedCount != null) return fixedCount
   if (lot.packageUnitCount != null && lot.packageUnitCount > 0 && lot.qtyLiters > 0) {
     return roundPackageCount(lot.packageUnitCount * (qtyLiters / lot.qtyLiters))
   }
@@ -1997,15 +2028,13 @@ async function loadFavoriteRoutes() {
 }
 
 async function persistFavoriteRoutes() {
-  const auth = await ensureTenant()
+  await ensureTenant()
   const nextMeta = routeMetaPayload()
-  const { error } = await supabase
-    .from('tenant_members')
-    .update({ meta: nextMeta })
-    .eq('tenant_id', auth.tenantId)
-    .eq('user_id', auth.userId)
+  const { data, error } = await supabase.rpc('tenant_member_meta_update', { p_meta: nextMeta })
   if (error) throw error
-  tenantMemberMeta.value = nextMeta
+  tenantMemberMeta.value = data && typeof data === 'object' && !Array.isArray(data)
+    ? (data as JsonRecord)
+    : nextMeta
 }
 
 function applyRoutePreset(route: RoutePreset) {
@@ -2328,6 +2357,8 @@ function allocateLine(line: ValidatedLine, remainingByLotId?: Map<string, number
     if (!resolvedTaxDecisionCode) {
       throw new Error(t('producedBeer.movementFast.errors.taxDecisionMissing'))
     }
+    const packageError = fixedPackageMovementError(manualLot, line.qtyLiters)
+    if (packageError) throw new Error(packageError)
     consumeFromLot(manualLot, line.qtyLiters)
     return [
       {
@@ -2369,6 +2400,8 @@ function allocateLine(line: ValidatedLine, remainingByLotId?: Map<string, number
     if (!resolvedTaxDecisionCode) {
       throw new Error(t('producedBeer.movementFast.errors.taxDecisionMissing'))
     }
+    const packageError = fixedPackageMovementError(lot, takeLiters)
+    if (packageError) throw new Error(packageError)
 
     segments.push({
       beerCode: line.option.beerCode,
@@ -2399,6 +2432,9 @@ const routeErrors = computed(() => {
   const errors: string[] = []
   if (!routeForm.fromSiteId) errors.push(t('producedBeer.movementFast.errors.fromRequired'))
   if (!routeForm.toSiteId) errors.push(t('producedBeer.movementFast.errors.toRequired'))
+  if (!toMovementAtIso(routeForm.movedAt)) {
+    errors.push(t('producedBeer.movementFast.errors.movementDateRequired'))
+  }
   if (routeForm.fromSiteId && routeForm.toSiteId && routeForm.fromSiteId === routeForm.toSiteId) {
     errors.push(t('producedBeer.movementFast.errors.sameSite'))
   }
@@ -2479,6 +2515,11 @@ const lineErrorMap = computed(() => {
     }
     if (qty == null || qty <= 0) {
       errors[row.id] = t('producedBeer.movementFast.errors.qtyPositive')
+      return
+    }
+    const packageError = fixedPackageMovementError(selectedLot, qty)
+    if (packageError) {
+      errors[row.id] = packageError
       return
     }
     if (routeForm.allocationPolicy === 'MANUAL') {
@@ -2571,7 +2612,8 @@ function buildRemainingLitersByLotId() {
 }
 
 function buildMovePayloads() {
-  const movementAt = new Date(routeForm.movedAt).toISOString()
+  const movementAt = toMovementAtIso(routeForm.movedAt)
+  if (!movementAt) throw new Error(t('producedBeer.movementFast.errors.movementDateRequired'))
   const payloads: Array<Record<string, any>> = []
   const idempotencyPrefix = `product_move_fast:${Date.now()}`
   const remainingByLotId = buildRemainingLitersByLotId()

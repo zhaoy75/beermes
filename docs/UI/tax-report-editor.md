@@ -346,13 +346,16 @@
   - does not treat generated LIA220 subtotal rows as editable source rows
 - Preview mode:
   - renders one or more `LIA220` paper-like pages when return rows exist
-  - outputs source/detail rows with `区分 = 1`
-  - outputs generated subtotal rows with `区分 = 7`
-  - subtotal rows are generated per alcohol category/code and ABV
-  - subtotal rows split further by tax rate when the same alcohol category/code and ABV contain multiple tax rates, because one subtotal row must have one constant tax rate
-  - subtotal rows sum quantity and tax amount from the matching detail rows
-  - uses stored `tax_amount` when available; it must not reverse-calculate tax rate from truncated tax amount
-  - LIA130 return/deduction totals consume only the generated `区分 = 7` subtotal rows, so previewing both detail and subtotal rows does not double-count the deduction
+  - outputs source/detail rows with `区分 = 1` grouped by alcohol category/code and ABV
+  - source/detail rows do not output tax rate
+  - source/detail rows output tax amount `0`
+  - adds generated `区分 = 1` subtotal rows per alcohol category/code and tax rate, across ABV rows
+  - generated `区分 = 1` subtotal rows do not output ABV
+  - generated `区分 = 1` subtotal rows output tax rate and tax amount
+  - generated `区分 = 1` subtotal tax amount is calculated from grouped subtotal milliliters multiplied by tax rate, then truncated once
+  - generated `区分 = 7` deduction total rows do not output ABV or tax rate
+  - the LIA220 remarks field must not output `戻入`
+  - LIA130 return/deduction totals consume only the intended generated deduction total rows, so generated `区分 = 1` subtotal rows do not double-count the deduction
 
 ### LIA260 Panel (`輸出免税酒類輸出明細書兼輸出酒類販売場における購入明細書`)
 - Edit mode:
@@ -538,11 +541,13 @@
   - `LIA220` return rows:
     - rows where `tax_event = RETURN_TO_FACTORY`
     - raw source rows are shown separately from `LIA110` `区分` rows when return editing/review is required
-    - preview/XML include source/detail rows with `区分 = 1`
-    - preview/XML include generated subtotal rows grouped by alcohol category/code and ABV with `区分 = 7`
-    - if the same alcohol category/code and ABV has multiple tax rates, preview/XML keeps separate subtotal rows per tax rate
+    - preview/XML include source/detail rows with `区分 = 1`, ABV, no tax rate, and tax amount `0`
+    - preview/XML include generated subtotal rows with `区分 = 1`, no ABV, tax rate, and tax amount
+    - generated `区分 = 1` subtotal rows are grouped by alcohol category/code and tax rate, across ABV rows
+    - preview/XML include generated deduction total rows with `区分 = 7`, no ABV, and no tax rate
     - generated LIA220 subtotal rows are output rows, not editable source rows, and are recalculated from the source return rows
-    - LIA130 return/deduction totals are calculated from the generated `区分 = 7` subtotal rows only
+    - generated LIA220 subtotal tax amount is calculated from grouped subtotal milliliters multiplied by tax rate, then truncated once
+    - LIA130 return/deduction totals are calculated from the generated deduction total rows only
     - output to `LIA220`, not to `LIA110`
 - Default sort:
   - `酒類分類` asc
@@ -555,7 +560,7 @@
     - detail rows: `1` = 措置法適用
     - detail rows: `2` = 沖縄特例適用
     - detail rows: `3` = 措置法/経過措置 and 沖縄特例 both apply
-    - derived tax-rate-application subtotal rows: `7` only for attachment forms that require it, such as `LIA220`
+    - derived tax-rate-application subtotal rows: `7` where the relevant attachment form requires a deduction total row; LIA220 also uses generated `区分 = 1` rows for return taxable subtotals
     - derived category subtotal rows: `8`
     - derived grand total row: `9`
   - `酒類分類`
@@ -855,19 +860,20 @@
   - `EQC00010` = resolved prior cumulative standard tax amount
   - the resolved amount is either the calculated amount or the explicit manual override saved on the report row
   - current-month standard tax before returns comes from the `LIA110` grand total
-  - return/deduction standard tax comes from the generated `LIA220` `kubun_CD = 7` subtotal rows only
+  - return/deduction standard tax comes from the generated LIA220 deduction total rows only
   - net standard tax = current-month standard tax minus return/deduction standard tax
   - reduced net tax = `floor(current-month standard tax * 0.8) - floor(return/deduction standard tax * 0.8)` for category `Ａ`
   - `EQE00040` = reduced net tax
 - `LIA220` output:
   - uses `RETURN_TO_FACTORY` return rows
   - XML uses the same detail + subtotal LIA220 row sequence as the preview
-  - source/detail rows use `EKD00010/kubun_CD = 1`
-  - generated subtotal rows use `EKD00010/kubun_CD = 7`
-  - subtotal rows are grouped by alcohol category/code and ABV
-  - subtotal rows are additionally split by tax rate when needed so each subtotal XML row has a single constant tax rate
-  - each subtotal row sums grouped quantity and tax amount; stored `tax_amount` is preferred before fallback calculation
-  - XML and preview must show the same LIA220 row count, category, ABV, quantity, tax rate, and tax amount
+  - source/detail rows use `EKD00010/kubun_CD = 1`, output ABV, omit tax rate, and output tax amount `0`
+  - generated taxable subtotal rows use `EKD00010/kubun_CD = 1`, omit ABV, output tax rate, and output tax amount
+  - generated taxable subtotal rows are grouped by alcohol category/code and tax rate, across ABV rows
+  - generated taxable subtotal row tax amount is calculated from grouped subtotal milliliters multiplied by tax rate, then truncated once
+  - generated deduction total rows use `EKD00010/kubun_CD = 7`, omit ABV, and omit tax rate
+  - LIA220 remarks must not output `戻入`
+  - XML and preview must show the same LIA220 row count, category, ABV, quantity, tax rate, tax amount, and remarks
 - `LIA260` output:
   - enabled when `EXPORT_EXEMPT` rows exist
   - uses `EXPORT_EXEMPT` detail rows rather than the summarized `LIA110/EHD00070` quantity alone

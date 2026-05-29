@@ -175,6 +175,10 @@ Not accepted from UI:
 - `inv_movement_lines` persists `unit` when provided and persists `tax_rate` from backend derivation; lot quantity movement continues to apply `unit` when provided.
 - For `product_move`, `tax_rate` is `0` for all non-taxable movements and only resolves from tax master when derived `tax_event = 'TAXABLE_REMOVAL'`.
 - `product_move` must treat batch attr `beer_category` as the only business source of taxable category resolution.
+- Fixed-volume packaged source lots must be moved in whole package units:
+  - payload `unit` is required and must be a positive integer package count
+  - payload `qty` must match `unit * mst_package.unit_volume`, converted from package `volume_uom` to the source lot UOM
+  - non-fixed-volume packages remain volume-first and are not subject to the whole-package check
 - `RETURN_FROM_CUSTOMER` is the only intent allowed to post without a source `inv_inventory` row.
 - Destination lot creation and destination `inv_inventory` are not the same guarantee. Some destination site types keep lot lineage but suppress `inv_inventory`; rollback must reverse the destination lot and only inspect/update destination inventory when the destination site type maintains inventory rows.
 - `lot_no` is a non-unique business-visible label; the function and downstream UI must use `src_lot_id` / `lot.id` as the canonical identifier.

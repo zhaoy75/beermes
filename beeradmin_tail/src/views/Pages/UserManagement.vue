@@ -620,21 +620,20 @@ const saveUser = async () => {
 
       if (target.source === 'member') {
         if (!target.memberUserId) throw new Error(t('users.errors.updateFailed'))
-        const { error } = await supabase
-          .from('tenant_members')
-          .update({ role: form.role })
-          .eq('tenant_id', ctx.tenantId)
-          .eq('user_id', target.memberUserId)
-        if (error) throw error
+        await invokeUserAdminAction({
+          action: 'update_member_role',
+          tenant_id: ctx.tenantId,
+          target_user_id: target.memberUserId,
+          role: form.role,
+        })
       } else {
         if (!target.invitationId) throw new Error(t('users.errors.updateFailed'))
-        const { error } = await supabase
-          .from('tenant_invitations')
-          .update({ role: form.role })
-          .eq('tenant_id', ctx.tenantId)
-          .eq('id', target.invitationId)
-          .eq('status', 'invited')
-        if (error) throw error
+        await invokeUserAdminAction({
+          action: 'update_member_role',
+          tenant_id: ctx.tenantId,
+          invitation_id: target.invitationId,
+          role: form.role,
+        })
       }
     }
 

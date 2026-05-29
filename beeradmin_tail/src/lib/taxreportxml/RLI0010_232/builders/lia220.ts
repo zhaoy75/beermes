@@ -37,17 +37,20 @@ export function buildLia220Xml(input: RLI0010_232_Input) {
 function buildLia220Row(item: TaxVolumeItem) {
   const kubunCode = lia220KubunCodeForItem(item)
   const volume = formatXmlVolume(item.volume_l)
-  const taxRate = Math.max(0, Math.round(item.tax_rate || 0))
+  const taxRate = shouldOutputTaxRate(item, kubunCode)
+    ? Math.max(0, Math.round(item.tax_rate || 0))
+    : null
   const taxAmount = taxAmountForRow(item)
+  const taxAmountAttributes = kubunCode === 7 ? {} : { AutoCalc: 1 }
   return element('EKD00000', joinXml([
     element('EKD00010', optionalElement('kubun_CD', kubunCode)),
     optionalElement('EKD00020', resolveCategoryCode(item)),
     optionalElement('EKD00030', item.categoryName),
-    optionalElement('EKD00040', item.abv != null ? item.abv.toFixed(1) : null, { AutoCalc: 1 }),
+    optionalElement('EKD00040', shouldOutputAbv(item) ? item.abv?.toFixed(1) : null, { AutoCalc: 1 }),
     optionalElement('EKD00080', volume, { AutoCalc: 1 }),
     optionalElement('EKD00090', taxRate, { AutoCalc: 1 }),
-    optionalElement('EKD00100', taxAmount, { AutoCalc: 1 }),
-    optionalElement('EKD00120', kubunCode === 1 ? moveTypeSummary(item.tax_event) : null),
+    optionalElement('EKD00100', taxAmount, taxAmountAttributes),
+    optionalElement('EKD00120', remarksForRow(item)),
   ]))
 }
 
@@ -57,8 +60,27 @@ function lia220KubunCodeForItem(item: TaxVolumeItem) {
 }
 
 function taxAmountForRow(item: TaxVolumeItem) {
+  if ((item.row_role ?? 'detail') === 'detail') return 0
   if (Number.isFinite(item.tax_amount)) return nonNegativeYen(Math.abs(Number(item.tax_amount)))
   return taxAmountFromLiters(item.volume_l || 0, item.tax_rate || 0)
+}
+
+function isGeneratedLia220Row(item: TaxVolumeItem) {
+  return (item.row_role ?? 'detail') !== 'detail'
+}
+
+function shouldOutputAbv(item: TaxVolumeItem) {
+  return !isGeneratedLia220Row(item) && item.abv != null
+}
+
+function shouldOutputTaxRate(item: TaxVolumeItem, kubunCode: number) {
+  return isGeneratedLia220Row(item) && kubunCode === 1
+}
+
+function remarksForRow(item: TaxVolumeItem) {
+  if (isGeneratedLia220Row(item) || !item.remarks) return null
+  const remarks = item.remarks.replace(/戻入/g, '').trim()
+  return remarks || null
 }
 
 function buildYymmBody(year: number, month: number) {
@@ -84,10 +106,4 @@ function formatXmlVolume(value: number) {
 function resolveCategoryCode(item: TaxVolumeItem) {
   if (item.categoryCode && /^\d+$/.test(item.categoryCode)) return item.categoryCode.slice(0, 3)
   return '000'
-}
-
-function moveTypeSummary(taxEvent?: string | null) {
-  if (taxEvent === 'EXPORT_EXEMPT') return '輸出のため戻入'
-  if (taxEvent === 'RETURN_TO_FACTORY') return '戻入'
-  return '品質劣化のため戻入'
 }

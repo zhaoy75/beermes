@@ -174,6 +174,8 @@ STOUT03 10
   - pressing `Enter` in Quantity moves to next editable row
   - empty trailing rows should be auto-added as needed
   - rows with no beer and no quantity are ignored
+  - fixed-volume packaged lots must be moved in whole package units; row volume must equal an integer multiple of the package unit volume
+  - non-fixed-volume package lots remain volume-first and package count is informational
   - when allocation policy is `MANUAL`, `Lot Code` is user-selectable from available lots in source site stock for the selected beer
   - when allocation policy is `FEFO` or `FIFO`, `Lot Code` is display-only and determined by backend allocation result
   - changing policy from `MANUAL` to `FEFO`/`FIFO` clears manual lot selections for all lines
@@ -328,6 +330,8 @@ STOUT03 10
 
 - Lot-level `product_move` payload rules:
   - include `unit` when the UI line was entered as package count and the allocated segment keeps a known unit count
+  - for fixed-volume packaged lots, `unit` must be a positive whole package count and `qty` must match `unit * package unit volume`
+  - backend `public.product_move` rejects fixed-volume packaged movements that would create fractional package units
   - do not include `tax_rate`
   - `tax_rate` must be derived in `public.product_move`
   - if derived `tax_event <> 'TAXABLE_REMOVAL'`, stored `tax_rate` must be `0`

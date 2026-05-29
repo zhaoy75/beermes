@@ -35,71 +35,12 @@ on tenant_invitations
 for select
 to authenticated
 using (
-  tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid
-  and exists (
-    select 1
-    from tenant_members tm
-    where tm.tenant_id = tenant_invitations.tenant_id
-      and tm.user_id = auth.uid()
-      and tm.role in ('owner', 'admin')
-  )
+  public.app_is_system_admin()
+  or public.app_is_tenant_admin(tenant_id)
 );
 
 drop policy if exists tenant_invitations_insert_admin on tenant_invitations;
-create policy tenant_invitations_insert_admin
-on tenant_invitations
-for insert
-to authenticated
-with check (
-  tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid
-  and invited_by = auth.uid()
-  and exists (
-    select 1
-    from tenant_members tm
-    where tm.tenant_id = tenant_invitations.tenant_id
-      and tm.user_id = auth.uid()
-      and tm.role in ('owner', 'admin')
-  )
-);
 
 drop policy if exists tenant_invitations_update_admin on tenant_invitations;
-create policy tenant_invitations_update_admin
-on tenant_invitations
-for update
-to authenticated
-using (
-  tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid
-  and exists (
-    select 1
-    from tenant_members tm
-    where tm.tenant_id = tenant_invitations.tenant_id
-      and tm.user_id = auth.uid()
-      and tm.role in ('owner', 'admin')
-  )
-)
-with check (
-  tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid
-  and exists (
-    select 1
-    from tenant_members tm
-    where tm.tenant_id = tenant_invitations.tenant_id
-      and tm.user_id = auth.uid()
-      and tm.role in ('owner', 'admin')
-  )
-);
 
 drop policy if exists tenant_invitations_delete_admin on tenant_invitations;
-create policy tenant_invitations_delete_admin
-on tenant_invitations
-for delete
-to authenticated
-using (
-  tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid
-  and exists (
-    select 1
-    from tenant_members tm
-    where tm.tenant_id = tenant_invitations.tenant_id
-      and tm.user_id = auth.uid()
-      and tm.role in ('owner', 'admin')
-  )
-);

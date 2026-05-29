@@ -562,6 +562,7 @@ import {
   millilitersToLiters,
   quantityToMilliliters,
 } from '@/lib/volumeFormat'
+import { nextDateOnly, normalizeDateOnly } from '@/lib/dateOnly'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import CompactTableCell from '@/components/common/CompactTableCell.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
@@ -1032,15 +1033,29 @@ function formatDateTime(value: string | null | undefined) {
   }
 }
 
+function formatLocalDateParts(date: Date) {
+  const yyyy = date.getFullYear()
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  const dd = String(date.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
 function formatMovementDate(value: string | null | undefined) {
   if (!value) return '—'
-  const datePart = value.match(/^\d{4}-\d{2}-\d{2}/)?.[0]
-  if (datePart) return datePart
-  try {
-    return new Date(value).toLocaleDateString(locale.value)
-  } catch {
-    return value
-  }
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : formatLocalDateParts(date)
+}
+
+function localDateStartIso(value: string | null | undefined) {
+  const dateOnly = normalizeDateOnly(value)
+  if (!dateOnly) return null
+  const date = new Date(`${dateOnly}T00:00:00`)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+function localDateNextStartIso(value: string | null | undefined) {
+  const nextDate = nextDateOnly(value)
+  return nextDate ? localDateStartIso(nextDate) : null
 }
 
 function resolveLang() {
@@ -1378,10 +1393,10 @@ async function fetchMovements() {
       .eq('tenant_id', tenant)
       .order('movement_at', { ascending: false })
 
-    if (movementFilters.dateFrom)
-      headerQuery = headerQuery.gte('movement_at', `${movementFilters.dateFrom}T00:00:00`)
-    if (movementFilters.dateTo)
-      headerQuery = headerQuery.lte('movement_at', `${movementFilters.dateTo}T23:59:59`)
+    const dateFromIso = localDateStartIso(movementFilters.dateFrom)
+    const dateToExclusiveIso = localDateNextStartIso(movementFilters.dateTo)
+    if (dateFromIso) headerQuery = headerQuery.gte('movement_at', dateFromIso)
+    if (dateToExclusiveIso) headerQuery = headerQuery.lt('movement_at', dateToExclusiveIso)
     if (!movementFilters.showReversedMovements) headerQuery = headerQuery.neq('status', 'void')
 
     const { data: headers, error: headerError } = await headerQuery

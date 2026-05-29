@@ -428,10 +428,13 @@ export function calculateTaxTotalAmount(
 export function buildLia220ReturnRows(items: TaxVolumeItem[]) {
   const groups = new Map<string, {
     categoryKey: string
-    abv: number | null
     taxRate: number | null
     first: TaxVolumeItem
-    rows: TaxVolumeItem[]
+    detailGroups: Map<string, {
+      abv: number | null
+      first: TaxVolumeItem
+      volumeMl: number
+    }>
     volumeMl: number
   }>()
 
@@ -444,32 +447,48 @@ export function buildLia220ReturnRows(items: TaxVolumeItem[]) {
       const taxRate = nullableFiniteNumber(detailRow.tax_rate)
       const key = [
         categoryKey,
-        numericGroupKey(abv),
         taxRateGroupKey(taxRate),
       ].join('|')
       if (!groups.has(key)) {
         groups.set(key, {
           categoryKey,
-          abv,
           taxRate,
           first: detailRow,
-          rows: [],
+          detailGroups: new Map(),
           volumeMl: 0,
         })
       }
 
       const group = groups.get(key)
       if (!group) return
-      group.rows.push(detailRow)
-      group.volumeMl += volumeMillilitersForItem(detailRow)
+      const detailKey = numericGroupKey(abv)
+      if (!group.detailGroups.has(detailKey)) {
+        group.detailGroups.set(detailKey, {
+          abv,
+          first: detailRow,
+          volumeMl: 0,
+        })
+      }
+      const detailGroup = group.detailGroups.get(detailKey)
+      if (!detailGroup) return
+      const volumeMl = volumeMillilitersForItem(detailRow)
+      detailGroup.volumeMl += volumeMl
+      group.volumeMl += volumeMl
     })
 
   return Array.from(groups.values())
-    .sort(compareLia220ReturnRows)
-    .flatMap((group) => [
-      ...group.rows.sort(compareLia220Rows),
-      createLia220SubtotalRow(group),
-    ])
+    .sort(compareLia220ReturnGroups)
+    .flatMap((group) => {
+      const detailRows = Array.from(group.detailGroups.values())
+        .sort(compareLia220DetailGroups)
+        .map((detailGroup) => createLia220DetailSubtotalRow(group, detailGroup))
+
+      return [
+        ...detailRows,
+        createLia220TaxableSubtotalRow(group),
+        createLia220DeductionTotalRow(group),
+      ]
+    })
 }
 
 export function buildTaxReductionPreview(options: {
@@ -481,7 +500,7 @@ export function buildTaxReductionPreview(options: {
   const lia110DetailItems = sourceBreakdown.filter(isLia110DetailItem)
   const lia110SummaryItems = buildLia110ReportRows(lia110DetailItems)
   const returnItems = buildLia220ReturnRows(sourceBreakdown)
-  const returnSubtotalItems = returnItems.filter(isLia220SubtotalRow)
+  const returnSubtotalItems = returnItems.filter(isLia220DeductionTotalRow)
   const currentMonthStandardTaxAmount = lia110StandardTaxAmount(lia110SummaryItems)
   const returnStandardTaxAmount = roundNonNegativeTax(Math.abs(calculateTaxTotalAmount(returnSubtotalItems)))
 
@@ -501,7 +520,7 @@ export function calculateStandardNetTaxAmount(items: TaxVolumeItem[]) {
 
   const lia110SummaryItems = buildLia110ReportRows(sourceBreakdown.filter(isLia110DetailItem))
   const currentMonthStandardTaxAmount = lia110StandardTaxAmount(lia110SummaryItems)
-  const returnSubtotalItems = buildLia220ReturnRows(sourceBreakdown).filter(isLia220SubtotalRow)
+  const returnSubtotalItems = buildLia220ReturnRows(sourceBreakdown).filter(isLia220DeductionTotalRow)
   const returnStandardTaxAmount = roundNonNegativeTax(Math.abs(calculateTaxTotalAmount(returnSubtotalItems)))
   return currentMonthStandardTaxAmount - returnStandardTaxAmount
 }
@@ -916,6 +935,7 @@ function createLia220DetailRow(item: TaxVolumeItem): TaxVolumeItem {
     tax_event: 'RETURN_TO_FACTORY',
     row_role: 'detail',
     kubun_code: 1,
+    tax_amount: 0,
   }
 }
 
@@ -925,9 +945,33 @@ function normalizeAttachmentForm(value: unknown) {
   return normalized || null
 }
 
-function createLia220SubtotalRow(group: {
+function createLia220DetailSubtotalRow(
+  group: {
+    categoryKey: string
+    taxRate: number | null
+  },
+  detailGroup: {
+    abv: number | null
+    first: TaxVolumeItem
+    volumeMl: number
+  },
+): TaxVolumeItem {
+  return {
+    ...detailGroup.first,
+    key: `lia220-detail-${group.categoryKey}-${taxRateGroupKey(group.taxRate)}-${numericGroupKey(detailGroup.abv)}`,
+    tax_event: 'RETURN_TO_FACTORY',
+    abv: detailGroup.abv,
+    volume_l: millilitersToLiters(detailGroup.volumeMl) ?? 0,
+    volume_ml: detailGroup.volumeMl,
+    tax_rate: null,
+    row_role: 'detail',
+    kubun_code: 1,
+    tax_amount: 0,
+  }
+}
+
+function createLia220TaxableSubtotalRow(group: {
   categoryKey: string
-  abv: number | null
   taxRate: number | null
   first: TaxVolumeItem
   volumeMl: number
@@ -937,15 +981,30 @@ function createLia220SubtotalRow(group: {
     : taxAmountFromMilliliters(group.volumeMl, group.taxRate)
   return {
     ...group.first,
-    key: `lia220-subtotal-${group.categoryKey}-${numericGroupKey(group.abv)}-${taxRateGroupKey(group.taxRate)}`,
+    key: `lia220-taxable-subtotal-${group.categoryKey}-${taxRateGroupKey(group.taxRate)}`,
     tax_event: 'RETURN_TO_FACTORY',
-    abv: group.abv,
+    abv: null,
     volume_l: millilitersToLiters(group.volumeMl) ?? 0,
     volume_ml: group.volumeMl,
     tax_rate: group.taxRate,
     row_role: 'kubun_summary',
-    kubun_code: 7,
+    kubun_code: 1,
     tax_amount: nonNegativeYen(taxAmount),
+  }
+}
+
+function createLia220DeductionTotalRow(group: {
+  categoryKey: string
+  taxRate: number | null
+  first: TaxVolumeItem
+  volumeMl: number
+}): TaxVolumeItem {
+  const taxableSubtotal = createLia220TaxableSubtotalRow(group)
+  return {
+    ...taxableSubtotal,
+    key: `lia220-deduction-total-${group.categoryKey}-${taxRateGroupKey(group.taxRate)}`,
+    tax_rate: null,
+    kubun_code: 7,
   }
 }
 
@@ -1070,16 +1129,12 @@ function lia220CategoryGroupKey(item: TaxVolumeItem) {
   ].join('::') || 'unknown'
 }
 
-function compareLia220ReturnRows(
-  left: { first: TaxVolumeItem; abv: number | null; taxRate: number | null },
-  right: { first: TaxVolumeItem; abv: number | null; taxRate: number | null },
+function compareLia220ReturnGroups(
+  left: { first: TaxVolumeItem; taxRate: number | null },
+  right: { first: TaxVolumeItem; taxRate: number | null },
 ) {
   const categoryResult = compareCategoryRows(left.first, right.first)
   if (categoryResult !== 0) return categoryResult
-
-  const leftAbv = Number.isFinite(left.abv) ? Number(left.abv) : Number.NEGATIVE_INFINITY
-  const rightAbv = Number.isFinite(right.abv) ? Number(right.abv) : Number.NEGATIVE_INFINITY
-  if (leftAbv !== rightAbv) return rightAbv - leftAbv
 
   return compareNullableFiniteNumbers(
     left.taxRate,
@@ -1087,25 +1142,20 @@ function compareLia220ReturnRows(
   )
 }
 
-function compareLia220Rows(left: TaxVolumeItem, right: TaxVolumeItem) {
-  const categoryResult = compareCategoryRows(left, right)
+function compareLia220DetailGroups(
+  left: { first: TaxVolumeItem; abv: number | null },
+  right: { first: TaxVolumeItem; abv: number | null },
+) {
+  const categoryResult = compareCategoryRows(left.first, right.first)
   if (categoryResult !== 0) return categoryResult
 
   const leftAbv = Number.isFinite(left.abv) ? Number(left.abv) : Number.NEGATIVE_INFINITY
   const rightAbv = Number.isFinite(right.abv) ? Number(right.abv) : Number.NEGATIVE_INFINITY
-  if (leftAbv !== rightAbv) return rightAbv - leftAbv
-
-  const taxRateResult = compareNullableFiniteNumbers(
-    nullableFiniteNumber(left.tax_rate),
-    nullableFiniteNumber(right.tax_rate),
-  )
-  if (taxRateResult !== 0) return taxRateResult
-
-  return String(left.key).localeCompare(String(right.key))
+  return rightAbv - leftAbv
 }
 
-function isLia220SubtotalRow(item: Pick<TaxVolumeItem, 'kubun_code'>) {
-  return Number(item.kubun_code) === 7
+function isLia220DeductionTotalRow(item: Pick<TaxVolumeItem, 'kubun_code' | 'row_role'>) {
+  return isGeneratedTaxVolumeItem(item) && Number(item.kubun_code) === 7
 }
 
 function compareLia110Rows(left: TaxVolumeItem, right: TaxVolumeItem) {
@@ -1280,7 +1330,7 @@ export async function buildXmlPayload(options: {
   const returnItems = disposeOnly
     ? []
     : buildLia220ReturnRows(sourceBreakdown)
-  const returnSubtotalItems = returnItems.filter(isLia220SubtotalRow)
+  const returnSubtotalItems = returnItems.filter(isLia220DeductionTotalRow)
   const reimportDeductionItems = disposeOnly
     ? []
     : sourceBreakdown.filter(isReimportDeductionItem)

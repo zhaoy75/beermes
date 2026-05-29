@@ -65,6 +65,13 @@ declare
   v_source_expires_at timestamptz;
   v_source_inv_qty numeric;
   v_remaining_unit numeric;
+  v_source_package_unit_volume numeric;
+  v_source_package_volume_uom text;
+  v_source_package_volume_fix boolean;
+  v_package_uom_to_liters numeric;
+  v_source_uom_to_liters numeric;
+  v_expected_qty numeric;
+  v_qty_tolerance numeric;
 
   v_dest_lot_no text;
   v_lot_no_base text;
@@ -364,6 +371,96 @@ begin
 
   if not v_allow_partial_quantity and v_qty < v_source_lot_qty then
     raise exception 'PM008: partial quantity is not allowed by rule';
+  end if;
+
+  if v_source_package_id is not null then
+    select p.unit_volume, p.volume_uom, p.volume_fix_flg
+      into v_source_package_unit_volume, v_source_package_volume_uom, v_source_package_volume_fix
+    from public.mst_package p
+    where p.tenant_id = v_tenant
+      and p.id = v_source_package_id;
+
+    if found and coalesce(v_source_package_volume_fix, true) then
+      if v_unit is null then
+        raise exception 'PM008: fixed-volume package movement requires package unit';
+      end if;
+
+      if abs(v_unit - round(v_unit)) > 0.000001 then
+        raise exception 'PM008: fixed-volume package movement requires whole package unit';
+      end if;
+
+      select coalesce(
+        case lower(btrim(coalesce(u.code, '')))
+          when 'l' then 1
+          when 'ml' then 0.001
+          when 'kl' then 1000
+          when 'gal_us' then 3.78541
+          else null
+        end,
+        case lower(btrim(coalesce(u.base_code, '')))
+          when 'l' then u.base_factor
+          when 'ml' then u.base_factor * 0.001
+          when 'kl' then u.base_factor * 1000
+          when 'gal_us' then u.base_factor * 3.78541
+          else null
+        end
+      )
+        into v_source_uom_to_liters
+      from public.mst_uom u
+      where u.id = v_source_lot_uom;
+
+      with normalized as (
+        select lower(btrim(coalesce(v_source_package_volume_uom, ''))) as code
+      ),
+      uom_match as (
+        select u.*
+        from public.mst_uom u
+        cross join normalized n
+        where lower(u.id::text) = n.code
+           or lower(u.code) = n.code
+        order by
+          case
+            when u.owner_id = v_tenant or u.tenant_id = v_tenant then 0
+            when u.scope = 'system' then 1
+            else 2
+          end,
+          u.created_at desc
+        limit 1
+      )
+      select coalesce(
+        case n.code
+          when 'l' then 1
+          when 'ml' then 0.001
+          when 'kl' then 1000
+          when 'gal_us' then 3.78541
+          else null
+        end,
+        case lower(btrim(coalesce(u.base_code, '')))
+          when 'l' then u.base_factor
+          when 'ml' then u.base_factor * 0.001
+          when 'kl' then u.base_factor * 1000
+          when 'gal_us' then u.base_factor * 3.78541
+          else null
+        end
+      )
+        into v_package_uom_to_liters
+      from normalized n
+      left join uom_match u on true;
+
+      if v_source_uom_to_liters is null
+         or v_source_uom_to_liters <= 0
+         or v_package_uom_to_liters is null
+         or v_package_uom_to_liters <= 0 then
+        raise exception 'PM008: fixed-volume package unit conversion is unavailable';
+      end if;
+
+      v_expected_qty := v_unit * v_source_package_unit_volume * v_package_uom_to_liters / v_source_uom_to_liters;
+      v_qty_tolerance := greatest(0.000001, 0.001 / v_source_uom_to_liters);
+
+      if abs(v_qty - v_expected_qty) > v_qty_tolerance then
+        raise exception 'PM008: fixed-volume package qty does not match package unit';
+      end if;
+    end if;
   end if;
 
   if v_movement_intent <> 'RETURN_FROM_CUSTOMER' then
@@ -751,4 +848,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_move(jsonb) is '{"version":2}';
+comment on function public.product_move(jsonb) is '{"version":3}';

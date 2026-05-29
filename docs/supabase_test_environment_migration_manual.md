@@ -52,10 +52,15 @@ echo \
   $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | \
   sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
 
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
 newgrp docker
 docker --version
 docker compose version
 ```
+for 
+
 
 ------------------------------------------------------------------------
 
@@ -65,6 +70,8 @@ docker compose version
 git clone https://github.com/supabase/supabase
 cd supabase/docker
 cp .env.example .env
+
+sh utils/generate-keys.sh
 ```
 
 Edit `.env`:
@@ -87,8 +94,8 @@ openssl rand -base64 32
 Start stack:
 
 ``` bash
-docker compose up -d
-docker compose ps
+sudo docker compose up -d
+sudo docker compose ps
 ```
 
 ------------------------------------------------------------------------

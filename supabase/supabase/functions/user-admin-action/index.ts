@@ -1,13 +1,15 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-type ActionType = "delete_user" | "reset_password" | "resend_invitation";
+type ActionType = "delete_user" | "reset_password" | "resend_invitation" | "update_member_role";
+type EditableRole = "admin" | "editor" | "viewer";
 
 type UserAdminActionPayload = {
   action?: string;
   tenant_id?: string;
   target_user_id?: string;
   invitation_id?: string;
+  role?: string;
 };
 
 type MembershipRole = "owner" | "admin" | "editor" | "viewer";
@@ -58,9 +60,13 @@ function parsePayload(input: UserAdminActionPayload) {
   const tenantId = String(input.tenant_id ?? "").trim();
   const targetUserId = String(input.target_user_id ?? "").trim();
   const invitationId = String(input.invitation_id ?? "").trim();
+  const role = String(input.role ?? "").trim().toLowerCase() as EditableRole;
 
-  if (!["delete_user", "reset_password", "resend_invitation"].includes(action)) {
-    return { ok: false as const, error: "action must be one of: delete_user, reset_password, resend_invitation." };
+  if (!["delete_user", "reset_password", "resend_invitation", "update_member_role"].includes(action)) {
+    return {
+      ok: false as const,
+      error: "action must be one of: delete_user, reset_password, resend_invitation, update_member_role.",
+    };
   }
   if (!tenantId || !uuidRegex.test(tenantId)) {
     return { ok: false as const, error: "tenant_id must be a valid UUID." };
@@ -72,6 +78,18 @@ function parsePayload(input: UserAdminActionPayload) {
 
   if (action === "resend_invitation" && (!invitationId || !uuidRegex.test(invitationId))) {
     return { ok: false as const, error: "invitation_id is required and must be a valid UUID for resend_invitation." };
+  }
+
+  if (action === "update_member_role") {
+    if (!["admin", "editor", "viewer"].includes(role)) {
+      return { ok: false as const, error: "role must be one of: admin, editor, viewer." };
+    }
+    if (!targetUserId && !invitationId) {
+      return { ok: false as const, error: "update_member_role requires target_user_id or invitation_id." };
+    }
+    if (targetUserId && invitationId) {
+      return { ok: false as const, error: "update_member_role accepts target_user_id or invitation_id, not both." };
+    }
   }
 
   if (action === "delete_user" && !targetUserId && !invitationId) {
@@ -92,6 +110,7 @@ function parsePayload(input: UserAdminActionPayload) {
     tenantId,
     targetUserId: targetUserId || null,
     invitationId: invitationId || null,
+    role: role || null,
   };
 }
 
@@ -406,6 +425,95 @@ async function handleResendInvitation(
   };
 }
 
+async function handleUpdateMemberRole(
+  admin: ReturnType<typeof createClient>,
+  tenantId: string,
+  callerUserId: string,
+  targetUserId: string | null,
+  invitationId: string | null,
+  role: EditableRole,
+) {
+  if (targetUserId) {
+    if (targetUserId === callerUserId) {
+      return { ok: false as const, status: 409, error: "Self role changes are blocked." };
+    }
+
+    const { data: targetMembership, error: targetMemErr } = await admin
+      .from("tenant_members")
+      .select("role")
+      .eq("tenant_id", tenantId)
+      .eq("user_id", targetUserId)
+      .maybeSingle();
+    if (targetMemErr) return { ok: false as const, status: 400, error: targetMemErr.message };
+    if (!targetMembership) return { ok: false as const, status: 404, error: "Target user is not a member of this tenant." };
+    if (targetMembership.role === "owner") {
+      return { ok: false as const, status: 409, error: "Owner role cannot be changed here." };
+    }
+
+    const { data: updated, error: updateErr } = await admin
+      .from("tenant_members")
+      .update({ role })
+      .eq("tenant_id", tenantId)
+      .eq("user_id", targetUserId)
+      .neq("role", "owner")
+      .select("role")
+      .maybeSingle();
+    if (updateErr) return { ok: false as const, status: 400, error: updateErr.message };
+    if (!updated) return { ok: false as const, status: 409, error: "Role was not updated." };
+
+    return {
+      ok: true as const,
+      result: {
+        ok: true,
+        action: "update_member_role",
+        tenant_id: tenantId,
+        target_user_id: targetUserId,
+        old_role: targetMembership.role,
+        role: updated.role,
+      },
+    };
+  }
+
+  if (!invitationId) {
+    return { ok: false as const, status: 400, error: "target_user_id or invitation_id is required." };
+  }
+
+  const { data: invitation, error: invitationErr } = await admin
+    .from("tenant_invitations")
+    .select("id, tenant_id, role, status")
+    .eq("tenant_id", tenantId)
+    .eq("id", invitationId)
+    .maybeSingle();
+  if (invitationErr) return { ok: false as const, status: 400, error: invitationErr.message };
+  if (!invitation) return { ok: false as const, status: 404, error: "Invitation not found." };
+  if (invitation.status !== "invited") {
+    return { ok: false as const, status: 409, error: "Only pending invitations can be updated." };
+  }
+
+  const { data: updatedInvite, error: updateInviteErr } = await admin
+    .from("tenant_invitations")
+    .update({ role })
+    .eq("tenant_id", tenantId)
+    .eq("id", invitationId)
+    .eq("status", "invited")
+    .select("role")
+    .maybeSingle();
+  if (updateInviteErr) return { ok: false as const, status: 400, error: updateInviteErr.message };
+  if (!updatedInvite) return { ok: false as const, status: 409, error: "Invitation role was not updated." };
+
+  return {
+    ok: true as const,
+    result: {
+      ok: true,
+      action: "update_member_role",
+      tenant_id: tenantId,
+      invitation_id: invitationId,
+      old_role: invitation.role,
+      role: updatedInvite.role,
+    },
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
@@ -449,6 +557,19 @@ Deno.serve(async (req: Request) => {
 
   if (parsed.action === "reset_password") {
     const result = await handleResetPassword(admin, parsed.tenantId, parsed.targetUserId!);
+    if (!result.ok) return json({ error: result.error }, result.status);
+    return json(result.result);
+  }
+
+  if (parsed.action === "update_member_role") {
+    const result = await handleUpdateMemberRole(
+      admin,
+      parsed.tenantId,
+      callerUserId,
+      parsed.targetUserId,
+      parsed.invitationId,
+      parsed.role as EditableRole,
+    );
     if (!result.ok) return json({ error: result.error }, result.status);
     return json(result.result);
   }

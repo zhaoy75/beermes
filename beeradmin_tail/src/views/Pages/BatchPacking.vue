@@ -1680,13 +1680,11 @@ async function persistFavoritePackageShortcuts() {
   await ensureTenant()
   if (!tenantId.value || !userId.value) return
   const nextMeta = favoritePackageMetaPayload()
-  const { error } = await supabase
-    .from('tenant_members')
-    .update({ meta: nextMeta })
-    .eq('tenant_id', tenantId.value)
-    .eq('user_id', userId.value)
+  const { data, error } = await supabase.rpc('tenant_member_meta_update', { p_meta: nextMeta })
   if (error) throw error
-  tenantMemberMeta.value = nextMeta
+  tenantMemberMeta.value = data && typeof data === 'object' && !Array.isArray(data)
+    ? (data as JsonRecord)
+    : nextMeta
 }
 
 function isFavoritePackageType(packageTypeId: string | null | undefined) {

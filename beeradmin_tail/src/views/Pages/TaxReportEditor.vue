@@ -1227,10 +1227,10 @@
                       <td class="border border-black p-[0.8mm] text-center">{{ lia220KubunCode(row.item) }}</td>
                       <td class="border border-black p-[0.8mm] text-center">{{ row.item.categoryCode }}</td>
                       <td class="border border-black p-[0.8mm] font-semibold">{{ row.item.categoryName }}</td>
-                      <td class="border border-black p-[0.8mm] text-right">{{ formatAbv(row.item.abv) }}</td>
+                      <td class="border border-black p-[0.8mm] text-right">{{ formatLia220Abv(row.item) }}</td>
                       <td class="border border-black p-[0.8mm] text-right">{{ formatMilliliters(row.item.volume_l) }}</td>
-                      <td class="border border-black p-[0.8mm] text-right">{{ formatInteger(row.item.tax_rate) }}</td>
-                      <td class="border border-black p-[0.8mm] text-right">{{ formatInteger(previewReturnTaxAmount(row.item)) }}</td>
+                      <td class="border border-black p-[0.8mm] text-right">{{ formatLia220TaxRate(row.item) }}</td>
+                      <td class="border border-black p-[0.8mm] text-right">{{ formatLia220TaxAmount(row.item) }}</td>
                       <td class="border border-black p-[0.8mm] text-right"></td>
                       <td class="border border-black p-[0.8mm]">{{ lia220Remarks(row.item) }}</td>
                     </tr>
@@ -2146,7 +2146,26 @@ function lia220KubunCode(item: TaxVolumeItem) {
 }
 
 function lia220Remarks(item: TaxVolumeItem) {
-  return lia220KubunCode(item) === 1 ? breakdownMovementLabel(item) : ''
+  if (isGeneratedLia220Row(item)) return ''
+  return item.remarks ? item.remarks.replace(/戻入/g, '').trim() : ''
+}
+
+function isGeneratedLia220Row(item: TaxVolumeItem) {
+  return (item.row_role ?? 'detail') !== 'detail'
+}
+
+function formatLia220Abv(item: TaxVolumeItem) {
+  if (isGeneratedLia220Row(item)) return ''
+  return formatAbv(item.abv)
+}
+
+function formatLia220TaxRate(item: TaxVolumeItem) {
+  if (!isGeneratedLia220Row(item) || lia220KubunCode(item) !== 1) return ''
+  return formatInteger(item.tax_rate)
+}
+
+function formatLia220TaxAmount(item: TaxVolumeItem) {
+  return formatInteger(previewReturnTaxAmount(item))
 }
 
 function movementRowClass(item: TaxVolumeItem) {

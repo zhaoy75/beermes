@@ -78,6 +78,7 @@ begin
     );
   end if;
 
+  -- The preview plan is already dependency-ordered; execute by array ordinality.
   for v_item in
     select
       (plan_item.value ->> 'movement_id')::uuid as movement_id,

@@ -24,6 +24,7 @@
 - Do not truncate timestamp fields to day unless a specific business rule says the field is date-only.
 - Timestamp columns should remain `timestamptz` where they represent an instant.
 - A user-entered local datetime such as `2026-05-28T00:00` must be converted as `Asia/Tokyo` time, not browser-local time.
+- Lot chronology uses full movement timestamps. Lots created or reused as movement destinations start at their earliest non-void inbound movement timestamp, not at an inherited batch or production date.
 - Business-date extraction from a timestamp must use JST:
   - PostgreSQL: `(movement_at AT TIME ZONE 'Asia/Tokyo')::date`
   - Frontend: shared JST helpers, not raw `toISOString().slice(0, 10)`

@@ -70,6 +70,12 @@
   - already safely reversed
   - unsupported blocker
   - unsafe downstream blocker
+- Related movement detection must include both:
+  - physical lot graph references from `lot_edge`
+  - legacy/meta-only lot references from `inv_movement_lines.meta.src_lot_id`, `source_lot_id`, or `lot_id`
+- Rollback targets must be ordered by lot dependency graph so downstream movements are rolled back before the movements that produced or filled their source lots.
+- `戻入` / `RETURN_TO_FACTORY` movements that consume a batch lot are downstream movements and must be rolled back before the original movement that created the returned lot.
+- When no graph dependency exists between targets, fallback ordering remains product movements first, filling movements next, and produce movements last.
 - Execute must require the preview `plan_hash`.
 - Execute must return `plan_changed` without mutation if the recomputed plan differs from the preview.
 - Execute must mark draft reports that reference rollback targets as `stale`.

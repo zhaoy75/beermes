@@ -7,7 +7,7 @@ as $$
 declare
   v_tenant uuid;
   v_created_at timestamptz;
-  v_produce_movement_at timestamptz;
+  v_inbound_movement_at timestamptz;
 begin
   if p_lot_id is null then
     raise exception 'LOT_TIME001: p_lot_id is required';
@@ -16,7 +16,7 @@ begin
   v_tenant := public._assert_tenant();
 
   select min(m.movement_at)
-    into v_produce_movement_at
+    into v_inbound_movement_at
   from public.lot_edge e
   join public.inv_movements m
     on m.id = e.movement_id
@@ -25,7 +25,7 @@ begin
     and e.to_lot_id = p_lot_id
     and coalesce(m.status, '') <> 'void';
 
-  select coalesce(b.actual_start, l.produced_at, v_produce_movement_at, l.created_at)
+  select coalesce(v_inbound_movement_at, b.actual_start, l.produced_at, l.created_at)
     into v_created_at
   from public.lot l
   left join public.mes_batches b
@@ -41,7 +41,7 @@ begin
   return v_created_at;
 end;
 $$;
-comment on function public.lot_effective_created_at(uuid) is '{"version":2}';
+comment on function public.lot_effective_created_at(uuid) is '{"version":3}';
 
 create or replace function public._assert_source_lot_not_after_movement(
   p_movement_at timestamptz,

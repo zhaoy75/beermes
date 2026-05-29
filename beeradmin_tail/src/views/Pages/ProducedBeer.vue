@@ -612,6 +612,28 @@ interface MovementLineRow {
   meta?: Record<string, unknown> | null
 }
 
+interface MovementRollbackEdgeRow {
+  movement_id: string | null
+  from_lot_id: string | null
+  to_lot_id: string | null
+}
+
+interface MovementRollbackLineRefRow {
+  movement_id: string | null
+  meta?: Record<string, unknown> | null
+}
+
+interface MovementRollbackHeaderRow {
+  id: string
+  doc_no: string | null
+  doc_type: string | null
+  movement_at: string | null
+  status: string | null
+  src_site_id: string | null
+  dest_site_id: string | null
+  meta?: Record<string, unknown> | null
+}
+
 type AttrDefRow = {
   attr_id: unknown
   code: unknown
@@ -700,6 +722,14 @@ const MOVEMENT_TABLE_SORT_KEYS = [
   'docNo',
 ] as const
 const DEFAULT_MOVEMENT_TYPE_FILTER = 'all'
+const ROLLBACK_UNSUPPORTED_INTENTS = new Set([
+  'BREW_PRODUCE',
+  'BREW_PRODUCE_ROLLBACK',
+  'PACKAGE_FILL',
+  'PACKAGE_FILL_ROLLBACK',
+  'PACKAGE_UNPACK',
+  'PRODUCT_MOVE_ROLLBACK',
+])
 
 type MovementTypeFilter = typeof MOVEMENT_TYPE_FILTER_VALUES[number]
 type MovementTableSortKey = typeof MOVEMENT_TABLE_SORT_KEYS[number]
@@ -1626,12 +1656,212 @@ async function rollbackMovement(card: MovementCard) {
   if (error) throw error
 }
 
+function addMapSetValue(map: Map<string, Set<string>>, key: string | null | undefined, value: string | null | undefined) {
+  if (!key || !value) return
+  const existing = map.get(key)
+  if (existing) {
+    existing.add(value)
+  } else {
+    map.set(key, new Set([value]))
+  }
+}
+
+function lineMetaLotIds(meta: Record<string, unknown> | null | undefined) {
+  return ['src_lot_id', 'source_lot_id', 'lot_id']
+    .map((key) => (typeof meta?.[key] === 'string' ? String(meta[key]).trim() : ''))
+    .filter(Boolean)
+}
+
+function movementCardFromHeader(header: MovementRollbackHeaderRow): MovementCard {
+  return {
+    id: header.id,
+    docNo: header.doc_no ?? header.id,
+    docType: header.doc_type ?? '',
+    taxType: null,
+    taxEvent: typeof header.meta?.tax_event === 'string' ? header.meta.tax_event : null,
+    movementAt: header.movement_at ?? null,
+    status: header.status ?? '',
+    sourceSiteId: header.src_site_id ?? null,
+    destSiteId: header.dest_site_id ?? null,
+    lines: [],
+  }
+}
+
+function isRollbackSupportedProductMoveHeader(header: MovementRollbackHeaderRow) {
+  if (isAlreadyReversedMovementHeader(header) || header.status !== 'posted') return false
+  const intent = typeof header.meta?.movement_intent === 'string' ? header.meta.movement_intent : ''
+  return !ROLLBACK_UNSUPPORTED_INTENTS.has(intent)
+}
+
+function isAlreadyReversedMovementHeader(header: MovementRollbackHeaderRow) {
+  return header.status === 'void'
+    || (typeof header.meta?.reversed_by_movement_id === 'string' && Boolean(header.meta.reversed_by_movement_id))
+}
+
+async function loadRollbackHeadersByIds(ids: string[]) {
+  if (ids.length === 0) return []
+  const tenant = await ensureTenant()
+  const { data, error } = await supabase
+    .from('inv_movements')
+    .select('id, doc_no, doc_type, movement_at, status, src_site_id, dest_site_id, meta')
+    .eq('tenant_id', tenant)
+    .in('id', Array.from(new Set(ids)))
+  if (error) throw error
+  return (data ?? []) as MovementRollbackHeaderRow[]
+}
+
+async function loadDownstreamMovementIds(movementIds: string[]) {
+  if (movementIds.length === 0) return []
+  const { data: edges, error: edgeError } = await supabase
+    .from('lot_edge')
+    .select('movement_id, to_lot_id')
+    .in('movement_id', movementIds)
+  if (edgeError) throw edgeError
+
+  const producedLotIds = Array.from(new Set(
+    ((edges ?? []) as MovementRollbackEdgeRow[])
+      .map((edge) => edge.to_lot_id)
+      .filter(Boolean) as string[],
+  ))
+  if (producedLotIds.length === 0) return []
+
+  const { data: downstreamEdges, error: downstreamError } = await supabase
+    .from('lot_edge')
+    .select('movement_id, from_lot_id')
+    .in('from_lot_id', producedLotIds)
+  if (downstreamError) throw downstreamError
+
+  const sourceIdSet = new Set(movementIds)
+  return Array.from(new Set(
+    ((downstreamEdges ?? []) as MovementRollbackEdgeRow[])
+      .map((edge) => edge.movement_id)
+      .filter((id): id is string => typeof id === 'string' && !sourceIdSet.has(id)),
+  ))
+}
+
+async function resolveRollbackCascadeCards(card: MovementCard) {
+  const collected = new Map<string, MovementCard>([[card.id, card]])
+  const pending = [card.id]
+
+  while (pending.length) {
+    const currentIds = pending.splice(0, pending.length)
+    const downstreamIds = (await loadDownstreamMovementIds(currentIds)).filter((id) => !collected.has(id))
+    if (!downstreamIds.length) continue
+
+    const downstreamHeaders = await loadRollbackHeadersByIds(downstreamIds)
+    const activeDownstreamHeaders = downstreamHeaders.filter((header) => !isAlreadyReversedMovementHeader(header))
+    const unsupported = activeDownstreamHeaders.filter((header) => !isRollbackSupportedProductMoveHeader(header))
+    if (unsupported.length > 0) {
+      throw new Error(t('producedBeer.movement.errors.reverseUnsupportedDownstream'))
+    }
+
+    activeDownstreamHeaders.forEach((header) => {
+      if (!collected.has(header.id)) {
+        collected.set(header.id, movementCardFromHeader(header))
+        pending.push(header.id)
+      }
+    })
+  }
+
+  return orderMovementCardsForRollback(Array.from(collected.values()))
+}
+
+async function orderMovementCardsForRollback(cards: MovementCard[]) {
+  if (cards.length <= 1) return cards
+
+  const originalIndex = new Map(cards.map((card, index) => [card.id, index]))
+  const selectedIds = cards.map((card) => card.id)
+  const selectedIdSet = new Set(selectedIds)
+
+  const [{ data: edges, error: edgeError }, { data: lineRefs, error: lineError }] = await Promise.all([
+    supabase
+      .from('lot_edge')
+      .select('movement_id, from_lot_id, to_lot_id')
+      .in('movement_id', selectedIds),
+    supabase
+      .from('inv_movement_lines')
+      .select('movement_id, meta')
+      .in('movement_id', selectedIds),
+  ])
+  if (edgeError) throw edgeError
+  if (lineError) throw lineError
+
+  const edgeRows = (edges ?? []) as MovementRollbackEdgeRow[]
+  const lineRows = (lineRefs ?? []) as MovementRollbackLineRefRow[]
+  const movementIdsByProducedLot = new Map<string, Set<string>>()
+  edgeRows.forEach((edge) => {
+    if (edge.movement_id && selectedIdSet.has(edge.movement_id)) {
+      addMapSetValue(movementIdsByProducedLot, edge.to_lot_id, edge.movement_id)
+    }
+  })
+
+  const downstreamByUpstream = new Map<string, Set<string>>()
+  function addDependency(upstreamId: string | null | undefined, downstreamId: string | null | undefined) {
+    if (!upstreamId || !downstreamId || upstreamId === downstreamId) return
+    if (!selectedIdSet.has(upstreamId) || !selectedIdSet.has(downstreamId)) return
+    addMapSetValue(downstreamByUpstream, upstreamId, downstreamId)
+  }
+
+  edgeRows.forEach((edge) => {
+    if (!edge.movement_id || !selectedIdSet.has(edge.movement_id)) return
+    const upstreamIds = edge.from_lot_id ? movementIdsByProducedLot.get(edge.from_lot_id) : null
+    upstreamIds?.forEach((upstreamId) => addDependency(upstreamId, edge.movement_id))
+  })
+
+  lineRows.forEach((line) => {
+    if (!line.movement_id || !selectedIdSet.has(line.movement_id)) return
+    lineMetaLotIds(line.meta).forEach((lotId) => {
+      movementIdsByProducedLot.get(lotId)?.forEach((upstreamId) => addDependency(upstreamId, line.movement_id))
+    })
+  })
+
+  if (downstreamByUpstream.size === 0) return cards
+
+  const depthCache = new Map<string, number>()
+  function dependencyDepth(movementId: string, path = new Set<string>()): number {
+    const cached = depthCache.get(movementId)
+    if (cached != null) return cached
+    if (path.has(movementId)) return 0
+    const nextPath = new Set(path)
+    nextPath.add(movementId)
+    const downstreamIds = downstreamByUpstream.get(movementId)
+    const depth = downstreamIds
+      ? Math.max(0, ...Array.from(downstreamIds).map((downstreamId) => dependencyDepth(downstreamId, nextPath) + 1))
+      : 0
+    depthCache.set(movementId, depth)
+    return depth
+  }
+
+  return [...cards].sort((left, right) => {
+    const depthDiff = dependencyDepth(left.id) - dependencyDepth(right.id)
+    if (depthDiff !== 0) return depthDiff
+    return (originalIndex.get(left.id) ?? 0) - (originalIndex.get(right.id) ?? 0)
+  })
+}
+
 async function reverseMovement(card: MovementCard) {
   if (movementLoading.value || movementBulkProcessing.value || card.status === 'void') return
 
+  let cards: MovementCard[]
+  try {
+    movementLoading.value = true
+    cards = await resolveRollbackCascadeCards(card)
+  } catch (err) {
+    console.error(err)
+    toast.error(formatRpcErrorMessage(err, {
+      fallbackKey: 'producedBeer.movement.errors.reverseFailed',
+    }))
+    movementLoading.value = false
+    return
+  } finally {
+    movementLoading.value = false
+  }
+
   const confirmed = await requestConfirmation({
     title: t('producedBeer.movement.actions.reverse'),
-    message: t('producedBeer.movement.actions.reverseConfirm', { docNo: card.docNo }),
+    message: cards.length > 1
+      ? t('producedBeer.movement.actions.reverseCascadeConfirm', { docNo: card.docNo, count: cards.length - 1 })
+      : t('producedBeer.movement.actions.reverseConfirm', { docNo: card.docNo }),
     confirmLabel: t('producedBeer.movement.actions.reverse'),
     tone: 'danger',
   })
@@ -1639,10 +1869,15 @@ async function reverseMovement(card: MovementCard) {
 
   try {
     movementLoading.value = true
-    await rollbackMovement(card)
+    for (const rollbackCard of cards) {
+      await rollbackMovement(rollbackCard)
+    }
 
-    toast.success(t('producedBeer.movement.actions.reverseSuccess'))
-    selectedMovementCardIds.value = selectedMovementCardIds.value.filter((id) => id !== card.id)
+    toast.success(cards.length > 1
+      ? t('producedBeer.movement.actions.reverseCascadeSuccess', { count: cards.length })
+      : t('producedBeer.movement.actions.reverseSuccess'))
+    const reversedIds = new Set(cards.map((rollbackCard) => rollbackCard.id))
+    selectedMovementCardIds.value = selectedMovementCardIds.value.filter((id) => !reversedIds.has(id))
     await fetchMovements()
   } catch (err) {
     console.error(err)
@@ -1672,7 +1907,8 @@ async function reverseSelectedMovements() {
 
   try {
     movementBulkProcessing.value = true
-    for (const card of cards) {
+    const orderedCards = await orderMovementCardsForRollback(cards)
+    for (const card of orderedCards) {
       await rollbackMovement(card)
     }
     clearMovementSelection()

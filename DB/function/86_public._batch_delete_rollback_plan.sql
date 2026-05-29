@@ -51,7 +51,7 @@ begin
   where l.tenant_id = v_tenant
     and l.batch_id = p_batch_id;
 
-  with related_lots as (
+  with recursive related_lots as (
     select l.id
     from public.lot l
     where l.tenant_id = v_tenant
@@ -69,6 +69,14 @@ begin
       on l.id = e.from_lot_id
       or l.id = e.to_lot_id
     where e.tenant_id = v_tenant
+    union
+    select line.movement_id
+    from public.inv_movement_lines line
+    join related_lots l
+      on line.meta ->> 'src_lot_id' = l.id::text
+      or line.meta ->> 'source_lot_id' = l.id::text
+      or line.meta ->> 'lot_id' = l.id::text
+    where line.tenant_id = v_tenant
     union
     select m.id
     from public.inv_movements m
@@ -92,47 +100,102 @@ begin
     join public.inv_movements m
       on m.tenant_id = v_tenant
      and m.id = r.movement_id
+  ),
+  rollback_candidates as (
+    select
+      rm.*,
+      case rm.movement_intent
+        when 'BREW_PRODUCE' then 'product_produce_rollback'
+        when 'PACKAGE_FILL' then 'product_filling_rollback'
+        else 'product_move_rollback'
+      end as rollback_rpc,
+      case rm.movement_intent
+        when 'BREW_PRODUCE' then 30
+        when 'PACKAGE_FILL' then 20
+        else 10
+      end as order_no
+    from related_movements rm
+    where rm.status <> 'void'
+      and nullif(rm.meta ->> 'reversed_by_movement_id', '') is null
+      and rm.movement_intent not in (
+        'BREW_PRODUCE_ROLLBACK',
+        'PACKAGE_FILL_ROLLBACK',
+        'PRODUCT_MOVE_ROLLBACK'
+      )
+      and rm.movement_intent <> 'PACKAGE_UNPACK'
+  ),
+  candidate_edges as (
+    select distinct
+      producer.movement_id as upstream_movement_id,
+      consumer.movement_id as downstream_movement_id
+    from public.lot_edge producer
+    join public.lot_edge consumer
+      on consumer.tenant_id = producer.tenant_id
+     and consumer.from_lot_id = producer.to_lot_id
+    join rollback_candidates upstream
+      on upstream.id = producer.movement_id
+    join rollback_candidates downstream
+      on downstream.id = consumer.movement_id
+    where producer.tenant_id = v_tenant
+      and producer.to_lot_id is not null
+      and consumer.movement_id <> producer.movement_id
+    union
+    select distinct
+      producer.movement_id as upstream_movement_id,
+      line.movement_id as downstream_movement_id
+    from public.lot_edge producer
+    join public.inv_movement_lines line
+      on line.tenant_id = producer.tenant_id
+     and line.movement_id <> producer.movement_id
+     and (
+       line.meta ->> 'src_lot_id' = producer.to_lot_id::text
+       or line.meta ->> 'source_lot_id' = producer.to_lot_id::text
+       or line.meta ->> 'lot_id' = producer.to_lot_id::text
+     )
+    join rollback_candidates upstream
+      on upstream.id = producer.movement_id
+    join rollback_candidates downstream
+      on downstream.id = line.movement_id
+    where producer.tenant_id = v_tenant
+      and producer.to_lot_id is not null
+  ),
+  dependency_walk as (
+    select c.id as movement_id, 0 as depth, array[c.id] as path
+    from rollback_candidates c
+    union all
+    select e.upstream_movement_id, w.depth + 1, w.path || e.upstream_movement_id
+    from dependency_walk w
+    join candidate_edges e
+      on e.downstream_movement_id = w.movement_id
+    where w.depth < 100
+      and not e.upstream_movement_id = any(w.path)
+  ),
+  candidate_order as (
+    select movement_id, max(depth) as dependency_depth
+    from dependency_walk
+    group by movement_id
   )
   select
-    count(*),
+    count(distinct rm.id),
     coalesce(
       jsonb_agg(
         jsonb_build_object(
           'movement_id', rm.id,
           'doc_no', rm.doc_no,
           'movement_intent', rm.movement_intent,
-          'rollback_rpc',
-            case rm.movement_intent
-              when 'BREW_PRODUCE' then 'product_produce_rollback'
-              when 'PACKAGE_FILL' then 'product_filling_rollback'
-              else 'product_move_rollback'
-            end,
-          'order_no',
-            case rm.movement_intent
-              when 'BREW_PRODUCE' then 30
-              when 'PACKAGE_FILL' then 20
-              else 10
-            end,
+          'rollback_rpc', rc.rollback_rpc,
+          'order_no', rc.order_no,
+          'dependency_depth', coalesce(co.dependency_depth, 0),
           'movement_at', rm.movement_at
         )
         order by
-          case rm.movement_intent
-            when 'BREW_PRODUCE' then 30
-            when 'PACKAGE_FILL' then 20
-            else 10
-          end,
+          coalesce(co.dependency_depth, 0),
+          rc.order_no,
           rm.movement_at desc nulls last,
           rm.created_at desc nulls last,
           rm.id
       ) filter (
-        where rm.status <> 'void'
-          and nullif(rm.meta ->> 'reversed_by_movement_id', '') is null
-          and rm.movement_intent not in (
-            'BREW_PRODUCE_ROLLBACK',
-            'PACKAGE_FILL_ROLLBACK',
-            'PRODUCT_MOVE_ROLLBACK'
-          )
-          and rm.movement_intent <> 'PACKAGE_UNPACK'
+        where rc.id is not null
       ),
       '[]'::jsonb
     ),
@@ -177,7 +240,11 @@ begin
       v_rollback_plan,
       v_already_reversed,
       v_unsupported_movements
-  from related_movements rm;
+  from related_movements rm
+  left join rollback_candidates rc
+    on rc.id = rm.id
+  left join candidate_order co
+    on co.movement_id = rm.id;
 
   v_blockers := v_unsupported_movements;
 
@@ -373,4 +440,4 @@ begin
   );
 end;
 $$;
-comment on function public._batch_delete_rollback_plan(uuid) is '{"version":1}';
+comment on function public._batch_delete_rollback_plan(uuid) is '{"version":2}';

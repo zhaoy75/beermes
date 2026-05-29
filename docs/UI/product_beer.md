@@ -108,6 +108,7 @@
 - Bulk reverse execution:
   - call the same rollback path as the row-level reverse action: `public.product_move_rollback`.
   - execute against eligible selected movements only.
+  - before execution, order selected movements by lot dependency so downstream selected movements such as `戻入` are reversed before the selected movement that created their source lot.
   - sequential execution is acceptable for the first implementation.
   - row actions and bulk controls should be disabled while bulk processing is running.
   - on success, reload the movement list.
@@ -140,11 +141,14 @@
 - Reverse movement:
   - call `public.product_move_rollback`.
   - do not call `movement_save(status='void')` because that only changes the movement header and does not reverse `inv_inventory` or lot balances.
+  - if the clicked movement has rollback-supported downstream movements, show a confirmation that includes the downstream count and then cancel downstream movements first.
+  - unsupported downstream movement usage must not be auto-cancelled and remains blocked by backend rollback validation.
   - on success, reload the movement list.
 - Bulk reverse movement:
   - uses the same cancellation rules as `Reverse movement`.
   - applies only to selected eligible movement rows.
   - selected rows already in `void` status are skipped before RPC execution.
+  - selected rows are dependency-sorted before rollback; unselected downstream rows are not automatically cancelled.
   - reloads the movement list after completion.
 
 ## Business Rules
@@ -171,6 +175,8 @@
   - blocks cancellation when the movement is locked by a submitted or approved tax report.
   - marks draft tax reports that referenced the movement as stale.
   - bulk cancellation must preserve the same per-movement backend validations and must not bypass downstream usage or tax-report lock checks.
+  - when both a movement and its downstream `戻入` are selected, bulk cancellation rolls back the downstream `戻入` first.
+  - single-row cancellation may also roll back downstream `戻入` first, but only after the confirmation dialog explicitly states that downstream movements will be included.
 - Tax rate label:
   - prefer `inv_movements.meta.tax_rate`.
   - if tax type is `notax`, show `0/kl`.

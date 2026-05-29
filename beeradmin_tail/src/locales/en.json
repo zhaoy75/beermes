@@ -78,6 +78,7 @@
       "PF003": { "message": "A filling record with the same document number already exists." },
       "PFR005": { "message": "This filled lot is already used by downstream movements and cannot be reversed." },
       "PFR007": { "message": "A reversal document with the same document number already exists." },
+      "PM006": { "message": "The source lot cannot be used. Check the lot status, site, and unit." },
       "PM010": { "message": "The beer category or tax category required for taxable movement could not be resolved." },
       "PM012": { "message": "The return destination inventory row could not be created. Check the destination site." },
       "PMR002": { "message": "The movement to reverse was not found." },
@@ -1677,7 +1678,9 @@
         "reverse": "Reverse",
         "reversed": "Reversed",
         "reverseConfirm": "Reverse document {docNo}?",
+        "reverseCascadeConfirm": "Document {docNo} has {count} downstream movement(s). Reverse downstream movements first, then reverse this document?",
         "reverseSuccess": "Movement reversed.",
+        "reverseCascadeSuccess": "Reversed {count} movements.",
         "exportExcel": "Export Excel"
       },
       "bulk": {
@@ -1692,6 +1695,7 @@
       },
       "errors": {
         "reverseFailed": "Failed to reverse the movement.",
+        "reverseUnsupportedDownstream": "This movement has downstream movement usage that cannot be reversed automatically. Review the downstream history first.",
         "lockedByTaxReport": "This movement is included in tax report ({report}) and cannot be reversed."
       },
       "export": {

@@ -85,12 +85,17 @@ Not accepted from UI:
 - If the source lot has `batch_id`, lock and validate that live batch through `public._assert_live_batch_for_write` before locking the source lot for update. This serializes new movement writes with controlled batch cancellation.
 - Source lot exists, tenant-visible, and status is movable (`active`).
 - Source lot belongs to `src_site`.
+  - Exception: when `movement_intent = 'RETURN_FROM_CUSTOMER'`, the source site may be an external customer/other-brewery site while the selected lot is resolved tenant-wide. In this path, `lot.site_id` is not required to equal `src_site`.
 - `uom_id` is required and must match source lot/inventory UOM context.
 - `qty` does not exceed source lot balance.
 - If `unit` is provided, it must be `> 0`.
 - Source inventory (`inv_inventory`) for `(src_site, src_lot_id, uom_id)` exists and has sufficient quantity.
   - Exception: when `movement_intent = 'RETURN_FROM_CUSTOMER'`, source `inv_inventory` is not required.
   - In that exception path, quantity/unit validation is performed against the locked source lot balance (`lot.qty`, `lot.unit`) instead.
+- Source lot chronology is enforced through `public._assert_source_lot_not_after_movement`.
+  - A source lot cannot be used by a movement dated before `public.lot_effective_created_at(source_lot_id)`.
+  - For lots created or reused as a movement destination, including `RETURN_FROM_CUSTOMER` returned lots, the effective start is the earliest non-void inbound `lot_edge` movement timestamp.
+  - Therefore a returned lot cannot be used by a later taxable/removal movement whose `movement_at` is earlier than the return movement timestamp, even when the returned lot inherited the original batch or production date.
 - If rule requires full-lot movement, enforce `qty = source_lot_qty`.
 - If derived `tax_event = 'TAXABLE_REMOVAL'` and batch attr `beer_category` or tax category mapping cannot be resolved, posting must fail.
 - If derived `tax_event = 'TAXABLE_REMOVAL'` and `public.get_current_tax_rate` does not return exactly one valid tax rate for the resolved tax category and JST movement date, posting must fail.

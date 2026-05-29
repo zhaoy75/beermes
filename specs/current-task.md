@@ -1,65 +1,60 @@
 # Current Task
 
 ## Goal
-- Implement the first system-wide JST (`Asia/Tokyo`) business-timezone fixes for user-entered movement datetimes, movement date display/filtering, and liquor-tax date logic.
+- Fix `RETURN_FROM_CUSTOMER` / `戻入` posting so it does not fail with `PM006: source lot site mismatch` when the selected source lot is intentionally resolved outside the selected customer/other-brewery source site.
+- Add localized `PM006` messages so RPC error formatting does not emit missing-key warnings.
 
 ## Scope
-- Add shared frontend JST datetime helpers.
-- Replace high-risk frontend movement datetime conversion and date filter patterns.
-- Update backend movement/tax report date extraction to use JST business dates.
-- Keep prior `docs/domain/date-and-time.md` and `specs/jst-business-timezone-grand-design.md` as source-of-truth design docs.
+- Update `public.product_move(jsonb)` source-lot site validation:
+  - keep normal `lot.site_id = src_site` validation for standard inventory-backed movements
+  - skip that site equality check only for `RETURN_FROM_CUSTOMER`, which already validates quantity from the lot balance and skips source `inv_inventory`
+- Preserve the existing source lot existence, status, UOM, quantity, unit, chronology, rule, and destination inventory validations.
+- Add generic `PM006` locale entries because the current stored function still uses `PM006` for several source-lot validation failures.
+- Update docs/spec to make the return exception explicit.
 
 ## Non-Goals
-- Do not change database column types.
-- Do not migrate historical data.
-- Do not decide tenant-configurable timezone behavior; v1 fixes business timezone to `Asia/Tokyo`.
-- Do not rewrite scheduling-board timezone behavior.
+- Do not split `PM006` into new backend error codes in this change.
+- Do not change movement rules or tax decision derivation.
+- Do not change UI lot lookup behavior beyond error localization.
+- Do not relax source inventory checks for non-return movements.
 
 ## Affected Files
 - `specs/current-task.md`
-- `docs/domain/date-and-time.md`
-- `specs/jst-business-timezone-grand-design.md`
-- `beeradmin_tail/src/lib/jstDateTime.ts`
-- `beeradmin_tail/src/views/Pages/ProductMoveFast.vue`
-- `beeradmin_tail/src/views/Pages/ProducedBeer.vue`
-- `beeradmin_tail/src/views/Pages/ProducedBeerMovementEdit.vue`
-- `beeradmin_tail/src/views/Pages/RawMaterialReceipts.vue`
-- `beeradmin_tail/src/views/Pages/SiteMovement.vue`
-- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia010.ts`
-- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia110.ts`
-- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia130.ts`
-- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia220.ts`
-- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia230.ts`
-- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia240.ts`
-- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia250.ts`
-- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia260.ts`
 - `DB/function/44_public.product_move.sql`
-- `DB/function/74_public.tax_report_generate.sql`
-- `DB/function/77_public._tax_batch_correction_preview_payload.sql`
 - `docs/db/function/ProductMove.md`
 - `docs/UI/product_move.md`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
 
 ## Data Model / API Changes
 - No schema changes.
-- Operational timestamp columns remain `timestamptz`.
-- User-entered datetime strings are interpreted as JST business datetimes before conversion to UTC instants.
-- Backend tax/business-date extraction uses `AT TIME ZONE 'Asia/Tokyo'`.
+- No RPC signature changes.
+- Stored function behavior change:
+  - `RETURN_FROM_CUSTOMER` no longer requires `source_lot.site_id` to equal `src_site`.
+  - Other movement intents keep the existing source-lot site equality check.
+- Locale behavior change:
+  - `PM006` resolves to a user-facing source-lot validation message instead of falling through after a missing translation lookup.
 
 ## Validation Plan
-- Run frontend type-check.
-- Run focused ESLint on touched frontend files.
-- Run SQL syntax validation for touched stored functions.
+- Run SQL validation for `DB/function/44_public.product_move.sql` in a rollback-only local Supabase transaction.
+- Parse locale JSON files.
 - Run `git diff --check` for touched files.
-- Run focused Node sanity checks for JST helper boundary cases.
 
 ## Planned File Changes
-- Add `beeradmin_tail/src/lib/jstDateTime.ts`.
-- Replace page-local datetime parsing/formatting/filtering with JST helpers.
-- Update backend SQL business-date extraction and tax period bounds.
-- Update stale docs that still mention `movement_at::date`.
+- Modify the `PM006: source lot site mismatch` guard to exclude `RETURN_FROM_CUSTOMER`.
+- Increment the `public.product_move(jsonb)` function version comment.
+- Add `PM006` messages to both locales.
+- Document that return posting uses lot-balance validation and does not require the source lot's current site to match the external source site.
 
 ## Final Decisions
-- Pending implementation.
+- `public.product_move(jsonb)` now keeps the source-lot site equality check for all non-return movement intents.
+- `RETURN_FROM_CUSTOMER` skips only the `lot.site_id = src_site` equality check because return source sites are external/customer-like locations and the UI resolves lots tenant-wide for that flow.
+- Return posting still requires the source lot to exist, be active, pass chronology, match UOM, and have enough lot quantity/unit balance.
+- `PM006` remains a generic source-lot validation code for now; both locales now provide a generic source-lot validation message.
 
 ## Validation Results
-- Pending implementation.
+- SQL validation passed in a rollback-only local Supabase transaction for `DB/function/44_public.product_move.sql`.
+- Locale JSON parse passed for `beeradmin_tail/src/locales/en.json` and `beeradmin_tail/src/locales/ja.json`.
+- `npm run type-check` passed in `beeradmin_tail`.
+- `git diff --check` passed for touched files.
+- Whole-project ESLint dry-run was attempted and failed on existing unrelated files with 93 errors (for example missing Vue `lang`, unused symbols, and `any` in template/demo components). Focused ESLint on touched locale JSON files produced ignore warnings only because JSON locale files are not covered by the ESLint config.

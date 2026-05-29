@@ -78,6 +78,7 @@
       "PF003": { "message": "同じ伝票番号の詰口が既に登録されています。" },
       "PFR005": { "message": "この詰口ロットは後続の移動で使用されているため、取消できません。" },
       "PFR007": { "message": "同じ伝票番号の取消伝票が既に登録されています。" },
+      "PM006": { "message": "移動元ロットを使用できません。ロットの状態、拠点、単位を確認してください。" },
       "PM010": { "message": "課税移出に必要な酒類分類または税区分を解決できません。" },
       "PM012": { "message": "返品移入先の在庫行を作成できません。移入先を確認してください。" },
       "PMR002": { "message": "取消対象の移入出が見つかりません。" },
@@ -1680,7 +1681,9 @@
         "reverse": "取消",
         "reversed": "取消済",
         "reverseConfirm": "伝票 {docNo} を取り消しますか？",
+        "reverseCascadeConfirm": "伝票 {docNo} には後続の移入出 {count} 件があります。後続の移入出を先に取り消してから、この伝票を取り消します。よろしいですか？",
         "reverseSuccess": "移出を取り消しました。",
+        "reverseCascadeSuccess": "{count}件の移入出を取り消しました。",
         "exportExcel": "EXCEL出力"
       },
       "bulk": {
@@ -1695,6 +1698,7 @@
       },
       "errors": {
         "reverseFailed": "移出の取消に失敗しました。",
+        "reverseUnsupportedDownstream": "この移入出には自動取消できない後続の移入出があります。後続の履歴を確認してください。",
         "lockedByTaxReport": "この移動は酒税申告（{report}）に含まれているため、取消できません。"
       },
       "export": {

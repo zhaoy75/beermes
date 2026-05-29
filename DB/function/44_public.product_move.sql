@@ -321,7 +321,9 @@ begin
     raise exception 'PM006: source lot is not movable. status=%', v_source_lot_status;
   end if;
 
-  if v_source_lot_site is not null and v_source_lot_site <> v_src_site_id then
+  if v_movement_intent <> 'RETURN_FROM_CUSTOMER'
+     and v_source_lot_site is not null
+     and v_source_lot_site <> v_src_site_id then
     raise exception 'PM006: source lot site mismatch';
   end if;
 
@@ -851,4 +853,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_move(jsonb) is '{"version":4}';
+comment on function public.product_move(jsonb) is '{"version":5}';

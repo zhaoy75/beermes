@@ -177,6 +177,7 @@ System behavior:
 - When `src_site_type = DOMESTIC_CUSTOMER` or `src_site_type = OTHER_BREWERY`, Step 3 must search the tenant `lot` table instead of `inv_inventory`, without site filtering and without `src_lot_tax_type` candidate filtering, because `SHIP_DOMESTIC` is not registered in this system.
 - For this special case, filled-lot lookup means tenant `lot` rows where `package_id` is present.
 - In lot lookup mode, the page still posts using `lot.id`, not `lot_no`.
+- For `RETURN_FROM_CUSTOMER`, backend validation does not require the selected `lot.site_id` to equal the external source site. The source lot still must exist, be active, match UOM, satisfy chronology, and have sufficient lot balance.
 - Changing `src_lot_tax_type` must:
   - re-evaluate allowed `tax_decision_code`
   - reset invalid tax decision selections

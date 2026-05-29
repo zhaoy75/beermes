@@ -12,8 +12,11 @@ declare
   v_tax_year int;
   v_tax_month int;
   v_requested_status text;
+  v_business_timezone constant text := 'Asia/Tokyo';
   v_start_date date;
   v_end_date date;
+  v_start_at timestamptz;
+  v_end_at timestamptz;
   v_fiscal_start_date date;
   v_volume_breakdown jsonb := '[]'::jsonb;
   v_total_tax_amount numeric := 0;
@@ -216,6 +219,8 @@ begin
   v_report_id := coalesce(v_existing.id, v_report_id, gen_random_uuid());
   v_start_date := make_date(v_tax_year, v_tax_month, 1);
   v_end_date := (v_start_date + interval '1 month')::date;
+  v_start_at := v_start_date::timestamp at time zone v_business_timezone;
+  v_end_at := v_end_date::timestamp at time zone v_business_timezone;
   v_fiscal_start_date := case
     when v_tax_month >= 4 then make_date(v_tax_year, 4, 1)
     else make_date(v_tax_year - 1, 4, 1)
@@ -420,6 +425,7 @@ begin
       m.id as movement_id,
       ml.id as movement_line_id,
       m.movement_at,
+      (m.movement_at at time zone v_business_timezone)::date as movement_business_date,
       m.doc_type::text as move_type,
       upper(coalesce(
         nullif(btrim(ml.meta ->> 'tax_attachment_form'), ''),
@@ -609,8 +615,8 @@ begin
     where m.tenant_id = v_tenant
       and m.status <> 'void'
       and m.doc_type::text in ('sale', 'tax_transfer', 'return', 'transfer', 'waste')
-      and m.movement_at >= v_start_date
-      and m.movement_at < v_end_date
+      and m.movement_at >= v_start_at
+      and m.movement_at < v_end_at
       and (ml.package_id is not null or ml.batch_id is not null)
   ),
   enriched_lines as (
@@ -682,10 +688,10 @@ begin
         )
         and nullif(btrim(r.spec ->> 'tax_category_code'), '') = alc.category_code
         and nullif(btrim(r.spec ->> 'start_date'), '') is not null
-        and (r.spec ->> 'start_date')::date <= s.movement_at::date
+        and (r.spec ->> 'start_date')::date <= s.movement_business_date
         and (
           nullif(btrim(r.spec ->> 'expiration_date'), '') is null
-          or (r.spec ->> 'expiration_date')::date >= s.movement_at::date
+          or (r.spec ->> 'expiration_date')::date >= s.movement_business_date
         )
       order by
         case when r.scope = 'tenant' and r.owner_id = v_tenant then 0 else 1 end,
@@ -721,7 +727,7 @@ begin
           l.move_type || '-' || coalesce(l.tax_event, 'unknown') || '-' || l.category_id || '-' || coalesce(l.abv::text, 'na') || '-' || l.tax_rate_key
       end as key,
       min(l.move_type) as move_type,
-      min(l.movement_at)::date::text as movement_at,
+      min(l.movement_business_date)::text as movement_at,
       l.tax_event,
       max(l.tax_attachment_form) as tax_attachment_form,
       max(l.reduced_tax_amount) as reduced_tax_amount,
@@ -1057,6 +1063,7 @@ begin
       m.id as movement_id,
       ml.id as movement_line_id,
       m.movement_at,
+      (m.movement_at at time zone v_business_timezone)::date as movement_business_date,
       m.doc_type::text as move_type,
       coalesce(
         nullif(btrim(m.meta ->> 'tax_event'), ''),
@@ -1104,8 +1111,8 @@ begin
     where m.tenant_id = v_tenant
       and m.status <> 'void'
       and m.doc_type::text in ('sale', 'tax_transfer', 'return', 'transfer', 'waste')
-      and m.movement_at >= v_start_date
-      and m.movement_at < v_end_date
+      and m.movement_at >= v_start_at
+      and m.movement_at < v_end_at
       and (ml.package_id is not null or ml.batch_id is not null)
   )
   insert into public.tax_report_movement_refs (
@@ -1119,8 +1126,8 @@ begin
     s.movement_line_id,
     s.tax_event,
     'source',
-    extract(year from s.movement_at)::int,
-    extract(month from s.movement_at)::int
+    extract(year from s.movement_business_date)::int,
+    extract(month from s.movement_business_date)::int
   from source_lines s
   where s.raw_category_id is not null
     and s.volume_ml > 0
@@ -1135,4 +1142,4 @@ begin
   );
 end;
 $$;
-comment on function public.tax_report_generate(jsonb) is '{"version":11}';
+comment on function public.tax_report_generate(jsonb) is '{"version":12}';

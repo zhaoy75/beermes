@@ -253,6 +253,13 @@ import AdminLayout from '@/components/layout/AdminLayout.vue'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { supabase } from '@/lib/supabase'
+import {
+  formatJstDateTime,
+  formatJstDateTimeInput,
+  jstDateRangeToIsoBounds,
+  jstNowDateTimeInput,
+  parseJstDateTimeInputToIso,
+} from '@/lib/jstDateTime'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 
@@ -368,12 +375,7 @@ function setSort(key: typeof sortKey.value) {
 }
 
 function formatTimestamp(value: string | null) {
-  if (!value) return '—'
-  try {
-    return new Date(value).toLocaleString()
-  } catch {
-    return value
-  }
+  return formatJstDateTime(value)
 }
 
 function docTypeLabel(value: string) {
@@ -392,7 +394,7 @@ function resetForm() {
   form.id = ''
   form.doc_no = ''
   form.doc_type = 'transfer'
-  form.movement_at = formatInputDateTime(new Date())
+  form.movement_at = jstNowDateTimeInput()
   form.status = 'open'
   form.src_site_id = ''
   form.dest_site_id = ''
@@ -458,7 +460,7 @@ async function openEdit(row: MovementRow) {
   form.id = row.id
   form.doc_no = row.doc_no
   form.doc_type = row.doc_type
-  form.movement_at = row.movement_at ? formatInputDateTime(new Date(row.movement_at)) : formatInputDateTime(new Date())
+  form.movement_at = row.movement_at ? formatJstDateTimeInput(row.movement_at) : jstNowDateTimeInput()
   form.status = row.status
   form.src_site_id = row.src_site_id ?? ''
   form.dest_site_id = row.dest_site_id ?? ''
@@ -493,16 +495,6 @@ function applyRouteFilters() {
   if (typeof docNo === 'string' && docNo.trim()) {
     filters.docNo = docNo.trim()
   }
-}
-
-function formatInputDateTime(date: Date) {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const yyyy = date.getFullYear()
-  const mm = pad(date.getMonth() + 1)
-  const dd = pad(date.getDate())
-  const hh = pad(date.getHours())
-  const mi = pad(date.getMinutes())
-  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`
 }
 
 async function ensureTenant() {
@@ -583,8 +575,9 @@ async function fetchMovements() {
       const keyword = `%${sanitized}%`
       query = query.ilike('doc_no', keyword)
     }
-    if (filters.dateFrom) query = query.gte('movement_at', `${filters.dateFrom}T00:00:00`)
-    if (filters.dateTo) query = query.lte('movement_at', `${filters.dateTo}T23:59:59`)
+    const dateBounds = jstDateRangeToIsoBounds(filters.dateFrom, filters.dateTo)
+    if (dateBounds.startIso) query = query.gte('movement_at', dateBounds.startIso)
+    if (dateBounds.endExclusiveIso) query = query.lt('movement_at', dateBounds.endExclusiveIso)
     if (filters.sourceSite) query = query.eq('src_site_id', filters.sourceSite)
     if (filters.destSite) query = query.eq('dest_site_id', filters.destSite)
 
@@ -652,7 +645,7 @@ function validateForm() {
   Object.keys(errors).forEach((key) => delete errors[key])
   if (!form.doc_no) errors.doc_no = t('siteMovement.errors.docNoRequired')
   if (!form.doc_type) errors.doc_type = t('siteMovement.errors.docTypeRequired')
-  if (!form.movement_at) errors.movement_at = t('siteMovement.errors.movementDateRequired')
+  if (!parseJstDateTimeInputToIso(form.movement_at)) errors.movement_at = t('siteMovement.errors.movementDateRequired')
   if (!form.src_site_id || !form.dest_site_id) errors.site = t('siteMovement.errors.siteRequired')
   const linesValid = validateLines()
   return Object.keys(errors).length === 0 && linesValid
@@ -663,7 +656,12 @@ async function saveRecord() {
   try {
     saving.value = true
     const tenant = await ensureTenant()
-    const movementDatetime = new Date(form.movement_at)
+    const movementAt = parseJstDateTimeInputToIso(form.movement_at)
+    if (!movementAt) {
+      errors.movement_at = t('siteMovement.errors.movementDateRequired')
+      saving.value = false
+      return
+    }
     let addressPayload = null
     let contactPayload = null
     try {
@@ -677,7 +675,7 @@ async function saveRecord() {
       tenant_id: tenant,
       doc_no: form.doc_no.trim(),
       doc_type: form.doc_type,
-      movement_at: movementDatetime.toISOString(),
+      movement_at: movementAt,
       status: form.status,
       src_site_id: form.src_site_id || null,
       dest_site_id: form.dest_site_id || null,

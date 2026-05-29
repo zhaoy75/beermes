@@ -279,6 +279,14 @@ import { supabase } from '../../lib/supabase'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
+import {
+  formatJstDate,
+  formatJstDateTime,
+  formatJstDateTimeInput,
+  jstDateRangeToIsoBounds,
+  jstNowDateTimeInput,
+  parseJstDateTimeInputToIso,
+} from '@/lib/jstDateTime'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 
@@ -393,10 +401,7 @@ function warehouseLabel(id: string | null) {
 }
 
 function formatDateTime(value: string | null | undefined) {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString(locale.value)
+  return formatJstDateTime(value)
 }
 
 function formatQuantity(value: number | null | undefined) {
@@ -420,13 +425,17 @@ function setSort(key: 'doc_no' | 'movement_at' | 'created_at') {
 
 const filteredRows = computed(() => {
   const doc = filters.docNo.trim().toLowerCase()
+  const dateBounds = jstDateRangeToIsoBounds(filters.dateFrom, filters.dateTo)
+  const startTime = dateBounds.startIso ? Date.parse(dateBounds.startIso) : null
+  const endTime = dateBounds.endExclusiveIso ? Date.parse(dateBounds.endExclusiveIso) : null
   return rows.value.filter((row) => {
     const matchDoc = !doc || row.doc_no.toLowerCase().includes(doc)
     const matchSupplier = !filters.supplier || row.src_site_id === filters.supplier
     const matchWarehouse = !filters.warehouse || row.dest_site_id === filters.warehouse
     const matchStatus = !filters.status || row.status === filters.status
-    const matchDateFrom = !filters.dateFrom || (row.movement_at && row.movement_at >= `${filters.dateFrom}T00:00:00`)
-    const matchDateTo = !filters.dateTo || (row.movement_at && row.movement_at <= `${filters.dateTo}T23:59:59`)
+    const movementTime = row.movement_at ? Date.parse(row.movement_at) : Number.NaN
+    const matchDateFrom = startTime == null || (Number.isFinite(movementTime) && movementTime >= startTime)
+    const matchDateTo = endTime == null || (Number.isFinite(movementTime) && movementTime < endTime)
     return matchDoc && matchSupplier && matchWarehouse && matchStatus && matchDateFrom && matchDateTo
   })
 })
@@ -469,7 +478,7 @@ function blankLine(): ReceiptLine {
 function resetForm() {
   form.id = ''
   form.doc_no = generateDocNo()
-  form.movement_at = new Date().toISOString().slice(0, 16)
+  form.movement_at = jstNowDateTimeInput()
   form.src_site_id = ''
   form.dest_site_id = ''
   form.notes = ''
@@ -490,7 +499,7 @@ async function openView(row: MovementRow) {
   resetForm()
   form.id = row.id
   form.doc_no = row.doc_no
-  form.movement_at = row.movement_at ? new Date(row.movement_at).toISOString().slice(0, 16) : new Date().toISOString().slice(0, 16)
+  form.movement_at = row.movement_at ? formatJstDateTimeInput(row.movement_at) : jstNowDateTimeInput()
   form.src_site_id = row.src_site_id ?? ''
   form.dest_site_id = row.dest_site_id ?? ''
   form.notes = row.notes ?? ''
@@ -510,7 +519,7 @@ function confirmDelete(row: MovementRow) {
 
 function generateDocNo() {
   const now = new Date()
-  const datePart = now.toISOString().slice(0, 10).replace(/-/g, '')
+  const datePart = formatJstDate(now).replace(/-/g, '')
   return `RM-${datePart}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
 }
 
@@ -566,7 +575,7 @@ function validateLines() {
 function validateForm() {
   Object.keys(errors).forEach((key) => delete errors[key])
   if (!form.doc_no) errors.doc_no = t('rawMaterialReceipts.errors.docNoRequired')
-  if (!form.movement_at) errors.movement_at = t('rawMaterialReceipts.errors.movementDateRequired')
+  if (!parseJstDateTimeInputToIso(form.movement_at)) errors.movement_at = t('rawMaterialReceipts.errors.movementDateRequired')
   if (!form.dest_site_id) errors.dest_site_id = t('rawMaterialReceipts.errors.warehouseRequired')
   const linesValid = validateLines()
   return Object.keys(errors).length === 0 && linesValid
@@ -677,7 +686,7 @@ async function saveRecord() {
     const payload: Record<string, any> = {
       doc_no: form.doc_no.trim(),
       doc_type: DOC_TYPE,
-      movement_at: new Date(form.movement_at).toISOString(),
+      movement_at: parseJstDateTimeInputToIso(form.movement_at),
       status: 'open',
       src_site_id: form.src_site_id || null,
       dest_site_id: form.dest_site_id || null,

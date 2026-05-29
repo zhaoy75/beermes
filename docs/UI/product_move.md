@@ -236,7 +236,7 @@ when Post button is clicked, call rpc public.product_move
   - only when derived `tax_event = 'TAXABLE_REMOVAL'`:
     - resolving beer category from batch attr `beer_category`
     - resolving `registry_def.kind = 'alcohol_type'` to get `tax_category_code`
-    - calling `public.get_current_tax_rate(tax_category_code, movement_at::date)`
+    - calling `public.get_current_tax_rate(tax_category_code, (movement_at at time zone 'Asia/Tokyo')::date)`
 
 
 --------------------------------------------------

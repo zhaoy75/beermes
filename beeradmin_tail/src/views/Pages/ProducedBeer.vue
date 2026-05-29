@@ -562,7 +562,7 @@ import {
   millilitersToLiters,
   quantityToMilliliters,
 } from '@/lib/volumeFormat'
-import { nextDateOnly, normalizeDateOnly } from '@/lib/dateOnly'
+import { formatJstDate, formatJstDateTime, jstDateRangeToIsoBounds } from '@/lib/jstDateTime'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import CompactTableCell from '@/components/common/CompactTableCell.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
@@ -1025,37 +1025,11 @@ function formatAbv(value: number | null | undefined) {
 }
 
 function formatDateTime(value: string | null | undefined) {
-  if (!value) return '—'
-  try {
-    return new Date(value).toLocaleString()
-  } catch {
-    return value
-  }
-}
-
-function formatLocalDateParts(date: Date) {
-  const yyyy = date.getFullYear()
-  const mm = String(date.getMonth() + 1).padStart(2, '0')
-  const dd = String(date.getDate()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
+  return formatJstDateTime(value)
 }
 
 function formatMovementDate(value: string | null | undefined) {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : formatLocalDateParts(date)
-}
-
-function localDateStartIso(value: string | null | undefined) {
-  const dateOnly = normalizeDateOnly(value)
-  if (!dateOnly) return null
-  const date = new Date(`${dateOnly}T00:00:00`)
-  return Number.isNaN(date.getTime()) ? null : date.toISOString()
-}
-
-function localDateNextStartIso(value: string | null | undefined) {
-  const nextDate = nextDateOnly(value)
-  return nextDate ? localDateStartIso(nextDate) : null
+  return formatJstDate(value)
 }
 
 function resolveLang() {
@@ -1296,7 +1270,7 @@ function exportMovementsExcel() {
       createdAtIso: createdAt.toISOString(),
       sheets: [buildMovementExportSheet()],
     })
-    const dateStamp = createdAt.toISOString().slice(0, 10).replace(/-/g, '')
+    const dateStamp = formatJstDate(createdAt).replace(/-/g, '')
     const fileName = `movements-${dateStamp}.xlsx`
     downloadBlob(blob, fileName)
   } catch (err) {
@@ -1393,10 +1367,9 @@ async function fetchMovements() {
       .eq('tenant_id', tenant)
       .order('movement_at', { ascending: false })
 
-    const dateFromIso = localDateStartIso(movementFilters.dateFrom)
-    const dateToExclusiveIso = localDateNextStartIso(movementFilters.dateTo)
-    if (dateFromIso) headerQuery = headerQuery.gte('movement_at', dateFromIso)
-    if (dateToExclusiveIso) headerQuery = headerQuery.lt('movement_at', dateToExclusiveIso)
+    const dateBounds = jstDateRangeToIsoBounds(movementFilters.dateFrom, movementFilters.dateTo)
+    if (dateBounds.startIso) headerQuery = headerQuery.gte('movement_at', dateBounds.startIso)
+    if (dateBounds.endExclusiveIso) headerQuery = headerQuery.lt('movement_at', dateBounds.endExclusiveIso)
     if (!movementFilters.showReversedMovements) headerQuery = headerQuery.neq('status', 'void')
 
     const { data: headers, error: headerError } = await headerQuery

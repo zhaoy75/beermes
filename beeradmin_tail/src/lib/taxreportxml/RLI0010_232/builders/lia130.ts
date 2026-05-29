@@ -2,6 +2,7 @@ import type { RLI0010_232_Input, RLI0010_232_ReductionTotals } from '../types'
 import { LIA130_ID, SOFTWARE_NAME } from '../constants'
 import { element, emptyElement, joinXml, optionalElement } from '../../core/xml'
 import { nonNegativeYen } from '@/lib/moneyFormat'
+import { formatJstDate } from '@/lib/jstDateTime'
 
 export function buildLia130Xml(input: RLI0010_232_Input) {
   const reduction = input.totals.reduction
@@ -26,7 +27,7 @@ export function buildLia130Xml(input: RLI0010_232_Input) {
       page: 1,
       softNM: SOFTWARE_NAME,
       sakuseiNM: input.profile.NOZEISHA_NM || input.tenant.tenantName || SOFTWARE_NAME,
-      sakuseiDay: input.report.generatedAt.slice(0, 10),
+      sakuseiDay: formatJstDate(input.report.generatedAt, input.report.generatedAt.slice(0, 10)),
     },
   )
 }

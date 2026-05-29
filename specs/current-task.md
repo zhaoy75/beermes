@@ -1,53 +1,65 @@
 # Current Task
 
 ## Goal
-- Fix the ProducedBeer movement register so a ProductMoveFast movement entered as local `2026-05-28T00:00` is shown and filtered as local date `2026-05-28`, not the UTC storage date `2026-05-27`.
+- Implement the first system-wide JST (`Asia/Tokyo`) business-timezone fixes for user-entered movement datetimes, movement date display/filtering, and liquor-tax date logic.
 
 ## Scope
-- Review ProductMoveFast movement timestamp submission.
-- Harden ProductMoveFast timestamp conversion so date-only manual input is treated as local midnight.
-- Update the ProducedBeer movement register date display and date filters to respect local calendar-day semantics for operational timestamps.
-- Keep the stored `movement_at` value as a full timestamp.
+- Add shared frontend JST datetime helpers.
+- Replace high-risk frontend movement datetime conversion and date filter patterns.
+- Update backend movement/tax report date extraction to use JST business dates.
+- Keep prior `docs/domain/date-and-time.md` and `specs/jst-business-timezone-grand-design.md` as source-of-truth design docs.
 
 ## Non-Goals
-- Do not change `public.product_move`, `public.product_move_fast_post`, or the database storage type.
-- Do not change the shared `AppDateTimePicker` emitted format.
-- Do not rewrite unrelated date handling on other pages.
+- Do not change database column types.
+- Do not migrate historical data.
+- Do not decide tenant-configurable timezone behavior; v1 fixes business timezone to `Asia/Tokyo`.
+- Do not rewrite scheduling-board timezone behavior.
 
 ## Affected Files
 - `specs/current-task.md`
+- `docs/domain/date-and-time.md`
+- `specs/jst-business-timezone-grand-design.md`
+- `beeradmin_tail/src/lib/jstDateTime.ts`
 - `beeradmin_tail/src/views/Pages/ProductMoveFast.vue`
 - `beeradmin_tail/src/views/Pages/ProducedBeer.vue`
-- `beeradmin_tail/src/locales/en.json`
-- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/views/Pages/ProducedBeerMovementEdit.vue`
+- `beeradmin_tail/src/views/Pages/RawMaterialReceipts.vue`
+- `beeradmin_tail/src/views/Pages/SiteMovement.vue`
+- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia010.ts`
+- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia110.ts`
+- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia130.ts`
+- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia220.ts`
+- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia230.ts`
+- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia240.ts`
+- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia250.ts`
+- `beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia260.ts`
+- `DB/function/44_public.product_move.sql`
+- `DB/function/74_public.tax_report_generate.sql`
+- `DB/function/77_public._tax_batch_correction_preview_payload.sql`
+- `docs/db/function/ProductMove.md`
+- `docs/UI/product_move.md`
 
 ## Data Model / API Changes
-- No schema or RPC contract changes.
-- `inv_movements.movement_at` remains a `timestamptz` operational timestamp.
-- The register UI will convert date-only filters to local-day timestamp bounds before querying.
+- No schema changes.
+- Operational timestamp columns remain `timestamptz`.
+- User-entered datetime strings are interpreted as JST business datetimes before conversion to UTC instants.
+- Backend tax/business-date extraction uses `AT TIME ZONE 'Asia/Tokyo'`.
 
 ## Validation Plan
-- Run frontend type-check if feasible.
-- Run ESLint on `ProducedBeer.vue` if available.
+- Run frontend type-check.
+- Run focused ESLint on touched frontend files.
+- Run SQL syntax validation for touched stored functions.
 - Run `git diff --check` for touched files.
+- Run focused Node sanity checks for JST helper boundary cases.
 
 ## Planned File Changes
-- `beeradmin_tail/src/views/Pages/ProducedBeer.vue`
-  - Format movement dates from parsed timestamps using local date parts instead of the raw ISO date prefix.
-  - Query date filters with local-day start and next-day start bounds.
-- `beeradmin_tail/src/views/Pages/ProductMoveFast.vue`
-  - Convert `YYYY-MM-DD` movement-date input as local midnight before creating the RPC timestamp.
-  - Validate invalid movement-date input before posting.
+- Add `beeradmin_tail/src/lib/jstDateTime.ts`.
+- Replace page-local datetime parsing/formatting/filtering with JST helpers.
+- Update backend SQL business-date extraction and tax period bounds.
+- Update stale docs that still mention `movement_at::date`.
 
 ## Final Decisions
-- ProductMoveFast continues to submit `movement_at` as an operational timestamp, but normalizes manual date-only input as local midnight.
-- The ProducedBeer movement register now formats movement dates from parsed local date parts instead of using the raw timestamp prefix.
-- The register date filters now query local-day ranges with an exclusive next-day upper bound.
+- Pending implementation.
 
 ## Validation Results
-- `npm run type-check` passed in `beeradmin_tail`.
-- `npx eslint src/views/Pages/ProductMoveFast.vue src/views/Pages/ProducedBeer.vue` passed in `beeradmin_tail`.
-- `git diff --check -- specs/current-task.md beeradmin_tail/src/views/Pages/ProductMoveFast.vue beeradmin_tail/src/views/Pages/ProducedBeer.vue beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json` passed.
-- Node sanity check confirmed ProductMoveFast normalization maps both local `2026-05-28` and `2026-05-28T00:00` to the same UTC instant in Asia/Tokyo.
-- Node sanity check confirmed local `2026-05-28T00:00` stores as `2026-05-27T15:00:00.000Z` in Asia/Tokyo but formats back to local date `2026-05-28`.
-- No unit test script is defined in `beeradmin_tail/package.json`.
+- Pending implementation.

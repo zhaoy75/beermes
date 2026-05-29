@@ -14,6 +14,7 @@ language plpgsql
 security invoker
 as $$
 declare
+  v_business_timezone constant text := 'Asia/Tokyo';
   v_report public.tax_reports%rowtype;
   v_payload jsonb;
 begin
@@ -78,6 +79,7 @@ begin
       m.id as movement_id,
       ml.id as movement_line_id,
       m.movement_at,
+      (m.movement_at at time zone v_business_timezone)::date as movement_business_date,
       m.doc_type::text as move_type,
       coalesce(
         nullif(btrim(m.meta ->> 'tax_event'), ''),
@@ -319,10 +321,10 @@ begin
         )
         and nullif(btrim(tax.spec ->> 'tax_category_code'), '') = r.old_category_code
         and nullif(btrim(tax.spec ->> 'start_date'), '') is not null
-        and (tax.spec ->> 'start_date')::date <= r.movement_at::date
+        and (tax.spec ->> 'start_date')::date <= r.movement_business_date
         and (
           nullif(btrim(tax.spec ->> 'expiration_date'), '') is null
-          or (tax.spec ->> 'expiration_date')::date >= r.movement_at::date
+          or (tax.spec ->> 'expiration_date')::date >= r.movement_business_date
         )
       order by
         case when tax.scope = 'tenant' and tax.owner_id = p_tenant then 0 else 1 end,
@@ -341,10 +343,10 @@ begin
         )
         and nullif(btrim(tax.spec ->> 'tax_category_code'), '') = coalesce(r.new_category_code, r.old_category_code)
         and nullif(btrim(tax.spec ->> 'start_date'), '') is not null
-        and (tax.spec ->> 'start_date')::date <= r.movement_at::date
+        and (tax.spec ->> 'start_date')::date <= r.movement_business_date
         and (
           nullif(btrim(tax.spec ->> 'expiration_date'), '') is null
-          or (tax.spec ->> 'expiration_date')::date >= r.movement_at::date
+          or (tax.spec ->> 'expiration_date')::date >= r.movement_business_date
         )
       order by
         case when tax.scope = 'tenant' and tax.owner_id = p_tenant then 0 else 1 end,
@@ -449,4 +451,4 @@ begin
   return v_payload;
 end;
 $$;
-comment on function public._tax_batch_correction_preview_payload(uuid, uuid, uuid, text, numeric, numeric, boolean) is '{"version":3}';
+comment on function public._tax_batch_correction_preview_payload(uuid, uuid, uuid, text, numeric, numeric, boolean) is '{"version":4}';

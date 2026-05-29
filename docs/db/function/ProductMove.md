@@ -77,7 +77,7 @@ Not accepted from UI:
          - `registry_def.spec.name`
        - if batch attr uses legacy `entity_attr.value_ref_type_id`, allow fallback lookup from `type_def.meta.tax_category_code`
        - if the resolved beer category is already a numeric tax category code string, accept it directly
-     - call `public.get_current_tax_rate(spec.tax_category_code, v_movement_at::date)`
+     - call `public.get_current_tax_rate(spec.tax_category_code, (v_movement_at at time zone 'Asia/Tokyo')::date)`
      - persist returned value to `inv_movement_lines.tax_rate`
 
 ## Lot and Quantity Checks
@@ -93,7 +93,7 @@ Not accepted from UI:
   - In that exception path, quantity/unit validation is performed against the locked source lot balance (`lot.qty`, `lot.unit`) instead.
 - If rule requires full-lot movement, enforce `qty = source_lot_qty`.
 - If derived `tax_event = 'TAXABLE_REMOVAL'` and batch attr `beer_category` or tax category mapping cannot be resolved, posting must fail.
-- If derived `tax_event = 'TAXABLE_REMOVAL'` and `public.get_current_tax_rate` does not return exactly one valid tax rate for the resolved tax category and movement date, posting must fail.
+- If derived `tax_event = 'TAXABLE_REMOVAL'` and `public.get_current_tax_rate` does not return exactly one valid tax rate for the resolved tax category and JST movement date, posting must fail.
 
 ## Tables Affected
 - Write: `public.inv_inventory`

@@ -1,4 +1,5 @@
 import { volumeMillilitersForItem, type TaxVolumeItem } from '@/lib/taxReport'
+import { formatJstDate } from '@/lib/jstDateTime'
 import type { RLI0010_232_Input } from '../types'
 import { paginate } from '../../core/pagination'
 import { element, emptyElement, joinXml, optionalElement } from '../../core/xml'
@@ -28,7 +29,7 @@ export function buildLia250Xml(input: RLI0010_232_Input) {
           page: pageIndex + 1,
           softNM: SOFTWARE_NAME,
           sakuseiNM: input.profile.NOZEISHA_NM || input.tenant.tenantName || SOFTWARE_NAME,
-          sakuseiDay: input.report.generatedAt.slice(0, 10),
+          sakuseiDay: formatJstDate(input.report.generatedAt, input.report.generatedAt.slice(0, 10)),
         },
       ),
     )

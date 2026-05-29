@@ -2,6 +2,7 @@ import type { RLI0010_232_Input } from '../types'
 import { LIA010_ID, SOFTWARE_NAME } from '../constants'
 import { element, emptyElement, joinXml, optionalElement } from '../../core/xml'
 import { nonNegativeYen } from '@/lib/moneyFormat'
+import { formatJstDate } from '@/lib/jstDateTime'
 
 export function buildLia010Xml(input: RLI0010_232_Input) {
   const { totals, report, profile, tenant } = input
@@ -63,7 +64,7 @@ export function buildLia010Xml(input: RLI0010_232_Input) {
       page: 1,
       softNM: SOFTWARE_NAME,
       sakuseiNM: profile.NOZEISHA_NM || tenant.tenantName || SOFTWARE_NAME,
-      sakuseiDay: report.generatedAt.slice(0, 10),
+      sakuseiDay: formatJstDate(report.generatedAt, report.generatedAt.slice(0, 10)),
     },
   )
 }

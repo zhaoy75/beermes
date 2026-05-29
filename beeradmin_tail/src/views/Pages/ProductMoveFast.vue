@@ -474,6 +474,7 @@ import {
 import { checkLotChronology, lotChronologyViolationMessage } from '@/lib/lotChronology'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
+import { formatJstDateTime, jstNowDateTimeInput, parseJstDateTimeInputToIso } from '@/lib/jstDateTime'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 
@@ -625,7 +626,7 @@ let unregisterInventorySearchContext: (() => void) | null = null
 const routeForm = reactive({
   fromSiteId: '',
   toSiteId: '',
-  movedAt: formatDateTimeLocal(new Date()),
+  movedAt: jstNowDateTimeInput(),
   allocationPolicy: 'FEFO',
   movementIntent: INTERNAL_TRANSFER_INTENT,
   taxDecisionCode: '',
@@ -672,28 +673,8 @@ function toNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-function formatDateTimeLocal(value: Date) {
-  const yyyy = value.getFullYear()
-  const mm = String(value.getMonth() + 1).padStart(2, '0')
-  const dd = String(value.getDate()).padStart(2, '0')
-  const hh = String(value.getHours()).padStart(2, '0')
-  const mi = String(value.getMinutes()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`
-}
-
-function toMovementAtIso(value: string | null | undefined) {
-  const text = String(value ?? '').trim()
-  if (!text) return null
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T00:00` : text
-  const date = new Date(normalized)
-  return Number.isNaN(date.getTime()) ? null : date.toISOString()
-}
-
 function formatDateTime(value: string | null | undefined) {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString(locale.value)
+  return formatJstDateTime(value)
 }
 
 function formatNumber(value: number | null | undefined) {
@@ -2432,7 +2413,7 @@ const routeErrors = computed(() => {
   const errors: string[] = []
   if (!routeForm.fromSiteId) errors.push(t('producedBeer.movementFast.errors.fromRequired'))
   if (!routeForm.toSiteId) errors.push(t('producedBeer.movementFast.errors.toRequired'))
-  if (!toMovementAtIso(routeForm.movedAt)) {
+  if (!parseJstDateTimeInputToIso(routeForm.movedAt)) {
     errors.push(t('producedBeer.movementFast.errors.movementDateRequired'))
   }
   if (routeForm.fromSiteId && routeForm.toSiteId && routeForm.fromSiteId === routeForm.toSiteId) {
@@ -2612,7 +2593,7 @@ function buildRemainingLitersByLotId() {
 }
 
 function buildMovePayloads() {
-  const movementAt = toMovementAtIso(routeForm.movedAt)
+  const movementAt = parseJstDateTimeInputToIso(routeForm.movedAt)
   if (!movementAt) throw new Error(t('producedBeer.movementFast.errors.movementDateRequired'))
   const payloads: Array<Record<string, any>> = []
   const idempotencyPrefix = `product_move_fast:${Date.now()}`

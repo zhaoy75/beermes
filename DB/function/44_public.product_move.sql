@@ -14,7 +14,9 @@ declare
 
   v_doc_no text;
   v_doc_type_text text;
+  v_business_timezone constant text := 'Asia/Tokyo';
   v_movement_at timestamptz;
+  v_movement_business_date date;
   v_src_site_id uuid;
   v_dst_site_id uuid;
   v_src_lot_id uuid;
@@ -86,6 +88,7 @@ begin
 
   v_doc_no := nullif(btrim(coalesce(p_doc ->> 'doc_no', '')), '');
   v_movement_at := coalesce(nullif(p_doc ->> 'movement_at', '')::timestamptz, now());
+  v_movement_business_date := (v_movement_at at time zone v_business_timezone)::date;
   v_movement_intent := nullif(btrim(coalesce(p_doc ->> 'movement_intent', '')), '');
   v_src_site_id := nullif(p_doc ->> 'src_site', '')::uuid;
   v_dst_site_id := nullif(p_doc ->> 'dst_site', '')::uuid;
@@ -585,7 +588,7 @@ begin
         end if;
       else
         begin
-          v_tax_rate := public.get_current_tax_rate(v_tax_category_code, v_movement_at::date);
+          v_tax_rate := public.get_current_tax_rate(v_tax_category_code, v_movement_business_date);
         exception
           when others then
             if v_tax_event = 'TAXABLE_REMOVAL' then
@@ -848,4 +851,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_move(jsonb) is '{"version":3}';
+comment on function public.product_move(jsonb) is '{"version":4}';

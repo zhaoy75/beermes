@@ -372,6 +372,7 @@ import { checkLotChronology, lotChronologyViolationMessage } from '@/lib/lotChro
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { useRuleengineLabels } from '@/composables/useRuleengineLabels'
 import { supabase } from '@/lib/supabase'
+import { jstNowDateTimeInput, parseJstDateTimeInputToIso } from '@/lib/jstDateTime'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 
@@ -488,7 +489,7 @@ const alcoholTypeLabelMap = ref<Map<string, string>>(new Map())
 const saving = ref(false)
 
 const movementForm = reactive({
-  movedAt: formatDateTimeLocal(new Date()),
+  movedAt: jstNowDateTimeInput(),
   intent: '',
   srcSite: '',
   dstSite: '',
@@ -544,21 +545,6 @@ const numberFormatter = computed(() => new Intl.NumberFormat(locale.value, { max
 function formatNumber(value: number | null | undefined) {
   if (value == null || Number.isNaN(value)) return '—'
   return numberFormatter.value.format(value)
-}
-
-function formatDateTimeLocal(value: Date) {
-  const yyyy = value.getFullYear()
-  const mm = String(value.getMonth() + 1).padStart(2, '0')
-  const dd = String(value.getDate()).padStart(2, '0')
-  const hh = String(value.getHours()).padStart(2, '0')
-  const mi = String(value.getMinutes()).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`
-}
-
-function toIsoDateTime(value: string) {
-  if (!value) return null
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
 function formatAbv(value: number | null | undefined) {
@@ -891,7 +877,7 @@ async function saveMovement() {
     })
     if (errors.length) throw new Error(errors[0])
 
-    const movementAt = toIsoDateTime(movementForm.movedAt)
+    const movementAt = parseJstDateTimeInputToIso(movementForm.movedAt)
     if (!movementAt) throw new Error('movement_at is required')
     await assertSelectedLotChronology(rows.map((row) => row.lot), movementAt)
 

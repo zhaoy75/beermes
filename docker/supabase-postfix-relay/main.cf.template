@@ -1,0 +1,29 @@
+myhostname = ${MYHOSTNAME}
+myorigin = /etc/mailname
+
+inet_interfaces = all
+inet_protocols = ipv4
+
+mydestination =
+local_transport = error:local delivery disabled
+
+mynetworks = ${MYNETWORKS}
+
+smtpd_recipient_restrictions =
+    permit_mynetworks,
+    reject_unauth_destination
+
+relayhost = ${RELAY_HOST}
+
+smtp_use_tls = yes
+smtp_tls_security_level = encrypt
+smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt
+
+smtp_sasl_auth_enable = yes
+smtp_sasl_password_maps = hash:/etc/postfix/sasl_passwd
+smtp_sasl_security_options = noanonymous
+smtp_sasl_tls_security_options = noanonymous
+
+smtp_generic_maps = hash:/etc/postfix/generic
+
+maillog_file = /dev/stdout

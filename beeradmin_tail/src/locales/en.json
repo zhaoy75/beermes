@@ -2169,11 +2169,16 @@
       "passwordPlaceholder": "Enter your password",
       "keepLoggedIn": "Keep me logged in",
       "forgotPassword": "Forgot password?",
+      "forgotPasswordHelp": "Please contact the administrator to reset password.",
       "submit": "Sign In",
       "noAccount": "Don't have an account?",
       "signupLink": "Sign Up",
       "sideCopy": "Craft Beer Admin",
+      "logoAlt": "Craft Beer Admin logo",
       "errorGeneric": "Sign-in failed",
+      "errors": {
+        "invalidCredentials": "Invalid email or password."
+      },
       "languageToggle": "Switch to {lang}",
       "languageNames": {
         "en": "English",
@@ -2320,6 +2325,8 @@
       "tenantUnknown": "Unable to determine tenant from the current session.",
       "permissionDenied": "You do not have permission to manage users.",
       "ownerProtected": "Owner cannot be edited or deleted from this page.",
+      "selfDeleteBlocked": "You cannot delete your own user account.",
+      "selfRoleEditBlocked": "You cannot edit your own role.",
       "loadFailed": "Failed to load users.",
       "inviteFailed": "Failed to send invitation.",
       "updateFailed": "Failed to update user role.",

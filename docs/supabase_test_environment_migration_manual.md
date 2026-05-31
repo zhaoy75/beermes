@@ -111,7 +111,7 @@ docker ps --format "table {{.Names}}\t{{.Image}}"
 Dump DB:
 
 ``` bash
-docker exec -t <LOCAL_DB_CONTAINER> pg_dump -U postgres -Fc postgres > supabase_local.dump
+docker exec -t supabase-db pg_dump -U postgres -Fc postgres > supabase_local.dump
 ```
 
 ------------------------------------------------------------------------
@@ -135,8 +135,10 @@ docker ps --format "table {{.Names}}\t{{.Image}}"
 Restore:
 
 ``` bash
-docker exec -i <EC2_DB_CONTAINER> pg_restore -U postgres -d postgres --clean --if-exists < /home/ubuntu/supabase_local.dump
+docker exec -i supabase-db pg_restore -U postgres -d postgres --clean --if-exists < /home/ubuntu/supabase_local.dump
 ```
+
+docker exec -i supabase-db pg_restore -U postgres -d dK41V5zUObW9fY8J --clean --if-exists < /home/ubuntu/supabase_local.dump
 
 ## Option postgresのバージョンが異なる場合
 
@@ -161,7 +163,7 @@ If you see `{"error":"permission denied for schema public"}` or
 schema/data, restore the schema grants for the Supabase API roles.
 
 ``` bash
-docker exec -i <EC2_DB_CONTAINER> psql -U postgres -d postgres <<'SQL'
+docker exec -i supabase-db psql -U postgres -d postgres <<'SQL'
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
@@ -191,7 +193,7 @@ SQL
 Verify:
 
 ``` bash
-docker exec -i <EC2_DB_CONTAINER> psql -U postgres -d postgres -c "
+docker exec -i supabase-db psql -U postgres -d postgres -c "
 select
   role_name,
   has_schema_privilege(role_name, 'public', 'USAGE') as public_usage,
@@ -238,9 +240,8 @@ Check supabase docker-compose.yml file to get folder of Edge Function
 
 
 ```
-  213  docker exec -it <EDGE_CONTAINER> sh -lc 'ls -la /home/deno/
-  214  docker exec -it supabase-edge-functions sh -lc 'ls -la /home/deno/
-  215  docker exec -it supabase-edge-functions sh -lc 'ls -la /home/deno/functions'
+  docker exec -it supabase-edge-functions sh -lc 'ls -la /home/deno/'
+  docker exec -it supabase-edge-functions sh -lc 'ls -la /home/deno/functions'
 ```
 
 ### Copy Edge Function to Edge Function Folder
@@ -248,9 +249,7 @@ Check supabase docker-compose.yml file to get folder of Edge Function
 
 ### Check again
 ```
-  213  docker exec -it <EDGE_CONTAINER> sh -lc 'ls -la /home/deno/
-  214  docker exec -it supabase-edge-functions sh -lc 'ls -la /home/deno/
-  215  docker exec -it supabase-edge-functions sh -lc 'ls -la /home/deno/functions'
+docker exec -it supabase-edge-functions sh -lc 'ls -la /home/deno/functions'
 ```
 
 
@@ -277,7 +276,7 @@ Then restore again.
 
 ## create env file for test env
 
-copy .env to .ens.test
+copy .env to .env.test
 modify ULR & KEY
 
 ## modify package.json file to add following script

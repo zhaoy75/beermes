@@ -2165,11 +2165,16 @@
       "passwordPlaceholder": "パスワードを入力",
       "keepLoggedIn": "ログイン状態を保持",
       "forgotPassword": "パスワードをお忘れですか？",
+      "forgotPasswordHelp": "パスワードを再設定するには管理者に連絡してください。",
       "submit": "サインイン",
       "noAccount": "アカウントをお持ちでない場合",
       "signupLink": "新規登録",
       "sideCopy": "クラフトビール生産管理",
+      "logoAlt": "クラフトビール管理ロゴ",
       "errorGeneric": "サインインに失敗しました",
+      "errors": {
+        "invalidCredentials": "メールアドレスまたはパスワードが正しくありません。"
+      },
       "languageToggle": "{lang}に切り替える",
       "languageNames": {
         "en": "英語",
@@ -2316,6 +2321,8 @@
       "tenantUnknown": "現在のセッションからテナントを判定できません。",
       "permissionDenied": "ユーザー管理を行う権限がありません。",
       "ownerProtected": "オーナーはこの画面で編集・削除できません。",
+      "selfDeleteBlocked": "自分自身のユーザーは削除できません。",
+      "selfRoleEditBlocked": "自分自身の権限は編集できません。",
       "loadFailed": "ユーザー一覧の取得に失敗しました。",
       "inviteFailed": "招待メールの送信に失敗しました。",
       "updateFailed": "ユーザー権限の更新に失敗しました。",

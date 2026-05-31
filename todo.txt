@@ -645,7 +645,7 @@ docker run -d \
   --name supabase-postfix \
   --restart unless-stopped \
   -p 127.0.0.1:2525:25 \
-  -e RELAYHOST="[bytex.co.jp]:465" \
+  -e RELAYHOST="[bytex.co.jp]:587" \
   -e SMTP_USERNAME="isamu.cho@bytex.co.jp" \
   -e SMTP_PASSWORD="yongzhao@001" \
   -e ALLOWED_SENDER_DOMAINS="bytex.co.jp" \
@@ -1140,3 +1140,53 @@ bug
 - ドキュメント整備(マニュアル、総合テスト仕様書)
 - 本番データテスト
 - 並行運用テスト
+
+
+swaks \
+  --to zhaoy75@gmail.com \
+  --from isamu.cho@bytex.co.jp \
+  --server  ${GOTRUE_SMTP_HOST}\
+  --port 587 \
+  --auth LOGIN \
+  --auth-user isamu.cho@bytex.co.jp \
+  --auth-password 'yongzhao@001' \
+  --tls \
+  --header "Subject: Test mail from Linux" \
+  --body "Hello, this is a test mail from Linux command line."
+
+  swaks \
+  --to zhaoy75@gmail.com \
+  --from isamu.cho@bytex.co.jp \
+  --server bytex.co.jp \
+  --port 587 \
+  --auth LOGIN \
+  --auth-user isamu.cho@bytex.co.jp \
+  --auth-password 'yongzhao@001' \
+  --tls \
+  --header "Subject: Test mail from Linux" \
+  --body "Hello, this is a test mail from Linux command line."
+
+
+sendmail -v isamu.cho@bytex.co.jp <<EOF
+From: isamu.cho@bytex.co.jp
+To: isamu.cho@bytex.co.jp
+Subject: Test from local Postfix
+
+Hello, this is a test mail from Docker Postfix.
+EOF
+
+openssl s_client \
+  -connect ${GOTRUE_SMTP_HOST}:587 \
+  -starttls smtp \
+  -servername ${GOTRUE_SMTP_HOST} \
+  -crlf \
+  -msg \
+  -state
+
+
+openssl s_client \
+  -connect bytex.sakura.ne.jp:465 \
+  -servername bytex.sakura.ne.jp \
+  -crlf \
+  -msg \
+  -state

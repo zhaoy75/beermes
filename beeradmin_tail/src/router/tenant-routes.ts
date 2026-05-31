@@ -590,7 +590,7 @@ export const tenantRoutes: RouteRecordRaw[] = [
   {
     path: '/signup',
     name: 'Signup',
-    component: () => import('@/views/Auth/Signup.vue'),
+    redirect: '/signin',
     meta: {
       title: 'Signup',
     },

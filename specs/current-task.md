@@ -1,60 +1,64 @@
 # Current Task
 
 ## Goal
-- Fix `RETURN_FROM_CUSTOMER` / `戻入` posting so it does not fail with `PM006: source lot site mismatch` when the selected source lot is intentionally resolved outside the selected customer/other-brewery source site.
-- Add localized `PM006` messages so RPC error formatting does not emit missing-key warnings.
+- Prevent users from editing their own role on the User Management page, even when they are administrators.
 
 ## Scope
-- Update `public.product_move(jsonb)` source-lot site validation:
-  - keep normal `lot.site_id = src_site` validation for standard inventory-backed movements
-  - skip that site equality check only for `RETURN_FROM_CUSTOMER`, which already validates quantity from the lot balance and skips source `inv_inventory`
-- Preserve the existing source lot existence, status, UOM, quantity, unit, chronology, rule, and destination inventory validations.
-- Add generic `PM006` locale entries because the current stored function still uses `PM006` for several source-lot validation failures.
-- Update docs/spec to make the return exception explicit.
+- Update `beeradmin_tail/src/views/Pages/UserManagement.vue`.
+- Disable the edit action for the currently signed-in active user.
+- Add defensive guards so self role-edit cannot proceed even if the UI action is invoked programmatically.
+- Add localized self-role-edit error messages.
+- Update the user-management UI spec to document the constraint.
+- Keep existing self-delete protection unchanged.
 
 ## Non-Goals
-- Do not split `PM006` into new backend error codes in this change.
-- Do not change movement rules or tax decision derivation.
-- Do not change UI lot lookup behavior beyond error localization.
-- Do not relax source inventory checks for non-return movements.
+- Do not change Supabase Auth settings.
+- Do not change Edge Function contracts.
+- Do not change database schema or RLS.
+- Do not alter invite, delete, reset-password, or resend-invitation behavior.
+- Do not change role editing for other users.
 
 ## Affected Files
 - `specs/current-task.md`
-- `DB/function/44_public.product_move.sql`
-- `docs/db/function/ProductMove.md`
-- `docs/UI/product_move.md`
+- `docs/UI/user_mng.md`
+- `beeradmin_tail/src/views/Pages/UserManagement.vue`
 - `beeradmin_tail/src/locales/en.json`
 - `beeradmin_tail/src/locales/ja.json`
 
 ## Data Model / API Changes
-- No schema changes.
-- No RPC signature changes.
-- Stored function behavior change:
-  - `RETURN_FROM_CUSTOMER` no longer requires `source_lot.site_id` to equal `src_site`.
-  - Other movement intents keep the existing source-lot site equality check.
-- Locale behavior change:
-  - `PM006` resolves to a user-facing source-lot validation message instead of falling through after a missing translation lookup.
+- No data model changes.
+- No API changes.
+- UI behavior change:
+  - `users` page edit button is disabled when the row's `memberUserId` matches the signed-in user's id.
+  - `openEdit` and `saveUser` reject self role-edit with a localized message.
 
 ## Validation Plan
-- Run SQL validation for `DB/function/44_public.product_move.sql` in a rollback-only local Supabase transaction.
+- Run `npm run build:prod` in `beeradmin_tail`.
+- Run `npm run test --if-present` in `beeradmin_tail`.
 - Parse locale JSON files.
-- Run `git diff --check` for touched files.
+- Run targeted non-mutating lint on touched frontend files if feasible.
+- Run `git diff --check`.
 
 ## Planned File Changes
-- Modify the `PM006: source lot site mismatch` guard to exclude `RETURN_FROM_CUSTOMER`.
-- Increment the `public.product_move(jsonb)` function version comment.
-- Add `PM006` messages to both locales.
-- Document that return posting uses lot-balance validation and does not require the source lot's current site to match the external source site.
+- Use the existing current-user row helper in the edit button disabled condition.
+- Reuse the helper in `openEdit` and `saveUser` guards.
+- Add `users.errors.selfRoleEditBlocked` in English and Japanese locales.
+- Document the self-role-edit constraint in `docs/UI/user_mng.md`.
 
 ## Final Decisions
-- `public.product_move(jsonb)` now keeps the source-lot site equality check for all non-return movement intents.
-- `RETURN_FROM_CUSTOMER` skips only the `lot.site_id = src_site` equality check because return source sites are external/customer-like locations and the UI resolves lots tenant-wide for that flow.
-- Return posting still requires the source lot to exist, be active, pass chronology, match UOM, and have enough lot quantity/unit balance.
-- `PM006` remains a generic source-lot validation code for now; both locales now provide a generic source-lot validation message.
+- The existing current-user row helper is now used for both delete and role-edit protections.
+- The edit button is disabled for the signed-in user's own active row.
+- `openEdit` rejects self role-edit before opening the role form.
+- `saveUser` also rejects self role-edit before calling `user-admin-action`.
+- Other users' role edits still use the existing `update_member_role` Edge Function flow.
+- The user-management UI spec now documents that callers cannot edit their own role, even as `owner/admin`.
 
 ## Validation Results
-- SQL validation passed in a rollback-only local Supabase transaction for `DB/function/44_public.product_move.sql`.
+- `npm run build:prod` passed in `beeradmin_tail`.
+- Type-check passed as part of `npm run build:prod`.
+- `npm run test --if-present` completed successfully; no explicit unit-test script is defined in `beeradmin_tail/package.json`.
 - Locale JSON parse passed for `beeradmin_tail/src/locales/en.json` and `beeradmin_tail/src/locales/ja.json`.
-- `npm run type-check` passed in `beeradmin_tail`.
-- `git diff --check` passed for touched files.
-- Whole-project ESLint dry-run was attempted and failed on existing unrelated files with 93 errors (for example missing Vue `lang`, unused symbols, and `any` in template/demo components). Focused ESLint on touched locale JSON files produced ignore warnings only because JSON locale files are not covered by the ESLint config.
+- Targeted ESLint on touched frontend files completed with no errors; locale JSON files produced ignore warnings because the ESLint config does not cover JSON.
+- `rg` confirmed the edit button, `openEdit`, and `saveUser` all reference the self-role-edit guard/message.
+- Scoped `git diff --check` passed for files touched by this task.
+- Whole-worktree `git diff --check` was attempted and failed on an unrelated existing `.gitignore` whitespace issue: `.gitignore:5: new blank line at EOF`.

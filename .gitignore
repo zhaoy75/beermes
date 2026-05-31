@@ -1,3 +1,5 @@
 etax/19XMLスキーマ/
 backups/
 *.pem
+docker/supabase/.env
+

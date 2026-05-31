@@ -131,7 +131,7 @@
           <div class="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
             <button
               type="button"
-              :disabled="!canManageUsers || saving"
+              :disabled="!canManageUsers || saving || isCurrentUserRow(user)"
               @click="openEdit(user)"
               class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-white/[0.03]"
             >
@@ -139,7 +139,7 @@
             </button>
             <button
               type="button"
-              :disabled="!canManageUsers || saving"
+              :disabled="!canManageUsers || saving || isCurrentUserRow(user)"
               @click="openDelete(user)"
               class="w-full rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
             >
@@ -376,6 +376,11 @@ const statusClass = (status: UserStatus) =>
     ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
     : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
 
+const isCurrentUserRow = (user: UserRecord) =>
+  user.status === 'active' &&
+  Boolean(currentUserId.value) &&
+  user.memberUserId === currentUserId.value
+
 const isFormOpen = ref(false)
 const isDeleteOpen = ref(false)
 const formMode = ref<'add' | 'edit'>('add')
@@ -551,6 +556,10 @@ const openEdit = (user: UserRecord) => {
     pageError.value = t('users.errors.permissionDenied')
     return
   }
+  if (isCurrentUserRow(user)) {
+    pageError.value = t('users.errors.selfRoleEditBlocked')
+    return
+  }
   if (user.role === 'owner') {
     pageError.value = t('users.errors.ownerProtected')
     return
@@ -617,6 +626,7 @@ const saveUser = async () => {
     } else {
       const target = editTarget.value
       if (!target) throw new Error(t('users.errors.updateFailed'))
+      if (isCurrentUserRow(target)) throw new Error(t('users.errors.selfRoleEditBlocked'))
 
       if (target.source === 'member') {
         if (!target.memberUserId) throw new Error(t('users.errors.updateFailed'))
@@ -655,6 +665,10 @@ const openDelete = (user: UserRecord) => {
   pageSuccess.value = ''
   if (!canManageUsers.value) {
     pageError.value = t('users.errors.permissionDenied')
+    return
+  }
+  if (isCurrentUserRow(user)) {
+    pageError.value = t('users.errors.selfDeleteBlocked')
     return
   }
   deleteTarget.value = user
@@ -738,6 +752,11 @@ const confirmDelete = async () => {
   if (!deleteTarget.value) return
   if (!canManageUsers.value) {
     pageError.value = t('users.errors.permissionDenied')
+    return
+  }
+  if (isCurrentUserRow(deleteTarget.value)) {
+    pageError.value = t('users.errors.selfDeleteBlocked')
+    closeDelete()
     return
   }
   if (deleteTarget.value.role === 'owner') {

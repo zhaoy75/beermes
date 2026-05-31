@@ -50,6 +50,7 @@
 - Existing behavior kept:
   - active member → update `tenant_members.role`.
   - pending invitation → update `tenant_invitations.role`.
+- Reject editing the caller's own role, even when the caller is `owner/admin`.
 
 ### Delete User
 - Replace direct table delete in UI with Edge Function call:

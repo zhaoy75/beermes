@@ -1,0 +1,26 @@
+services:
+  postfix:
+    build: .
+    container_name: supabase-postfix-relay
+    restart: unless-stopped
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    environment:
+      MYHOSTNAME: "local-postfix"
+      RELAY_HOST: "[bytex.sakura.ne.jp]:587"
+      SMTP_USER: "isamu.cho@bytex.co.jp"
+      SMTP_PASS: "yongzhao@001"
+      SMTP_FROM: "isamu.cho@bytex.co.jp"
+      MYNETWORKS: "127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+    ports:
+      - "127.0.0.1:2525:25"
+    networks:
+      - default
+      - supabase_net
+
+networks:
+  supabase_net:
+    external: true
+    #name: supabase_default
+    name: supabase_network_beer

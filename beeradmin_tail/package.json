@@ -8,6 +8,7 @@
     "tax-report-validator": "node ./scripts/tax-report-xml-validator.mjs",
     "build": "run-p type-check \"build-only {@}\" --",
     "build:test": "vite build --mode test",
+    "build:prod": "run-s type-check \"build-only -- --mode prod \"",
     "preview": "vite preview",
     "build-only": "vite build",
     "type-check": "vue-tsc --build",

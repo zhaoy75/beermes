@@ -1962,6 +1962,9 @@
         "title": "Step 4: Input Details",
         "subtitle": "Enter unit price, price, and notes."
       },
+      "exportInfo": {
+        "title": "Export Exemption Info"
+      },
       "confirm": {
         "title": "Step 5: Confirm",
         "subtitle": "Review derived tax event and applied rule."
@@ -2030,7 +2033,9 @@
       "errors": {
         "loadIntents": "Failed to load movement intents.",
         "loadRules": "Failed to load movement rules.",
-        "otherBreweryDestinationRequired": "For Other Brewery Shipment, select a destination site whose type is Other Brewery."
+        "otherBreweryDestinationRequired": "For Other Brewery Shipment, select a destination site whose type is Other Brewery.",
+        "requiredMovementMetaField": "Enter {field}.",
+        "movementMetaFieldMaxLength": "{field} must be {max} characters or fewer."
       }
     },
     "taxEvent": {

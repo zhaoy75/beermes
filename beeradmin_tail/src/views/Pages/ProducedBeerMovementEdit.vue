@@ -300,6 +300,21 @@
                   <label class="block text-sm text-gray-600 mb-1">{{ t('producedBeer.movementWizard.fields.notes') }}</label>
                   <input v-model.trim="movementForm.notes" class="w-full h-[40px] border rounded px-3" />
                 </div>
+                <div v-if="requiredMovementMetaFields.length" class="md:col-span-2 rounded-lg border border-blue-100 bg-blue-50/50 p-3">
+                  <h4 class="text-sm font-semibold text-gray-900">{{ t('producedBeer.movementWizard.exportInfo.title') }}</h4>
+                  <div class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div v-for="field in requiredMovementMetaFields" :key="field.key">
+                      <label class="block text-sm text-gray-600 mb-1">
+                        {{ movementMetaFieldLabel(field) }}<span v-if="field.required !== false" class="text-red-500"> *</span>
+                      </label>
+                      <input
+                        v-model.trim="movementForm.movementMeta[field.key]"
+                        class="w-full h-[40px] border rounded px-3 bg-white"
+                        :maxlength="movementMetaFieldMaxLength(field) ?? undefined"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -318,6 +333,9 @@
                 <div>{{ t('producedBeer.movementWizard.confirmRows.taxDecisionCode') }}: <span class="text-gray-900">{{ taxDecisionLabel(movementForm.taxDecisionCode) }}</span></div>
                 <div>{{ t('producedBeer.movementWizard.confirmRows.taxEvent') }}: <span class="text-gray-900">{{ taxEventLabel(derivedTaxEvent) }}</span></div>
                 <div>{{ t('producedBeer.movementWizard.confirmRows.ruleId') }}: <span class="text-gray-900">{{ derivedRuleId || '—' }}</span></div>
+                <div v-for="field in requiredMovementMetaFields" :key="`confirm-${field.key}`">
+                  {{ movementMetaFieldLabel(field) }}: <span class="text-gray-900">{{ movementMetaValue(field) || '—' }}</span>
+                </div>
               </div>
             </section>
           </div>
@@ -389,6 +407,15 @@ type MovementRules = {
   movement_intent_rules?: Array<Record<string, any>>
   tax_decision_definitions?: Array<Record<string, any>>
   tax_transformation_rules?: Array<Record<string, any>>
+}
+
+type MovementMetaField = {
+  key: string
+  label_ja?: string
+  label_en?: string
+  required?: boolean
+  max_length?: number | string | null
+  tax_report_form?: string | null
 }
 
 const router = useRouter()
@@ -504,6 +531,7 @@ const movementForm = reactive({
   unitPrice: '',
   price: '',
   notes: '',
+  movementMeta: {} as Record<string, string>,
 })
 
 function intentLabel(code: string | null | undefined) {
@@ -785,6 +813,7 @@ function resetMovementContext() {
   lotSelectionSource.value = 'none'
   lotLookupQuery.value = ''
   showLotSuggestions.value = false
+  movementForm.movementMeta = {}
 }
 
 function applyOtherBreweryDestinationDefaults() {
@@ -841,6 +870,7 @@ async function saveMovement() {
     if (taxDecisionReasonRequired.value && !movementForm.taxDecisionReason.trim()) {
       throw new Error('reason is required for non-default tax decision')
     }
+    validateMovementMetaFields()
 
     const selectedRows = lotOptions.value.filter((lot) => movementForm.srcLots.includes(lot.id))
     if (!selectedRows.length) throw new Error('selected lot rows not found')
@@ -884,6 +914,7 @@ async function saveMovement() {
     saving.value = true
     const baseKey = `produced_beer_move:${Date.now()}`
     const createdIds: string[] = []
+    const movementMetaPayload = normalizeMovementMetaPayload()
     for (let i = 0; i < rows.length; i += 1) {
       const row = rows[i]
       const payload = {
@@ -901,6 +932,7 @@ async function saveMovement() {
         meta: {
           source: 'produced_beer_movement_ui',
           ...(entryMode.value === 'OTHER_BREWERY_SHIPMENT' ? { entry_mode: 'OTHER_BREWERY_SHIPMENT' } : {}),
+          ...movementMetaPayload,
           unit_price: toNumber(movementForm.unitPrice),
           price: toNumber(movementForm.price),
           package_qty: row.packageQty,
@@ -1038,6 +1070,81 @@ const taxDecisionReasonRequired = computed(() =>
   !!defaultTaxDecisionCode.value &&
   movementForm.taxDecisionCode !== defaultTaxDecisionCode.value,
 )
+
+const selectedTaxDecisionDefinition = computed(() =>
+  (rules.value?.tax_decision_definitions ?? []).find((row: any) => row.tax_decision_code === movementForm.taxDecisionCode) ?? null,
+)
+
+const requiredMovementMetaFields = computed<MovementMetaField[]>(() => {
+  const decisionFields = derivedTaxDecision.value?.required_movement_meta_fields
+  const definitionFields = selectedTaxDecisionDefinition.value?.required_movement_meta_fields
+  const source = Array.isArray(decisionFields) ? decisionFields : Array.isArray(definitionFields) ? definitionFields : []
+  return source
+    .map((field: any) => normalizeMovementMetaField(field))
+    .filter((field): field is MovementMetaField => !!field)
+})
+
+const isStep4Complete = computed(() => {
+  if (!movementForm.movedAt) return false
+  return requiredMovementMetaFields.value.every((field) => {
+    const value = movementMetaValue(field)
+    if (field.required !== false && !value) return false
+    const maxLength = movementMetaFieldMaxLength(field)
+    if (value && maxLength != null && value.length > maxLength) return false
+    return true
+  })
+})
+
+function normalizeMovementMetaField(field: any): MovementMetaField | null {
+  if (!field || typeof field !== 'object') return null
+  const key = typeof field.key === 'string' ? field.key.trim() : ''
+  if (!key) return null
+  return {
+    key,
+    label_ja: typeof field.label_ja === 'string' ? field.label_ja : undefined,
+    label_en: typeof field.label_en === 'string' ? field.label_en : undefined,
+    required: field.required === false ? false : true,
+    max_length: field.max_length ?? null,
+    tax_report_form: typeof field.tax_report_form === 'string' ? field.tax_report_form : null,
+  }
+}
+
+function movementMetaFieldLabel(field: MovementMetaField) {
+  const isJa = String(locale.value || '').toLowerCase().startsWith('ja')
+  return (isJa ? field.label_ja || field.label_en : field.label_en || field.label_ja) || field.key
+}
+
+function movementMetaFieldMaxLength(field: MovementMetaField) {
+  const maxLength = Number(field.max_length)
+  return Number.isInteger(maxLength) && maxLength > 0 ? maxLength : null
+}
+
+function movementMetaValue(field: MovementMetaField) {
+  return String(movementForm.movementMeta[field.key] ?? '').trim()
+}
+
+function normalizeMovementMetaPayload(fields = requiredMovementMetaFields.value) {
+  const payload: Record<string, string> = {}
+  fields.forEach((field) => {
+    const value = movementMetaValue(field)
+    if (value) payload[field.key] = value
+  })
+  return payload
+}
+
+function validateMovementMetaFields() {
+  requiredMovementMetaFields.value.forEach((field) => {
+    const value = movementMetaValue(field)
+    const label = movementMetaFieldLabel(field)
+    if (field.required !== false && !value) {
+      throw new Error(t('producedBeer.movementWizard.errors.requiredMovementMetaField', { field: label }))
+    }
+    const maxLength = movementMetaFieldMaxLength(field)
+    if (value && maxLength != null && value.length > maxLength) {
+      throw new Error(t('producedBeer.movementWizard.errors.movementMetaFieldMaxLength', { field: label, max: maxLength }))
+    }
+  })
+}
 
 const srcSiteTypeOptions = computed(() => allowedSrcSiteTypes.value)
 const dstSiteTypeOptions = computed(() => {
@@ -1328,6 +1435,20 @@ watch(
       movementForm.taxDecisionCode = defaultTaxDecisionCode.value || ''
     }
   }
+)
+
+watch(
+  requiredMovementMetaFields,
+  (fields) => {
+    const activeKeys = new Set(fields.map((field) => field.key))
+    fields.forEach((field) => {
+      if (movementForm.movementMeta[field.key] == null) movementForm.movementMeta[field.key] = ''
+    })
+    Object.keys(movementForm.movementMeta).forEach((key) => {
+      if (!activeKeys.has(key)) delete movementForm.movementMeta[key]
+    })
+  },
+  { immediate: true },
 )
 
 watch(
@@ -1883,6 +2004,7 @@ function canEnterStep(stepIndex: number) {
   if (stepIndex === 2) return hasStep1Input.value
   if (stepIndex >= 3 && (!hasStep1Input.value || !isStep2Complete.value)) return false
   if (stepIndex >= 4 && !isStep3Complete.value) return false
+  if (stepIndex >= 5 && !isStep4Complete.value) return false
   return stepIndex <= wizardSteps.value.length
 }
 

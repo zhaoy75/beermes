@@ -742,10 +742,13 @@
                         @input="updateReportBreakdownNumber(row.sourceIndex, 'volume_l', $event)"
                       />
                     </td>
-                    <td class="px-3 py-2 text-gray-500">{{ reportDateText }}</td>
-                    <td class="px-3 py-2 text-gray-400">—</td>
-                    <td class="px-3 py-2 text-gray-400">—</td>
-                    <td class="px-3 py-2 text-gray-700">{{ tenantProfile.NOZEISHA_NM || tenantName || '—' }}</td>
+                    <td class="px-3 py-2 text-gray-500">{{ formatExportDate(row.item) }}</td>
+                    <td class="px-3 py-2 text-gray-700">{{ displayValue(row.item.export_destination) }}</td>
+                    <td class="px-3 py-2 text-gray-700">{{ displayValue(row.item.export_customs_office) }}</td>
+                    <td class="px-3 py-2 text-gray-700">
+                      <div>{{ displayValue(exporterAddressForRow(row.item)) }}</div>
+                      <div>{{ displayValue(exporterNameForRow(row.item)) }}</div>
+                    </td>
                   </tr>
                   <tr v-if="exportExemptTableRows.length === 0">
                     <td colspan="7" class="px-3 py-4 text-center text-xs text-gray-400">{{ t('taxReportEditor.preview.empty') }}</td>
@@ -1297,12 +1300,12 @@
                       <td class="border border-black p-[0.8mm] font-semibold">{{ row.categoryName }}</td>
                       <td class="border border-black p-[0.8mm] text-right">{{ formatAbv(row.abv) }}</td>
                       <td class="border border-black p-[0.8mm] text-right">{{ formatMilliliters(row.volume_l) }}</td>
-                      <td class="border border-black p-[0.8mm]">{{ reportDateText }}</td>
-                      <td class="border border-black p-[0.8mm]"></td>
-                      <td class="border border-black p-[0.8mm]"></td>
+                      <td class="border border-black p-[0.8mm]">{{ formatExportDate(row) }}</td>
+                      <td class="border border-black p-[0.8mm]">{{ row.export_destination || '' }}</td>
+                      <td class="border border-black p-[0.8mm]">{{ row.export_customs_office || '' }}</td>
                       <td class="border border-black p-[0.8mm] leading-[1.7]">
-                        {{ tenantProfile.NOZEISHA_NM || tenantName || '' }}<br />
-                        {{ tenantProfile.NOZEISHA_ADR || '' }}
+                        {{ exporterAddressForRow(row) }}<br />
+                        {{ exporterNameForRow(row) }}
                       </td>
                     </tr>
                     <tr v-if="exportExemptRows.length === 0" class="h-[13.5mm]">
@@ -2207,6 +2210,32 @@ function formatPercent(value: number | null | undefined) {
 function displayValue(value: string | number | null | undefined) {
   const text = value == null ? '' : String(value).trim()
   return text || '—'
+}
+
+function formatExportDate(item: TaxVolumeItem) {
+  const parts = parseYmdDate(item.export_date || item.movement_at)
+  if (!parts) return reportDateText.value
+  return formatWarekiDate(parts.year, parts.month, parts.day)
+}
+
+function exporterAddressForRow(item: TaxVolumeItem) {
+  return item.exporter_address || tenantProfile.value.NOZEISHA_ADR || tenantProfile.value.SEIZOJO_ADR || ''
+}
+
+function exporterNameForRow(item: TaxVolumeItem) {
+  return item.exporter_name || tenantProfile.value.NOZEISHA_NM || tenantName.value || ''
+}
+
+function parseYmdDate(value: string | null | undefined) {
+  if (!value) return null
+  const match = value.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  return { year, month, day }
 }
 
 function formatZipParts(value: TaxReportProfile['NOZEISHA_ZIP']) {

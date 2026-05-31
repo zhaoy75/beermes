@@ -1959,6 +1959,9 @@
       "info": {
         "title": "ステップ4：必要情報の入力"
       },
+      "exportInfo": {
+        "title": "輸出免税情報"
+      },
       "confirm": {
         "title": "ステップ5：確認"
       },
@@ -2026,7 +2029,9 @@
       "errors": {
         "loadIntents": "移出目的一覧の取得に失敗しました。",
         "loadRules": "移出ルールの取得に失敗しました。",
-        "otherBreweryDestinationRequired": "その他醸造所移出では、移出先に他の酒類製造者の製造場を選択してください。"
+        "otherBreweryDestinationRequired": "その他醸造所移出では、移出先に他の酒類製造者の製造場を選択してください。",
+        "requiredMovementMetaField": "{field}を入力してください。",
+        "movementMetaFieldMaxLength": "{field}は{max}文字以内で入力してください。"
       }
     },
     "taxEvent": {

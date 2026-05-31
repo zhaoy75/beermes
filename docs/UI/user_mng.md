@@ -45,6 +45,8 @@
 ### Add (Invite)
 - Existing behavior kept:
   - call `invite-member` Edge Function.
+- If the invite backend returns `A user with this email address has already been registered`, show a localized form error instead of raw backend JSON/text.
+- This task does not change the existing registered-user invite behavior; it only makes the error understandable in the UI.
 
 ### Edit Role
 - Existing behavior kept:
@@ -81,15 +83,19 @@
 
 ### Resend Invitation (new)
 - Add action button on invited user card: `Resend Invitation`.
+- Enable the action only when the row is backed by a `tenant_invitations` record whose `status='invited'`.
+- If the row is stale and the invitation has already been accepted, do not retry resend; refresh the user list and show a message telling the administrator to use password reset instead.
 - Call:
   - `supabase.functions.invoke('user-admin-action', { body: { action: 'resend_invitation', tenant_id, invitation_id } })`
 
 #### Resend behavior
 1. Verify caller admin permission.
-2. Validate invitation belongs to tenant and is pending/revokable.
-3. Mark previous pending invite as revoked (or expired).
-4. Send new invite email and create fresh `tenant_invitations` row (`status='invited'`).
-5. Return new invitation id/status.
+2. UI re-checks the invitation row by `tenant_id` and `invitation_id`.
+3. Validate invitation belongs to tenant and is pending/revokable.
+4. Mark previous pending invite as revoked (or expired).
+5. Send new invite email and create fresh `tenant_invitations` row (`status='invited'`).
+6. Return new invitation id/status.
+7. If the server returns `Cannot resend an accepted invitation.`, show a localized accepted-invitation message and refresh the user list.
 
 ## Proposed Edge Function Contract
 ### Endpoint

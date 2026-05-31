@@ -58,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import { UserCircleIcon, ChevronDownIcon, LogoutIcon, SettingsIcon, InfoCircleIcon } from '@/icons'
+import { ChevronDownIcon, LogoutIcon, SettingsIcon } from '@/icons'
 import { RouterLink } from 'vue-router'
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
@@ -73,9 +73,7 @@ const router = useRouter()
 const { t } = useI18n()
 
 const menuItems = computed(() => [
-  // { href: '/profile', icon: UserCircleIcon, text: t('header.userMenu.editProfile') },
   { href: '/change-password', icon: SettingsIcon, text: t('header.userMenu.changePassword') },
-  // { href: '/profile', icon: InfoCircleIcon, text: t('header.userMenu.support') },
 ])
 
 const toggleDropdown = () => {

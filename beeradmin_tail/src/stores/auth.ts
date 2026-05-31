@@ -103,7 +103,7 @@ export const useAuthStore = defineStore('auth', {
           useRuleengineLabelsStore().clearLabels()
           this.$reset()
           const path = window.location.pathname
-          if (path !== '/signin' && path !== '/accept-invite') {
+          if (path !== '/signin' && path !== '/accept-invite' && path !== '/reset-password') {
             const redirect = encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)
             window.location.assign(`/signin?redirect=${redirect}`)
           }

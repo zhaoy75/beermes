@@ -468,7 +468,6 @@ const menuGroups = computed<MenuGroup[]>(() => [
         subItems: [
           ...(canSeeUsers.value ? [{ name: t('sidebar.items.users'), path: "/users", pro: false }] : []),
           ...(canSeeSystemAdmin.value ? [{ name: t('sidebar.items.systemAdmin'), path: "/system-admin", pro: false }] : []),
-          // { name: t('sidebar.items.profile'), path: "/profile", pro: false },
           { name: t('sidebar.items.changePassword'), path: "/change-password", pro: false },
         ],
       },

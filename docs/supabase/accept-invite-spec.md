@@ -23,7 +23,8 @@
 ## Router/Auth Guard Requirements
 - `router.beforeEach` must allow `/accept-invite` without redirecting to `/signin`.
 - `auth.bootstrap()` and `onAuthStateChange` redirect guard must not force redirect away from `/accept-invite` while session is being established from invite token.
-- Current `onAuthStateChange` exclusion list should include `/signin` and `/accept-invite`.
+- Current `onAuthStateChange` exclusion list should include `/signin`, `/accept-invite`, and `/reset-password`.
+- Password recovery is handled by the separate `/reset-password` route defined in `docs/supabase/password-reset-page-spec.md`.
 
 ## Invite URL Contract
 - Base URL: `http://localhost:5173/accept-invite`

@@ -157,7 +157,7 @@
             <button
               v-else
               type="button"
-              :disabled="!canManageUsers || saving || !user.invitationId"
+              :disabled="!canResendInvitation(user)"
               @click="resendInvitation(user)"
               class="w-full rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-blue-900/40 dark:bg-blue-900/20 dark:text-blue-300 dark:hover:bg-blue-900/30"
             >
@@ -292,6 +292,7 @@ type UserRecord = {
   source: UserSource
   memberUserId: string | null
   invitationId: string | null
+  invitationStatus: InvitationStatus | null
   name: string
   email: string
   role: UserRole
@@ -381,6 +382,14 @@ const isCurrentUserRow = (user: UserRecord) =>
   Boolean(currentUserId.value) &&
   user.memberUserId === currentUserId.value
 
+const canResendInvitation = (user: UserRecord) =>
+  canManageUsers.value &&
+  !saving.value &&
+  user.status === 'invited' &&
+  user.source === 'invitation' &&
+  user.invitationStatus === 'invited' &&
+  Boolean(user.invitationId)
+
 const isFormOpen = ref(false)
 const isDeleteOpen = ref(false)
 const formMode = ref<'add' | 'edit'>('add')
@@ -415,8 +424,37 @@ const toErrorMessage = (err: unknown, fallback: string) => {
   return fallback
 }
 
+async function readFunctionErrorMessage(err: unknown) {
+  if (!err || typeof err !== 'object') return null
+  const context = (err as { context?: unknown }).context
+  if (context instanceof Response) {
+    try {
+      const body = await context.clone().json()
+      if (body && typeof body === 'object' && 'error' in body) {
+        const message = (body as { error?: unknown }).error
+        return typeof message === 'string' ? message : null
+      }
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+const mapInviteErrorMessage = (message: string) => {
+  if (message.includes('A user with this email address has already been registered')) {
+    return t('users.errors.emailAlreadyRegistered')
+  }
+  return message
+}
+
 const isPermissionError = (err: { code?: string | null; status?: number | null } | null) => {
   return err?.code === '42501' || err?.status === 401 || err?.status === 403
+}
+
+const isAcceptedInvitationResendError = (err: unknown) => {
+  const message = toErrorMessage(err, '')
+  return message.includes('Cannot resend an accepted invitation.')
 }
 
 const getDisplayName = (email: string, userId: string | null) => {
@@ -469,6 +507,7 @@ const mergeUserRows = (memberRows: TenantMemberRow[], invitationRows: TenantInvi
       source: 'member',
       memberUserId: member.user_id,
       invitationId: linkedInvite?.id ?? null,
+      invitationStatus: linkedInvite?.status ?? null,
       name: getDisplayName(email, member.user_id),
       email,
       role: member.role,
@@ -483,6 +522,7 @@ const mergeUserRows = (memberRows: TenantMemberRow[], invitationRows: TenantInvi
       source: 'invitation',
       memberUserId: invite.invited_user_id,
       invitationId: invite.id,
+      invitationStatus: invite.status,
       name: getDisplayName(invite.email, invite.invited_user_id),
       email: invite.email,
       role: invite.role,
@@ -621,7 +661,8 @@ const saveUser = async () => {
       })
       if (error) throw error
       if (data && typeof data === 'object' && 'error' in data) {
-        throw new Error(String((data as { error?: unknown }).error ?? t('users.errors.inviteFailed')))
+        const message = String((data as { error?: unknown }).error ?? t('users.errors.inviteFailed'))
+        throw new Error(mapInviteErrorMessage(message))
       }
     } else {
       const target = editTarget.value
@@ -651,10 +692,10 @@ const saveUser = async () => {
     await fetchUsers()
   } catch (err) {
     console.error(err)
-    formErrors.general = toErrorMessage(
-      err,
-      formMode.value === 'add' ? t('users.errors.inviteFailed') : t('users.errors.updateFailed'),
-    )
+    const fallback = formMode.value === 'add' ? t('users.errors.inviteFailed') : t('users.errors.updateFailed')
+    const functionErrorMessage = formMode.value === 'add' ? await readFunctionErrorMessage(err) : null
+    const message = functionErrorMessage ?? toErrorMessage(err, fallback)
+    formErrors.general = formMode.value === 'add' ? mapInviteErrorMessage(message) : message
   } finally {
     saving.value = false
   }
@@ -727,12 +768,34 @@ const resendInvitation = async (user: UserRecord) => {
     pageError.value = t('users.errors.generic')
     return
   }
+  if (user.status !== 'invited' || user.invitationStatus !== 'invited') {
+    pageError.value = t('users.errors.invitationNotPending')
+    await fetchUsers()
+    return
+  }
 
   try {
     saving.value = true
     pageError.value = ''
     pageSuccess.value = ''
     const ctx = await resolveTenantContext()
+
+    const { data: invitation, error: invitationError } = await supabase
+      .from('tenant_invitations')
+      .select('status')
+      .eq('id', user.invitationId)
+      .eq('tenant_id', ctx.tenantId)
+      .maybeSingle()
+
+    if (invitationError) throw invitationError
+    if (!invitation || invitation.status !== 'invited') {
+      pageError.value = invitation?.status === 'accepted'
+        ? t('users.errors.invitationAlreadyAccepted')
+        : t('users.errors.invitationNotPending')
+      await fetchUsers()
+      return
+    }
+
     await invokeUserAdminAction({
       action: 'resend_invitation',
       tenant_id: ctx.tenantId,
@@ -742,7 +805,12 @@ const resendInvitation = async (user: UserRecord) => {
     await fetchUsers()
   } catch (err) {
     console.error(err)
-    pageError.value = toErrorMessage(err, t('users.errors.inviteFailed'))
+    if (isAcceptedInvitationResendError(err)) {
+      pageError.value = t('users.errors.invitationAlreadyAccepted')
+      await fetchUsers()
+    } else {
+      pageError.value = toErrorMessage(err, t('users.errors.inviteFailed'))
+    }
   } finally {
     saving.value = false
   }

@@ -189,9 +189,9 @@ services:
       GOTRUE_MAILER_URLPATHS_RECOVERY: ${MAILER_URLPATHS_RECOVERY}
       GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: ${MAILER_URLPATHS_EMAIL_CHANGE}
 
-      GOTRUE_MAILER_TEMPLATES_INVITE: 'http://templates-server/invite.html'
       GOTRUE_MAILER_SUBJECTS_INVITE: 'craftbeerサイトへのご招待'
-
+      GOTRUE_MAILER_TEMPLATES_INVITE: 'http://templates-server/invite.html'
+   
       GOTRUE_MAILER_SUBJECTS_RECOVERY: "craftbeerサイトのパスワードリセット"
       GOTRUE_MAILER_TEMPLATES_RECOVERY: "http://templates-server/recovery.html"
 
@@ -467,6 +467,8 @@ services:
       SUPABASE_URL: http://kong:8000
       SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
       INVITE_REDIRECT_URL: ${INVITE_REDIRECT_URL}
+      RESET_PASSWORD_REDIRECT_URL : ${RESET_PASSWORD_REDIRECT_URL}
+
       # Legacy API keys (HS256-signed JWTs)
       SUPABASE_ANON_KEY: ${ANON_KEY}
       SUPABASE_SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}

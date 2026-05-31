@@ -221,7 +221,6 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
@@ -232,7 +231,6 @@ import { toast } from 'vue3-toastify'
 const MIN_PASSWORD_LENGTH = 8
 const { t, locale } = useI18n()
 const currentPageTitle = computed(() => t('changePassword.title'))
-const router = useRouter()
 
 const currentPassword = ref('')
 const newPassword = ref('')
@@ -260,6 +258,16 @@ const resetErrors = () => {
   errors.current = ''
   errors.new = ''
   errors.confirm = ''
+}
+
+const resetForm = () => {
+  currentPassword.value = ''
+  newPassword.value = ''
+  confirmPassword.value = ''
+  showCurrent.value = false
+  showNew.value = false
+  showConfirm.value = false
+  resetErrors()
 }
 
 const validate = () => {
@@ -313,10 +321,7 @@ const handleSubmit = async () => {
     const { error } = await supabase.auth.updateUser({ password: newPassword.value })
     if (error) throw error
 
-    currentPassword.value = ''
-    newPassword.value = ''
-    confirmPassword.value = ''
-    resetErrors()
+    resetForm()
     toast.success(t('changePassword.toast.success'))
   } catch (err) {
     console.error(err)
@@ -332,6 +337,6 @@ const handleSubmit = async () => {
 }
 
 const handleCancel = () => {
-  router.push('/profile')
+  resetForm()
 }
 </script>

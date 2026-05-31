@@ -436,15 +436,6 @@ export const tenantRoutes: RouteRecordRaw[] = [
     },
   },
   {
-    path: '/profile',
-    name: 'Profile',
-    component: () => import('@/views/Others/UserProfile.vue'),
-    meta: {
-      title: 'Profile',
-      requiresAuth: true,
-    },
-  },
-  {
     path: '/users',
     name: 'User Management',
     component: () => import('@/views/Pages/UserManagement.vue'),
@@ -601,6 +592,15 @@ export const tenantRoutes: RouteRecordRaw[] = [
     component: () => import('@/views/Auth/AcceptInvite.vue'),
     meta: {
       title: 'Accept Invite',
+      public: true,
+    },
+  },
+  {
+    path: '/reset-password',
+    name: 'ResetPassword',
+    component: () => import('@/views/Auth/AcceptInvite.vue'),
+    meta: {
+      title: 'Reset Password',
       public: true,
     },
   },

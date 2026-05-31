@@ -28,7 +28,7 @@ const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const inviteRedirectTo = Deno.env.get("INVITE_REDIRECT_URL") ?? "http://localhost:5173/accept-invite";
 const resetRedirectTo = Deno.env.get("RESET_PASSWORD_REDIRECT_URL") ??
-  "http://localhost:5173/accept-invite";
+  "http://localhost:5173/reset-password";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

@@ -81,7 +81,11 @@
               <h1
                 class="mb-2 font-semibold text-gray-800 text-title-sm dark:text-white/90 sm:text-title-md"
               >
-                {{ isRecoveryMode ? t('auth.acceptInvite.titleRecovery') : t('auth.acceptInvite.titleInvite') }}
+                {{
+                  isRecoveryMode
+                    ? t('auth.acceptInvite.titleRecovery')
+                    : t('auth.acceptInvite.titleInvite')
+                }}
               </h1>
               <p class="text-sm text-gray-500 dark:text-gray-400">
                 {{
@@ -96,7 +100,7 @@
               v-if="state === 'verifying'"
               class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
             >
-              {{ t('auth.acceptInvite.verifying') }}
+              {{ verifyingText }}
             </div>
 
             <form v-else @submit.prevent="submit" class="space-y-5">
@@ -183,7 +187,11 @@
                 <img width="{231}" height="{48}" src="/images/logo/beer-auth.svg" alt="Logo" />
               </router-link>
               <p class="text-center text-gray-400 dark:text-white/60">
-                {{ t('auth.acceptInvite.sideCopy') }}
+                {{
+                  isRecoveryMode
+                    ? t('auth.acceptInvite.sideCopyRecovery')
+                    : t('auth.acceptInvite.sideCopyInvite')
+                }}
               </p>
             </div>
           </div>
@@ -204,6 +212,7 @@ import { useAuthStore } from '@/stores/auth'
 
 type ViewState = 'verifying' | 'ready' | 'submitting' | 'success' | 'error'
 type LocaleOption = 'en' | 'ja'
+type LinkType = 'invite' | 'recovery'
 
 const MIN_PASSWORD_LENGTH = 6
 
@@ -245,8 +254,36 @@ const redirectPath = computed(() => {
 })
 
 const tokenHash = computed(() => readParam(route.query.token_hash) ?? readHashParam('token_hash'))
-const inviteType = computed(() => readParam(route.query.type) ?? readHashParam('type') ?? 'invite')
-const isRecoveryMode = computed(() => inviteType.value === 'recovery')
+const explicitLinkType = computed(() => readParam(route.query.type) ?? readHashParam('type'))
+const routeDefaultLinkType = computed<LinkType>(() =>
+  route.path === '/reset-password' ? 'recovery' : 'invite',
+)
+const linkType = computed<LinkType>(() => {
+  const explicitType = explicitLinkType.value
+  if (explicitType === 'invite' || explicitType === 'recovery') return explicitType
+  return routeDefaultLinkType.value
+})
+const isRecoveryMode = computed(() => linkType.value === 'recovery')
+const verifyingText = computed(() =>
+  isRecoveryMode.value
+    ? t('auth.acceptInvite.verifyingRecovery')
+    : t('auth.acceptInvite.verifyingInvite'),
+)
+const invalidOrExpiredLinkMessage = computed(() =>
+  isRecoveryMode.value
+    ? t('auth.acceptInvite.errors.invalidOrExpiredRecoveryLink')
+    : t('auth.acceptInvite.errors.invalidOrExpiredInviteLink'),
+)
+const missingSessionMessage = computed(() =>
+  isRecoveryMode.value
+    ? t('auth.acceptInvite.errors.missingRecoverySession')
+    : t('auth.acceptInvite.errors.missingInviteSession'),
+)
+const submitFailedMessage = computed(() =>
+  isRecoveryMode.value
+    ? t('auth.acceptInvite.errors.submitRecoveryFailed')
+    : t('auth.acceptInvite.errors.submitInviteFailed'),
+)
 const nextLocale = computed<LocaleOption>(() => (locale.value === 'ja' ? 'en' : 'ja'))
 const nextLocaleLabel = computed(() => t(`auth.signin.languageNames.${nextLocale.value}`))
 
@@ -258,7 +295,11 @@ async function verifyLinkAndSession() {
   errorMsg.value = ''
   state.value = 'verifying'
 
-  if (tokenHash.value && inviteType.value !== 'invite' && inviteType.value !== 'recovery') {
+  if (
+    explicitLinkType.value &&
+    explicitLinkType.value !== 'invite' &&
+    explicitLinkType.value !== 'recovery'
+  ) {
     state.value = 'error'
     errorMsg.value = t('auth.acceptInvite.errors.invalidLinkType')
     return
@@ -267,13 +308,13 @@ async function verifyLinkAndSession() {
   if (tokenHash.value) {
     const { error } = await supabase.auth.verifyOtp({
       token_hash: tokenHash.value,
-      type: isRecoveryMode.value ? 'recovery' : 'invite',
+      type: linkType.value,
     })
     if (error) {
       const { data: fallbackSession } = await supabase.auth.getSession()
       if (!fallbackSession.session?.user?.email) {
         state.value = 'error'
-        errorMsg.value = t('auth.acceptInvite.errors.invalidOrExpiredLink')
+        errorMsg.value = invalidOrExpiredLinkMessage.value
         return
       }
     }
@@ -283,8 +324,8 @@ async function verifyLinkAndSession() {
   if (sessionError || !sessionData.session?.user?.email) {
     state.value = 'error'
     errorMsg.value = tokenHash.value
-      ? t('auth.acceptInvite.errors.invalidOrExpiredLink')
-      : t('auth.acceptInvite.errors.missingSession')
+      ? invalidOrExpiredLinkMessage.value
+      : missingSessionMessage.value
     return
   }
 
@@ -331,7 +372,7 @@ async function submit() {
 
       if (error) throw error
       if (data && typeof data === 'object' && 'error' in data) {
-        throw new Error(String((data as { error?: unknown }).error ?? t('auth.acceptInvite.errors.submitFailed')))
+        throw new Error(String((data as { error?: unknown }).error ?? submitFailedMessage.value))
       }
     }
 
@@ -345,7 +386,7 @@ async function submit() {
     await router.replace(redirectPath.value)
   } catch (err) {
     state.value = 'error'
-    errorMsg.value = err instanceof Error ? err.message : t('auth.acceptInvite.errors.submitFailed')
+    errorMsg.value = err instanceof Error ? err.message : submitFailedMessage.value
   }
 }
 

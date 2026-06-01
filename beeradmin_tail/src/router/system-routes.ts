@@ -22,6 +22,16 @@ export const systemRoutes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/system-admin/tenants/new',
+    name: 'SystemAdminTenantCreate',
+    component: () => import('@/modules/system-admin/pages/SystemAdminTenantCreatePage.vue'),
+    meta: {
+      title: 'Create Tenant',
+      requiresAuth: true,
+      requiresSystemAdmin: true,
+    },
+  },
+  {
     path: '/system-admin/tenants/:tenantId',
     name: 'SystemAdminTenantDetail',
     component: () => import('@/modules/system-admin/pages/SystemAdminTenantDetailPage.vue'),

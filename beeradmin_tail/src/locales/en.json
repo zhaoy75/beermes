@@ -2802,7 +2802,11 @@
     },
     "actions": {
       "viewTenants": "View tenants",
-      "createTenant": "Create tenant"
+      "createTenant": "Create tenant",
+      "creatingTenant": "Creating tenant...",
+      "backToTenants": "Back to tenants",
+      "inviteAdmin": "Invite admin",
+      "invitingAdmin": "Inviting..."
     },
     "filters": {
       "allStatuses": "All statuses"
@@ -2811,6 +2815,9 @@
       "users": "Users",
       "owners": "Owners",
       "createdAt": "Created at",
+      "tenantName": "Tenant name",
+      "initialAdminEmail": "Initial owner email",
+      "adminEmail": "Admin email",
       "defaultLocale": "Default locale",
       "timezone": "Timezone",
       "masterDataProfile": "Master data profile"
@@ -2823,6 +2830,24 @@
     "empty": {
       "tenants": "No tenants match the current filters.",
       "invitations": "No invitations found for this tenant."
+    },
+    "placeholders": {
+      "tenantName": "Brewery tenant name",
+      "adminEmail": "admin@example.com"
+    },
+    "feedback": {
+      "tenantCreated": "Tenant created and owner invitation prepared.",
+      "tenantCreatedWithEmailWarning": "Tenant created, but invitation email failed: {warning}",
+      "invitationCreated": "Tenant admin invitation prepared.",
+      "invitationCreatedWithEmailWarning": "Invitation was saved, but email failed: {warning}",
+      "invitationAlreadyExists": "An active invitation already exists for this email."
+    },
+    "errors": {
+      "tenantNameRequired": "Tenant name is required.",
+      "adminEmailRequired": "Admin email is required.",
+      "invalidEmail": "Enter a valid email address.",
+      "createTenantFailed": "Failed to create tenant.",
+      "inviteAdminFailed": "Failed to invite tenant admin."
     },
     "pages": {
       "home": {
@@ -2837,13 +2862,18 @@
       },
       "tenants": {
         "title": "Tenant Management",
-        "subtitle": "Review tenants, membership counts, and status from the system scope.",
+        "subtitle": "Review tenants and membership counts from the system scope.",
         "searchPlaceholder": "Search by tenant name"
+      },
+      "tenantCreate": {
+        "title": "Create tenant",
+        "subtitle": "Create a tenant and prepare the initial owner invitation."
       },
       "tenantDetail": {
         "title": "Tenant Detail",
-        "subtitle": "Read-first tenant detail in the new system-admin module boundary.",
+        "subtitle": "Limited internal tenant administration.",
         "membersTitle": "Tenant users",
+        "inviteAdminTitle": "Invite tenant admin",
         "permissionsTitle": "Function permissions",
         "settingsTitle": "Tenant settings",
         "invitationsTitle": "Invitations"

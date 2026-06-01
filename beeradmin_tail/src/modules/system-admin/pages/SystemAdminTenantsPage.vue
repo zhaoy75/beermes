@@ -12,31 +12,21 @@
             {{ t('systemAdmin.pages.tenants.subtitle') }}
           </p>
         </div>
-        <button
-          type="button"
-          disabled
-          class="rounded-lg bg-gray-200 px-4 py-2.5 text-sm font-medium text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+        <router-link
+          to="/system-admin/tenants/new"
+          class="inline-flex h-10 items-center justify-center rounded-lg bg-amber-500 px-4 text-sm font-medium text-white hover:bg-amber-600"
         >
           {{ t('systemAdmin.actions.createTenant') }}
-        </button>
+        </router-link>
       </div>
 
-      <div class="mt-6 grid gap-4 md:grid-cols-[2fr_1fr]">
+      <div class="mt-6">
         <input
           v-model="keyword"
           type="text"
           :placeholder="t('systemAdmin.pages.tenants.searchPlaceholder')"
-          class="h-11 rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs focus:border-amber-300 focus:outline-hidden focus:ring-3 focus:ring-amber-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+          class="h-11 w-full max-w-2xl rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 shadow-theme-xs focus:border-amber-300 focus:outline-hidden focus:ring-3 focus:ring-amber-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
         />
-        <select
-          v-model="status"
-          class="h-11 rounded-lg border border-gray-300 bg-transparent px-3 py-2.5 text-sm text-gray-800 shadow-theme-xs focus:border-amber-300 focus:outline-hidden focus:ring-3 focus:ring-amber-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-        >
-          <option value="">{{ t('systemAdmin.filters.allStatuses') }}</option>
-          <option value="active">{{ t('systemAdmin.status.active') }}</option>
-          <option value="suspended">{{ t('systemAdmin.status.suspended') }}</option>
-          <option value="voided">{{ t('systemAdmin.status.voided') }}</option>
-        </select>
       </div>
 
       <div v-if="store.loading" class="mt-6 text-sm text-gray-500 dark:text-gray-400">
@@ -60,7 +50,6 @@
                 {{ t('systemAdmin.fields.createdAt') }}: {{ formatDate(tenant.createdAt) }}
               </p>
             </div>
-            <TenantStatusBadge :status="tenant.status" />
           </div>
           <div class="mt-4 grid grid-cols-2 gap-3 text-sm text-gray-600 dark:text-gray-300">
             <div>
@@ -90,20 +79,17 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import SystemAdminLayout from '@/layouts/SystemAdminLayout.vue'
-import TenantStatusBadge from '@/modules/system-admin/components/TenantStatusBadge.vue'
 import { useSystemAdminStore } from '@/modules/system-admin/stores/useSystemAdminStore'
 
 const { t } = useI18n()
 const store = useSystemAdminStore()
 const keyword = ref('')
-const status = ref('')
 
 const filteredTenants = computed(() => {
   const word = keyword.value.trim().toLowerCase()
   return store.tenants.filter((tenant) => {
     const matchesWord = !word || tenant.name.toLowerCase().includes(word)
-    const matchesStatus = !status.value || tenant.status === status.value
-    return matchesWord && matchesStatus
+    return matchesWord
   })
 })
 

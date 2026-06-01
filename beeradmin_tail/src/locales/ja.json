@@ -2797,7 +2797,11 @@
     },
     "actions": {
       "viewTenants": "テナントを見る",
-      "createTenant": "テナント作成"
+      "createTenant": "テナント作成",
+      "creatingTenant": "作成中...",
+      "backToTenants": "テナント一覧へ戻る",
+      "inviteAdmin": "管理者を招待",
+      "invitingAdmin": "招待中..."
     },
     "filters": {
       "allStatuses": "すべての状態"
@@ -2806,6 +2810,9 @@
       "users": "ユーザー数",
       "owners": "オーナー数",
       "createdAt": "作成日時",
+      "tenantName": "テナント名",
+      "initialAdminEmail": "初期オーナーのメール",
+      "adminEmail": "管理者メール",
       "defaultLocale": "既定ロケール",
       "timezone": "タイムゾーン",
       "masterDataProfile": "マスタデータプロファイル"
@@ -2818,6 +2825,24 @@
     "empty": {
       "tenants": "条件に一致するテナントがありません。",
       "invitations": "このテナントに招待はありません。"
+    },
+    "placeholders": {
+      "tenantName": "ブルワリーテナント名",
+      "adminEmail": "admin@example.com"
+    },
+    "feedback": {
+      "tenantCreated": "テナントを作成し、オーナー招待を準備しました。",
+      "tenantCreatedWithEmailWarning": "テナントを作成しましたが、招待メール送信に失敗しました: {warning}",
+      "invitationCreated": "テナント管理者の招待を準備しました。",
+      "invitationCreatedWithEmailWarning": "招待を保存しましたが、メール送信に失敗しました: {warning}",
+      "invitationAlreadyExists": "このメールには有効な招待が既にあります。"
+    },
+    "errors": {
+      "tenantNameRequired": "テナント名を入力してください。",
+      "adminEmailRequired": "管理者メールを入力してください。",
+      "invalidEmail": "正しいメールアドレスを入力してください。",
+      "createTenantFailed": "テナント作成に失敗しました。",
+      "inviteAdminFailed": "テナント管理者の招待に失敗しました。"
     },
     "pages": {
       "home": {
@@ -2832,13 +2857,18 @@
       },
       "tenants": {
         "title": "テナント管理",
-        "subtitle": "システムスコープからテナント、メンバー数、状態を確認します。",
+        "subtitle": "システムスコープからテナントとメンバー数を確認します。",
         "searchPlaceholder": "テナント名で検索"
+      },
+      "tenantCreate": {
+        "title": "テナント作成",
+        "subtitle": "テナントを作成し、初期オーナー招待を準備します。"
       },
       "tenantDetail": {
         "title": "テナント詳細",
-        "subtitle": "新しい system-admin モジュール境界での読み取り中心の詳細画面です。",
+        "subtitle": "限定内部利用のテナント管理です。",
         "membersTitle": "テナントユーザー",
+        "inviteAdminTitle": "テナント管理者を招待",
         "permissionsTitle": "機能権限",
         "settingsTitle": "テナント設定",
         "invitationsTitle": "招待"

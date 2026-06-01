@@ -53,7 +53,6 @@
                 {{ t('systemAdmin.fields.users') }}: {{ tenant.userCount }}
               </div>
             </div>
-            <TenantStatusBadge :status="tenant.status" />
           </router-link>
         </div>
       </section>
@@ -78,7 +77,6 @@ import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import SystemAdminLayout from '@/layouts/SystemAdminLayout.vue'
-import TenantStatusBadge from '@/modules/system-admin/components/TenantStatusBadge.vue'
 import { useSystemAdminStore } from '@/modules/system-admin/stores/useSystemAdminStore'
 
 const { t } = useI18n()

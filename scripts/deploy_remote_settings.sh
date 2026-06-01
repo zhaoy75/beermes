@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+
+# Environment host and key path settings for scripts/deploy_remote.sh.
+# Store PEM/key file paths here, not private key contents.
+
+SSH_USER="ubuntu"
+
+TEST_HOST="ec2-54-65-177-93.ap-northeast-1.compute.amazonaws.com"
+TEST_SSH_KEY="./craftbeer.pem"
+
+PROD_HOST="craftbeer.aierp.jp"
+PROD_SSH_KEY="./production.pem"
+
+REMOTE_APP_ROOT="/var/www/vue"
+REMOTE_VERSION_FILE="/var/www/vue/version"
+
+REMOTE_DEPLOY_ROOT="/home/ubuntu/deploy/vue"
+REMOTE_CURRENT_LINK="/home/ubuntu/deploy/vue/current"
+REMOTE_RELEASE_DIR="/home/ubuntu/deploy/vue/releases"
+REMOTE_SQL_DIR="/home/ubuntu/deploy/sql_deploy"
+REMOTE_BACKUP_DIR="/home/ubuntu/deploy/backups"
+
+DB_CONTAINER="supabase-db"
+DB_USER="postgres"
+DB_NAME="postgres"
+
+# Run npm ci inside beeradmin_tail before building Vue.
+# Set to 0 only when dependencies are already available in the checkout.
+RUN_NPM_CI="1"

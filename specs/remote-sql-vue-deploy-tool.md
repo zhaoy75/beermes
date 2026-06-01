@@ -13,6 +13,13 @@
   - This file stores hostnames and PEM/key file paths.
   - It must store key paths only, never private key contents.
 
+Implementation status:
+- `scripts/deploy_remote.sh` is implemented.
+- The script runs SQL planning and Vue build from the repository checkout.
+- `--target` must match local `HEAD`; checkout the target commit before running the deploy script.
+- The first implementation uses direct `scp` into `/var/www/vue/`, matching the current manual production deploy style.
+- `REMOTE_DEPLOY_ROOT`, `REMOTE_CURRENT_LINK`, and `REMOTE_RELEASE_DIR` are configured for future staged releases, but the first implementation does not switch a remote symlink.
+
 ## CLI Contract
 Required:
 - `--target <git-commit>`
@@ -73,6 +80,8 @@ REMOTE_BACKUP_DIR="/home/ubuntu/deploy_backups"
 DB_CONTAINER="supabase-db"
 DB_USER="postgres"
 DB_NAME="postgres"
+
+RUN_NPM_CI="1"
 ```
 
 Notes:
@@ -80,6 +89,7 @@ Notes:
 - `REMOTE_CURRENT_LINK` and `REMOTE_RELEASE_DIR` live under `/home/ubuntu`; they are deployment/staging references, not the web root served by nginx.
 - Do not require nginx to serve `/var/www/vue/current`.
 - Do not commit private key material. Committing key paths such as `../production.pem` is acceptable only if those paths are developer-local and contain no secrets.
+- `RUN_NPM_CI="1"` runs `npm ci` before the Vue build. Set it to `0` only if dependencies are already prepared in the repository checkout.
 
 Host resolution:
 - `--host` wins.
@@ -157,7 +167,7 @@ scripts/export_sql_deploy_commands.sh \
 
 Important:
 - `export_sql_deploy_commands.sh` currently uses local working tree changes relative to `current`; the deploy script must ensure the checked-out tree or generated file list represents the `target` commit.
-- For fully automated deploy, prefer generating a deploy worktree at `target` and running SQL/app build from that worktree.
+- The first implementation requires the repository checkout to be at `target`; this keeps build paths predictable and makes dry-run output match the manual deploy workflow.
 
 ### 3. Vue Build
 Build command depends on `--env`:
@@ -332,7 +342,7 @@ Post-success rollback:
 - Restore `/var/www/vue` from the recorded Vue backup, or copy the previous staged release from `/home/ubuntu/vue_deploy/releases/<previous>/`.
 - Append a new version row with `status:"rollback"` if rollback automation is later implemented.
 
-## Validation Plan For The Future Script
+## Validation Plan
 - `bash -n scripts/deploy_remote.sh`
 - `scripts/deploy_remote.sh --help`
 - Dry-run test deploy:

@@ -1,0 +1,425 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(cd "$script_dir/.." && pwd)
+settings_file=${DEPLOY_SETTINGS_FILE:-"$script_dir/deploy_remote_settings.sh"}
+
+if [[ -f $settings_file ]]; then
+  # shellcheck source=scripts/deploy_remote_settings.sh
+  source "$settings_file"
+fi
+
+usage() {
+  cat <<'USAGE'
+Usage:
+  scripts/deploy_remote.sh --env test|prod --target <git-commit> [options]
+
+Required:
+  --env test|prod        Deployment environment.
+  --target <git-commit>  Target git commit to deploy.
+
+Options:
+  --current <git-commit> Current deployed version. If omitted, read from remote version file.
+  -i, --pem-file, --ssh-key <path>
+                         SSH PEM/key file override.
+  --host <hostname>      Hostname override for the selected environment.
+  --dry-run              Print actions without changing remote or local version files.
+  --yes                  Skip confirmation prompt.
+  -h, --help             Show this help.
+
+Settings:
+  scripts/deploy_remote_settings.sh is sourced when present.
+  Expected settings include TEST_HOST, TEST_SSH_KEY, PROD_HOST, PROD_SSH_KEY,
+  REMOTE_APP_ROOT, REMOTE_VERSION_FILE, REMOTE_SQL_DIR, REMOTE_BACKUP_DIR,
+  DB_CONTAINER, DB_USER, DB_NAME.
+
+Examples:
+  scripts/deploy_remote.sh --dry-run --env test --current HEAD~1 --target HEAD
+  scripts/deploy_remote.sh --env prod --current <current-sha> --target <target-sha>
+  scripts/deploy_remote.sh --env prod --target <target-sha> --pem-file ../production.pem
+USAGE
+}
+
+quote() {
+  local value=${1-}
+  printf "'"
+  printf "%s" "$value" | sed "s/'/'\\\\''/g"
+  printf "'"
+}
+
+print_command() {
+  local first=1
+  local arg
+  for arg in "$@"; do
+    if [[ $first == 1 ]]; then
+      first=0
+    else
+      printf " "
+    fi
+    quote "$arg"
+  done
+  printf "\n"
+}
+
+run_cmd() {
+  if [[ $dry_run == 1 ]]; then
+    printf "+ "
+    print_command "$@"
+    return 0
+  fi
+  "$@"
+}
+
+run_in_dir() {
+  local dir=$1
+  local arg
+  shift
+  if [[ $dry_run == 1 ]]; then
+    printf "+ (cd %s &&" "$(quote "$dir")"
+    for arg in "$@"; do
+      printf " "
+      quote "$arg"
+    done
+    printf ")\n"
+    return 0
+  fi
+  (cd "$dir" && "$@")
+}
+
+run_ssh() {
+  local remote_command=$1
+  run_cmd ssh -i "$pem_file" "$remote_target" "$remote_command"
+}
+
+run_scp() {
+  run_cmd scp -i "$pem_file" "$@"
+}
+
+json_escape() {
+  local value=${1-}
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  value=${value//$'\n'/\\n}
+  value=${value//$'\r'/\\r}
+  value=${value//$'\t'/\\t}
+  printf "%s" "$value"
+}
+
+json_deploy_row() {
+  printf '{"deployed_at":"%s","env":"%s","previous":"%s","target":"%s","sql_backup":"%s","app_backup":"%s","status":"success"}' \
+    "$(json_escape "$deployed_at")" \
+    "$(json_escape "$env_name")" \
+    "$(json_escape "$current_commit")" \
+    "$(json_escape "$target_commit")" \
+    "$(json_escape "$db_backup_path")" \
+    "$(json_escape "$app_backup_path")"
+}
+
+resolve_remote_current_version() {
+  local remote_command
+  remote_command="if [ -f $(quote "$remote_version_file") ]; then awk '/\"status\"[[:space:]]*:[[:space:]]*\"success\"/ { line = \$0 } END { if (line != \"\") print line }' $(quote "$remote_version_file") | sed -n 's/.*\"target\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p'; fi"
+  ssh -i "$pem_file" "$remote_target" "$remote_command"
+}
+
+env_name=""
+target_ref=""
+current_ref=""
+host_override=""
+pem_override=""
+dry_run=0
+yes=0
+
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --env)
+      if [[ $# -lt 2 || -z ${2-} ]]; then
+        printf "error: --env requires test or prod\n" >&2
+        usage >&2
+        exit 1
+      fi
+      env_name=$2
+      shift 2
+      ;;
+    --env=*)
+      env_name=${1#*=}
+      shift
+      ;;
+    --target)
+      if [[ $# -lt 2 || -z ${2-} ]]; then
+        printf "error: --target requires a git commit\n" >&2
+        usage >&2
+        exit 1
+      fi
+      target_ref=$2
+      shift 2
+      ;;
+    --target=*)
+      target_ref=${1#*=}
+      shift
+      ;;
+    --current)
+      if [[ $# -lt 2 || -z ${2-} ]]; then
+        printf "error: --current requires a git commit\n" >&2
+        usage >&2
+        exit 1
+      fi
+      current_ref=$2
+      shift 2
+      ;;
+    --current=*)
+      current_ref=${1#*=}
+      shift
+      ;;
+    --host)
+      if [[ $# -lt 2 || -z ${2-} ]]; then
+        printf "error: --host requires a hostname\n" >&2
+        usage >&2
+        exit 1
+      fi
+      host_override=$2
+      shift 2
+      ;;
+    --host=*)
+      host_override=${1#*=}
+      shift
+      ;;
+    -i|--pem-file|--ssh-key)
+      if [[ $# -lt 2 || -z ${2-} ]]; then
+        printf "error: %s requires a key file path\n" "$1" >&2
+        usage >&2
+        exit 1
+      fi
+      pem_override=$2
+      shift 2
+      ;;
+    --pem-file=*|--ssh-key=*)
+      pem_override=${1#*=}
+      shift
+      ;;
+    --dry-run)
+      dry_run=1
+      shift
+      ;;
+    --yes)
+      yes=1
+      shift
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      printf "error: unknown option: %s\n" "$1" >&2
+      usage >&2
+      exit 1
+      ;;
+    *)
+      printf "error: unexpected argument: %s\n" "$1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ -z $env_name || -z $target_ref ]]; then
+  usage >&2
+  exit 1
+fi
+
+case $env_name in
+  test)
+    host=${host_override:-${TEST_HOST:-}}
+    pem_file=${pem_override:-${TEST_SSH_KEY:-${SSH_KEY:-}}}
+    build_command=(npm run build:test)
+    local_version_file="$script_dir/test_version"
+    ;;
+  prod)
+    host=${host_override:-${PROD_HOST:-}}
+    pem_file=${pem_override:-${PROD_SSH_KEY:-${SSH_KEY:-}}}
+    build_command=(npm run build:prod)
+    local_version_file="$script_dir/prod_version"
+    ;;
+  *)
+    printf "error: --env must be test or prod\n" >&2
+    exit 1
+    ;;
+esac
+
+ssh_user=${SSH_USER:-ubuntu}
+remote_target="${ssh_user}@${host}"
+remote_app_root=${REMOTE_APP_ROOT:-/var/www/vue}
+remote_version_file=${REMOTE_VERSION_FILE:-/var/www/vue/version}
+remote_sql_dir=${REMOTE_SQL_DIR:-/home/ubuntu/sql_deploy}
+remote_backup_dir=${REMOTE_BACKUP_DIR:-/home/ubuntu/deploy_backups}
+db_container=${DB_CONTAINER:-supabase-db}
+db_user=${DB_USER:-postgres}
+db_name=${DB_NAME:-postgres}
+run_npm_ci=${RUN_NPM_CI:-1}
+
+if [[ -z $host ]]; then
+  printf "error: no host configured for env %s\n" "$env_name" >&2
+  exit 1
+fi
+
+if [[ -z $pem_file ]]; then
+  printf "error: no PEM/key file configured for env %s\n" "$env_name" >&2
+  exit 1
+fi
+
+if ! git -C "$repo_root" rev-parse --verify --quiet "${target_ref}^{commit}" >/dev/null; then
+  printf "error: target is not a valid commit: %s\n" "$target_ref" >&2
+  exit 1
+fi
+target_commit=$(git -C "$repo_root" rev-parse "${target_ref}^{commit}")
+target_short=$(git -C "$repo_root" rev-parse --short "$target_commit")
+repo_head=$(git -C "$repo_root" rev-parse HEAD)
+
+if [[ $repo_head != "$target_commit" ]]; then
+  printf "error: target commit must be checked out locally before deploy\n" >&2
+  printf "current HEAD: %s\n" "$repo_head" >&2
+  printf "target:       %s\n" "$target_commit" >&2
+  exit 1
+fi
+
+if [[ -z $current_ref ]]; then
+  printf "# Resolving current version from %s:%s\n" "$remote_target" "$remote_version_file"
+  current_ref=$(resolve_remote_current_version || true)
+  current_ref=${current_ref//$'\r'/}
+  current_ref=${current_ref//$'\n'/}
+  if [[ -z $current_ref ]]; then
+    printf "error: current version was not provided and could not be read from remote version file\n" >&2
+    exit 1
+  fi
+fi
+
+if ! git -C "$repo_root" rev-parse --verify --quiet "${current_ref}^{commit}" >/dev/null; then
+  printf "error: current version is not a valid commit: %s\n" "$current_ref" >&2
+  exit 1
+fi
+current_commit=$(git -C "$repo_root" rev-parse "${current_ref}^{commit}")
+current_short=$(git -C "$repo_root" rev-parse --short "$current_commit")
+
+if [[ $current_commit == "$target_commit" ]]; then
+  printf "error: current and target versions are the same: %s\n" "$target_commit" >&2
+  exit 1
+fi
+
+sql_files=$(git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- '*.sql' '*.SQL')
+timestamp=$(TZ=Asia/Tokyo date +"%Y%m%dT%H%M%S%z")
+deployed_at=$(TZ=Asia/Tokyo date +"%Y-%m-%dT%H:%M:%S%z")
+backup_dir="${remote_backup_dir%/}/${env_name}/${timestamp}_${current_short}_to_${target_short}"
+db_backup_path="${backup_dir}/db_${current_short}.dump"
+app_backup_path="${backup_dir}/vue_${current_short}.tgz"
+deploy_source_dir=$repo_root
+
+printf "# Deploy target\n"
+printf "# - env: %s\n" "$env_name"
+printf "# - host: %s\n" "$host"
+printf "# - current: %s\n" "$current_commit"
+printf "# - target: %s\n" "$target_commit"
+printf "# - build: %s\n" "${build_command[*]}"
+printf "# - remote app root: %s\n" "$remote_app_root"
+printf "# - remote version file: %s\n" "$remote_version_file"
+printf "# - remote backup dir: %s\n" "$backup_dir"
+printf "\n"
+
+if [[ -z $sql_files ]]; then
+  printf "# SQL files changed between current and target\n"
+  printf "# - none\n"
+else
+  printf "# SQL files changed between current and target\n"
+  printf "%s\n" "$sql_files" | sed 's/^/# - /'
+  printf "\n"
+  printf "# SQL command preview from export_sql_deploy_commands.sh\n"
+  (
+    cd "$deploy_source_dir"
+    SSH_USER="$ssh_user" \
+    DB_CONTAINER="$db_container" \
+    DB_USER="$db_user" \
+    DB_NAME="$db_name" \
+      "$script_dir/export_sql_deploy_commands.sh" \
+        --pem-file "$pem_file" \
+        "$current_commit" \
+        "$host" \
+        "$remote_sql_dir"
+  )
+fi
+
+if [[ $dry_run != 1 && $yes != 1 ]]; then
+  printf "\nDeploy %s -> %s to %s (%s)? [y/N] " "$current_short" "$target_short" "$env_name" "$host"
+  read -r answer
+  case $answer in
+    y|Y|yes|YES)
+      ;;
+    *)
+      printf "aborted\n"
+      exit 1
+      ;;
+  esac
+fi
+
+printf "\n# Build Vue app\n"
+if [[ $run_npm_ci == 1 ]]; then
+  run_in_dir "$deploy_source_dir/beeradmin_tail" npm ci
+fi
+run_in_dir "$deploy_source_dir/beeradmin_tail" "${build_command[@]}"
+
+printf "\n# Remote backup\n"
+run_ssh "mkdir -p $(quote "$backup_dir")"
+run_ssh "docker exec -t $(quote "$db_container") pg_dump -U $(quote "$db_user") -Fc $(quote "$db_name") > $(quote "$db_backup_path")"
+run_ssh "tar -czf $(quote "$app_backup_path") -C $(quote "$remote_app_root") ."
+
+printf "\n# Apply SQL\n"
+if [[ -z $sql_files ]]; then
+  printf "# No SQL files to apply\n"
+else
+  while IFS= read -r sql_file; do
+    [[ -z $sql_file ]] && continue
+    local_sql_file="$deploy_source_dir/$sql_file"
+    remote_sql_file="${remote_sql_dir%/}/$sql_file"
+    remote_sql_parent=${remote_sql_file%/*}
+    run_ssh "mkdir -p $(quote "$remote_sql_parent")"
+    run_scp "$local_sql_file" "${remote_target}:$remote_sql_file"
+    run_ssh "docker exec -i $(quote "$db_container") psql -v ON_ERROR_STOP=1 -U $(quote "$db_user") -d $(quote "$db_name") < $(quote "$remote_sql_file")"
+  done <<< "$sql_files"
+fi
+
+printf "\n# Deploy Vue app\n"
+dist_dir="$deploy_source_dir/beeradmin_tail/dist"
+if [[ $dry_run == 1 ]]; then
+  printf "+ scp -i %s -r %s/* %s\n" \
+    "$(quote "$pem_file")" \
+    "$(quote "$dist_dir")" \
+    "$(quote "${remote_target}:${remote_app_root%/}/")"
+else
+  shopt -s nullglob
+  dist_items=("$dist_dir"/*)
+  shopt -u nullglob
+  if [[ ${#dist_items[@]} -eq 0 ]]; then
+    printf "error: Vue build output is empty: %s\n" "$dist_dir" >&2
+    exit 1
+  fi
+  run_scp -r "${dist_items[@]}" "${remote_target}:${remote_app_root%/}/"
+fi
+
+version_row=$(json_deploy_row)
+remote_version_parent=${remote_version_file%/*}
+
+printf "\n# Update version files\n"
+run_ssh "mkdir -p $(quote "$remote_version_parent") && printf '%s\n' $(quote "$version_row") >> $(quote "$remote_version_file")"
+if [[ $dry_run == 1 ]]; then
+  printf "+ append local version row to %s\n" "$(quote "$local_version_file")"
+  printf "# %s\n" "$version_row"
+else
+  printf "%s\n" "$version_row" >> "$local_version_file"
+fi
+
+printf "\n# Deploy completed\n"
+printf "# - db backup: %s\n" "$db_backup_path"
+printf "# - app backup: %s\n" "$app_backup_path"
+printf "# - version row: %s\n" "$version_row"

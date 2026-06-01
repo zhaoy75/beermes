@@ -2801,7 +2801,8 @@
       "creatingTenant": "作成中...",
       "backToTenants": "テナント一覧へ戻る",
       "inviteAdmin": "管理者を招待",
-      "invitingAdmin": "招待中..."
+      "invitingAdmin": "招待中...",
+      "openTenant": "開く"
     },
     "filters": {
       "allStatuses": "すべての状態"
@@ -2810,7 +2811,13 @@
       "users": "ユーザー数",
       "owners": "オーナー数",
       "createdAt": "作成日時",
+      "updatedAt": "更新日時",
       "tenantName": "テナント名",
+      "tenantCode": "テナントコード",
+      "billingRank": "課金ランク",
+      "industry": "業界",
+      "status": "状態",
+      "rank": "ランク",
       "initialAdminEmail": "初期オーナーのメール",
       "adminEmail": "管理者メール",
       "defaultLocale": "既定ロケール",
@@ -2821,6 +2828,12 @@
       "active": "有効",
       "suspended": "停止",
       "voided": "無効"
+    },
+    "billingRanks": {
+      "free": "無料",
+      "standard": "標準",
+      "premium": "プレミアム",
+      "enterprise": "エンタープライズ"
     },
     "empty": {
       "tenants": "条件に一致するテナントがありません。",
@@ -2858,7 +2871,7 @@
       "tenants": {
         "title": "テナント管理",
         "subtitle": "システムスコープからテナントとメンバー数を確認します。",
-        "searchPlaceholder": "テナント名で検索"
+        "searchPlaceholder": "テナント名、コード、状態、ランク、業界で検索"
       },
       "tenantCreate": {
         "title": "テナント作成",

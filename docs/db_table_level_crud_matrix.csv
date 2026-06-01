@@ -41,6 +41,6 @@ public.registry_def,9 fields; source: registry_def.sql,R,R,R,R,R,R,R,R,R,R,R,R,R
 public.tax_reports,11 fields; source: taxreport.sql,,,,,,,,,R,R,R,,,,,
 public.tenant_invitations,11 fields; source: tenant_invitations.sql,,,,,,,,,,,,,,,,
 public.tenant_members,6 fields; source: tenant.sql,,,,,,,,,,,,,,,,
-public.tenants,4 fields; source: tenant.sql,,,,,,,,,,,,,,,,
+public.tenants,10 fields; source: tenant.sql,,,,,,,,,,,,,,,,
 public.type_closure,6 fields; source: type_def.sql,CRD,R,,,,,,,,,,,,R,R,CRD
 public.type_def,18 fields; source: type_def.sql,CRUD,R,,,,,,,,,,,,R,R,CRUD

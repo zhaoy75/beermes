@@ -5,8 +5,14 @@ exception when duplicate_object then null; end $$;
 create table if not exists tenants (
   id uuid primary key default gen_random_uuid(),
   name text not null unique,
+  tenant_code text,
+  billing_rank text default 'standard',
+  industry_id uuid null references public.industry(industry_id) on delete set null,
+  status text,
+  rank integer,
   meta jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  updated_at timestamptz default now()
 );
 
 create table if not exists tenant_members (
@@ -23,6 +29,28 @@ create index if not exists idx_tenant_members_tenant_role on tenant_members(tena
 
 alter table tenants
   add column if not exists meta jsonb not null default '{}'::jsonb;
+
+alter table tenants
+  add column if not exists tenant_code text,
+  add column if not exists billing_rank text default 'standard',
+  add column if not exists industry_id uuid null,
+  add column if not exists status text,
+  add column if not exists rank integer,
+  add column if not exists updated_at timestamptz default now();
+
+alter table tenants
+  alter column billing_rank set default 'standard',
+  alter column updated_at set default now();
+
+do $$ begin
+  alter table tenants
+    add constraint tenants_industry_id_fkey
+    foreign key (industry_id) references public.industry(industry_id) on delete set null;
+exception when duplicate_object then null; end $$;
+
+create unique index if not exists uq_tenants_tenant_code
+  on tenants(tenant_code)
+  where tenant_code is not null;
 
 alter table tenant_members
   add column if not exists meta jsonb not null default '{}'::jsonb;

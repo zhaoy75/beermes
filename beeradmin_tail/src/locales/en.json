@@ -2806,7 +2806,8 @@
       "creatingTenant": "Creating tenant...",
       "backToTenants": "Back to tenants",
       "inviteAdmin": "Invite admin",
-      "invitingAdmin": "Inviting..."
+      "invitingAdmin": "Inviting...",
+      "openTenant": "Open"
     },
     "filters": {
       "allStatuses": "All statuses"
@@ -2815,7 +2816,13 @@
       "users": "Users",
       "owners": "Owners",
       "createdAt": "Created at",
+      "updatedAt": "Updated at",
       "tenantName": "Tenant name",
+      "tenantCode": "Tenant code",
+      "billingRank": "Billing rank",
+      "industry": "Industry",
+      "status": "Status",
+      "rank": "Rank",
       "initialAdminEmail": "Initial owner email",
       "adminEmail": "Admin email",
       "defaultLocale": "Default locale",
@@ -2826,6 +2833,12 @@
       "active": "Active",
       "suspended": "Suspended",
       "voided": "Voided"
+    },
+    "billingRanks": {
+      "free": "Free",
+      "standard": "Standard",
+      "premium": "Premium",
+      "enterprise": "Enterprise"
     },
     "empty": {
       "tenants": "No tenants match the current filters.",
@@ -2863,7 +2876,7 @@
       "tenants": {
         "title": "Tenant Management",
         "subtitle": "Review tenants and membership counts from the system scope.",
-        "searchPlaceholder": "Search by tenant name"
+        "searchPlaceholder": "Search by tenant name, code, status, rank, or industry"
       },
       "tenantCreate": {
         "title": "Create tenant",

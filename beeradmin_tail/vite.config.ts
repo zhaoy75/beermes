@@ -20,8 +20,8 @@ export default defineConfig({
     },
   },
   build: {
-    minify: false,
-    cssMinify: false,
+    minify: true,
+    cssMinify: true,
     sourcemap: true,
     chunkSizeWarningLimit: 1200,
     rollupOptions: {

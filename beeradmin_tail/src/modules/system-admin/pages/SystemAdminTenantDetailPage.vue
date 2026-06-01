@@ -5,7 +5,10 @@
     <div v-if="store.loading" class="text-sm text-gray-500 dark:text-gray-400">
       {{ t('common.loading') }}
     </div>
-    <div v-else-if="store.error" class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">
+    <div
+      v-else-if="store.error"
+      class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300"
+    >
       {{ store.error }}
     </div>
     <template v-else-if="detail">
@@ -21,31 +24,55 @@
         {{ createNotice.message }}
       </div>
 
-      <section class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
+      <section
+        class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900"
+      >
         <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <div class="flex items-center gap-3">
-              <h3 class="text-lg font-semibold text-gray-900 dark:text-white">{{ detail.tenant.name }}</h3>
+              <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
+                {{ detail.tenant.name }}
+              </h3>
             </div>
             <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
               {{ t('systemAdmin.pages.tenantDetail.subtitle') }}
             </p>
           </div>
-          <div class="grid grid-cols-2 gap-3 text-sm">
-            <div class="rounded-xl bg-gray-50 px-4 py-3 dark:bg-gray-800">
-              <div class="text-xs text-gray-500 dark:text-gray-400">{{ t('systemAdmin.fields.users') }}</div>
-              <div class="mt-1 font-semibold text-gray-900 dark:text-white">{{ detail.tenant.userCount }}</div>
+          <div class="flex gap-6 text-sm">
+            <div>
+              <div class="text-xs text-gray-500 dark:text-gray-400">
+                {{ t('systemAdmin.fields.users') }}
+              </div>
+              <div class="mt-1 font-semibold text-gray-900 dark:text-white">
+                {{ detail.tenant.userCount }}
+              </div>
             </div>
-            <div class="rounded-xl bg-gray-50 px-4 py-3 dark:bg-gray-800">
-              <div class="text-xs text-gray-500 dark:text-gray-400">{{ t('systemAdmin.fields.owners') }}</div>
-              <div class="mt-1 font-semibold text-gray-900 dark:text-white">{{ detail.tenant.ownerCount }}</div>
+            <div>
+              <div class="text-xs text-gray-500 dark:text-gray-400">
+                {{ t('systemAdmin.fields.owners') }}
+              </div>
+              <div class="mt-1 font-semibold text-gray-900 dark:text-white">
+                {{ detail.tenant.ownerCount }}
+              </div>
             </div>
           </div>
         </div>
+        <dl
+          class="mt-5 grid gap-x-6 gap-y-4 border-t border-gray-100 pt-5 text-sm dark:border-gray-800 sm:grid-cols-2 xl:grid-cols-4"
+        >
+          <div v-for="item in tenantMetaItems" :key="item.key">
+            <dt class="text-xs text-gray-500 dark:text-gray-400">{{ item.label }}</dt>
+            <dd class="mt-1 break-words font-medium text-gray-900 dark:text-white">
+              {{ item.value }}
+            </dd>
+          </div>
+        </dl>
       </section>
 
       <div class="mt-6 grid gap-6 xl:grid-cols-[1.1fr_1fr]">
-        <section class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
+        <section
+          class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900"
+        >
           <h4 class="text-base font-semibold text-gray-900 dark:text-white">
             {{ t('systemAdmin.pages.tenantDetail.membersTitle') }}
           </h4>
@@ -56,15 +83,21 @@
               class="flex items-center justify-between gap-4 rounded-xl border border-gray-200 px-4 py-3 dark:border-gray-800"
             >
               <div>
-                <div class="font-medium text-gray-900 dark:text-white">{{ member.displayName }}</div>
-                <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ member.email || member.userId }}</div>
+                <div class="font-medium text-gray-900 dark:text-white">
+                  {{ member.displayName }}
+                </div>
+                <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  {{ member.email || member.userId }}
+                </div>
               </div>
               <div class="text-sm text-gray-600 dark:text-gray-300">{{ member.role }}</div>
             </div>
           </div>
         </section>
 
-        <section class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
+        <section
+          class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900"
+        >
           <h4 class="text-base font-semibold text-gray-900 dark:text-white">
             {{ t('systemAdmin.pages.tenantDetail.inviteAdminTitle') }}
           </h4>
@@ -98,18 +131,27 @@
               :disabled="store.saving"
               class="inline-flex h-10 items-center justify-center rounded-lg bg-amber-500 px-4 text-sm font-medium text-white hover:bg-amber-600 disabled:cursor-not-allowed disabled:bg-amber-300"
             >
-              {{ store.saving ? t('systemAdmin.actions.invitingAdmin') : t('systemAdmin.actions.inviteAdmin') }}
+              {{
+                store.saving
+                  ? t('systemAdmin.actions.invitingAdmin')
+                  : t('systemAdmin.actions.inviteAdmin')
+              }}
             </button>
           </form>
         </section>
       </div>
 
       <div class="mt-6 grid gap-6">
-        <section class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
+        <section
+          class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900"
+        >
           <h4 class="text-base font-semibold text-gray-900 dark:text-white">
             {{ t('systemAdmin.pages.tenantDetail.invitationsTitle') }}
           </h4>
-          <div v-if="detail.invitations.length === 0" class="mt-4 text-sm text-gray-500 dark:text-gray-400">
+          <div
+            v-if="detail.invitations.length === 0"
+            class="mt-4 text-sm text-gray-500 dark:text-gray-400"
+          >
             {{ t('systemAdmin.empty.invitations') }}
           </div>
           <div v-else class="mt-4 space-y-3">
@@ -141,16 +183,61 @@ import { useSystemAdminStore } from '@/modules/system-admin/stores/useSystemAdmi
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const route = useRoute()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const store = useSystemAdminStore()
 
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
 const detail = computed(() => store.currentTenant)
-const pageTitle = computed(() => detail.value?.tenant.name ?? t('systemAdmin.pages.tenantDetail.title'))
+const pageTitle = computed(
+  () => detail.value?.tenant.name ?? t('systemAdmin.pages.tenantDetail.title'),
+)
 const inviteEmail = ref('')
 const inviteError = ref('')
 const inviteSuccess = ref('')
 const createNotice = ref<{ kind: 'success' | 'warning'; message: string } | null>(null)
+
+const tenantMetaItems = computed(() => {
+  const tenant = detail.value?.tenant
+  if (!tenant) return []
+
+  return [
+    {
+      key: 'tenantCode',
+      label: t('systemAdmin.fields.tenantCode'),
+      value: formatText(tenant.tenantCode),
+    },
+    {
+      key: 'billingRank',
+      label: t('systemAdmin.fields.billingRank'),
+      value: formatBillingRank(tenant.billingRank),
+    },
+    {
+      key: 'status',
+      label: t('systemAdmin.fields.status'),
+      value: formatStatus(tenant.status),
+    },
+    {
+      key: 'rank',
+      label: t('systemAdmin.fields.rank'),
+      value: formatNumber(tenant.rank),
+    },
+    {
+      key: 'industry',
+      label: t('systemAdmin.fields.industry'),
+      value: formatText(tenant.industryName ?? tenant.industryId),
+    },
+    {
+      key: 'createdAt',
+      label: t('systemAdmin.fields.createdAt'),
+      value: formatDate(tenant.createdAt),
+    },
+    {
+      key: 'updatedAt',
+      label: t('systemAdmin.fields.updatedAt'),
+      value: formatDate(tenant.updatedAt),
+    },
+  ]
+})
 
 async function load() {
   if (!tenantId.value) return
@@ -182,6 +269,34 @@ function validateInvite() {
   return ''
 }
 
+function formatText(value: string | number | null | undefined) {
+  if (value === null || value === undefined || value === '') return '-'
+  return String(value)
+}
+
+function formatNumber(value: number | null | undefined) {
+  return value === null || value === undefined ? '-' : String(value)
+}
+
+function formatDate(value: string | null) {
+  if (!value) return '-'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '-'
+  return date.toLocaleString()
+}
+
+function formatBillingRank(value: string | null) {
+  if (!value) return '-'
+  const key = `systemAdmin.billingRanks.${value}`
+  return te(key) ? t(key) : value
+}
+
+function formatStatus(value: string | null) {
+  if (!value) return '-'
+  const key = `systemAdmin.status.${value}`
+  return te(key) ? t(key) : value
+}
+
 async function submitInvite() {
   inviteError.value = ''
   inviteSuccess.value = ''
@@ -207,7 +322,8 @@ async function submitInvite() {
       inviteSuccess.value = t('systemAdmin.feedback.invitationCreated')
     }
   } catch (err) {
-    inviteError.value = err instanceof Error ? err.message : t('systemAdmin.errors.inviteAdminFailed')
+    inviteError.value =
+      err instanceof Error ? err.message : t('systemAdmin.errors.inviteAdminFailed')
   }
 }
 </script>

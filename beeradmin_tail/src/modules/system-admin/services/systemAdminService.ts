@@ -4,7 +4,13 @@ export type SystemAdminTenantSummary = {
   id: string
   name: string
   tenantCode: string | null
+  billingRank: string | null
+  industryId: string | null
+  industryName: string | null
+  status: string | null
+  rank: number | null
   createdAt: string | null
+  updatedAt: string | null
   ownerCount: number
   userCount: number
 }
@@ -57,7 +63,18 @@ export type SystemAdminInviteTenantAdminResult = {
 type TenantRow = {
   id: string
   name: string
+  tenant_code: string | null
+  billing_rank: string | null
+  industry_id: string | null
+  status: string | null
+  rank: number | null
   created_at: string | null
+  updated_at: string | null
+}
+
+type IndustryRow = {
+  industry_id: string
+  name: string | null
 }
 
 type TenantMemberRow = {
@@ -76,15 +93,41 @@ type TenantInvitationRow = {
   invited_at: string | null
 }
 
-function deriveTenantSummary(tenant: TenantRow, members: TenantMemberRow[]): SystemAdminTenantSummary {
+function deriveTenantSummary(
+  tenant: TenantRow,
+  members: TenantMemberRow[],
+  industryName: string | null = null,
+): SystemAdminTenantSummary {
   return {
     id: tenant.id,
     name: tenant.name,
-    tenantCode: null,
+    tenantCode: tenant.tenant_code,
+    billingRank: tenant.billing_rank,
+    industryId: tenant.industry_id,
+    industryName,
+    status: tenant.status,
+    rank: tenant.rank,
     createdAt: tenant.created_at,
+    updatedAt: tenant.updated_at,
     ownerCount: members.filter((item) => item.role === 'owner').length,
     userCount: members.length,
   }
+}
+
+async function loadIndustryNameMap(industryIds: Array<string | null | undefined>) {
+  const uniqueIds = Array.from(new Set(industryIds.filter((id): id is string => Boolean(id))))
+  if (uniqueIds.length === 0) return new Map<string, string>()
+
+  const { data, error } = await supabase
+    .from('industry')
+    .select('industry_id, name')
+    .in('industry_id', uniqueIds)
+
+  if (error) return new Map<string, string>()
+
+  return new Map(
+    ((data ?? []) as IndustryRow[]).map((row) => [row.industry_id, row.name ?? row.industry_id]),
+  )
 }
 
 async function readFunctionErrorMessage(err: unknown) {
@@ -104,7 +147,10 @@ async function readFunctionErrorMessage(err: unknown) {
   return null
 }
 
-async function invokeSystemAdminAction<T>(action: string, payload: Record<string, unknown>): Promise<T> {
+async function invokeSystemAdminAction<T>(
+  action: string,
+  payload: Record<string, unknown>,
+): Promise<T> {
   const { data, error } = await supabase.functions.invoke('system-admin-action', {
     body: { action, payload },
   })
@@ -127,7 +173,9 @@ async function resolveUserEmail(userId: string) {
 export async function listSystemAdminTenants() {
   const { data: tenantData, error: tenantError } = await supabase
     .from('tenants')
-    .select('id, name, created_at')
+    .select(
+      'id, name, tenant_code, billing_rank, industry_id, status, rank, created_at, updated_at',
+    )
     .order('created_at', { ascending: false })
   if (tenantError) throw tenantError
 
@@ -136,23 +184,32 @@ export async function listSystemAdminTenants() {
     .select('tenant_id, user_id, role, created_at')
   if (memberError) throw memberError
 
+  const tenantRows = (tenantData ?? []) as TenantRow[]
   const members = (memberData ?? []) as TenantMemberRow[]
-  return ((tenantData ?? []) as TenantRow[]).map((tenant) =>
+  const industryNames = await loadIndustryNameMap(tenantRows.map((row) => row.industry_id))
+
+  return tenantRows.map((tenant) =>
     deriveTenantSummary(
       tenant,
       members.filter((item) => item.tenant_id === tenant.id),
+      tenant.industry_id ? (industryNames.get(tenant.industry_id) ?? null) : null,
     ),
   )
 }
 
-export async function getSystemAdminTenantDetail(tenantId: string): Promise<SystemAdminTenantDetail> {
+export async function getSystemAdminTenantDetail(
+  tenantId: string,
+): Promise<SystemAdminTenantDetail> {
   const { data: tenantData, error: tenantError } = await supabase
     .from('tenants')
-    .select('id, name, created_at')
+    .select(
+      'id, name, tenant_code, billing_rank, industry_id, status, rank, created_at, updated_at',
+    )
     .eq('id', tenantId)
     .maybeSingle()
   if (tenantError) throw tenantError
   if (!tenantData) throw new Error('Tenant not found.')
+  const tenantRow = tenantData as TenantRow
 
   const { data: memberData, error: memberError } = await supabase
     .from('tenant_members')
@@ -188,8 +245,14 @@ export async function getSystemAdminTenantDetail(tenantId: string): Promise<Syst
     }),
   )
 
+  const industryNames = await loadIndustryNameMap([tenantRow.industry_id])
+
   return {
-    tenant: deriveTenantSummary(tenantData as TenantRow, (memberData ?? []) as TenantMemberRow[]),
+    tenant: deriveTenantSummary(
+      tenantRow,
+      (memberData ?? []) as TenantMemberRow[],
+      tenantRow.industry_id ? (industryNames.get(tenantRow.industry_id) ?? null) : null,
+    ),
     members,
     invitations,
   }

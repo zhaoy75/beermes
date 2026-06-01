@@ -2,7 +2,9 @@
   <SystemAdminLayout>
     <PageBreadcrumb :pageTitle="t('systemAdmin.pages.tenants.title')" />
 
-    <section class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
+    <section
+      class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900"
+    >
       <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h3 class="text-lg font-semibold text-gray-800 dark:text-white/90">
@@ -32,40 +34,90 @@
       <div v-if="store.loading" class="mt-6 text-sm text-gray-500 dark:text-gray-400">
         {{ t('common.loading') }}
       </div>
-      <div v-else-if="store.error" class="mt-6 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">
+      <div
+        v-else-if="store.error"
+        class="mt-6 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300"
+      >
         {{ store.error }}
       </div>
 
-      <div v-else class="mt-6 grid gap-4 lg:grid-cols-2">
-        <router-link
-          v-for="tenant in filteredTenants"
-          :key="tenant.id"
-          :to="`/system-admin/tenants/${tenant.id}`"
-          class="rounded-2xl border border-gray-200 p-5 transition hover:border-amber-300 hover:bg-amber-50/40 dark:border-gray-800 dark:hover:border-amber-900/40 dark:hover:bg-white/[0.02]"
-        >
-          <div class="flex items-start justify-between gap-4">
-            <div>
-              <h4 class="text-base font-semibold text-gray-900 dark:text-white">{{ tenant.name }}</h4>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {{ t('systemAdmin.fields.createdAt') }}: {{ formatDate(tenant.createdAt) }}
-              </p>
-            </div>
-          </div>
-          <div class="mt-4 grid grid-cols-2 gap-3 text-sm text-gray-600 dark:text-gray-300">
-            <div>
-              <div class="text-xs text-gray-500 dark:text-gray-400">{{ t('systemAdmin.fields.users') }}</div>
-              <div class="mt-1 font-medium">{{ tenant.userCount }}</div>
-            </div>
-            <div>
-              <div class="text-xs text-gray-500 dark:text-gray-400">{{ t('systemAdmin.fields.owners') }}</div>
-              <div class="mt-1 font-medium">{{ tenant.ownerCount }}</div>
-            </div>
-          </div>
-        </router-link>
+      <div
+        v-else-if="filteredTenants.length > 0"
+        class="mt-6 overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800"
+      >
+        <table class="min-w-full divide-y divide-gray-200 text-xs dark:divide-gray-800">
+          <thead
+            class="bg-gray-50 text-xs uppercase text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+          >
+            <tr>
+              <th scope="col" class="px-4 py-3 text-left font-medium">
+                {{ t('systemAdmin.fields.tenantName') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-left font-medium">
+                {{ t('systemAdmin.fields.tenantCode') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-left font-medium">
+                {{ t('systemAdmin.fields.billingRank') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-left font-medium">
+                {{ t('systemAdmin.fields.status') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-left font-medium">
+                {{ t('systemAdmin.fields.rank') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-left font-medium">
+                {{ t('systemAdmin.fields.industry') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-right font-medium">
+                {{ t('systemAdmin.fields.users') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-left font-medium">
+                {{ t('systemAdmin.fields.createdAt') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-left font-medium">
+                {{ t('systemAdmin.fields.updatedAt') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-right font-medium">
+                {{ t('common.actions') }}
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 bg-white dark:divide-gray-800 dark:bg-gray-900">
+            <tr
+              v-for="tenant in filteredTenants"
+              :key="tenant.id"
+              class="text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.03]"
+            >
+              <td class="whitespace-nowrap px-4 py-3 font-medium text-gray-900 dark:text-white">
+                {{ tenant.name }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3">{{ formatText(tenant.tenantCode) }}</td>
+              <td class="whitespace-nowrap px-4 py-3">
+                {{ formatBillingRank(tenant.billingRank) }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3">{{ formatStatus(tenant.status) }}</td>
+              <td class="whitespace-nowrap px-4 py-3">{{ formatNumber(tenant.rank) }}</td>
+              <td class="whitespace-nowrap px-4 py-3">
+                {{ formatText(tenant.industryName ?? tenant.industryId) }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-right">{{ tenant.userCount }}</td>
+              <td class="whitespace-nowrap px-4 py-3">{{ formatDate(tenant.createdAt) }}</td>
+              <td class="whitespace-nowrap px-4 py-3">{{ formatDate(tenant.updatedAt) }}</td>
+              <td class="whitespace-nowrap px-4 py-3 text-right">
+                <router-link
+                  :to="`/system-admin/tenants/${tenant.id}`"
+                  class="font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
+                >
+                  {{ t('systemAdmin.actions.openTenant') }}
+                </router-link>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       <div
-        v-if="!store.loading && !store.error && filteredTenants.length === 0"
+        v-else
         class="mt-6 rounded-xl border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400"
       >
         {{ t('systemAdmin.empty.tenants') }}
@@ -81,21 +133,56 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import SystemAdminLayout from '@/layouts/SystemAdminLayout.vue'
 import { useSystemAdminStore } from '@/modules/system-admin/stores/useSystemAdminStore'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const store = useSystemAdminStore()
 const keyword = ref('')
 
 const filteredTenants = computed(() => {
   const word = keyword.value.trim().toLowerCase()
   return store.tenants.filter((tenant) => {
-    const matchesWord = !word || tenant.name.toLowerCase().includes(word)
-    return matchesWord
+    if (!word) return true
+    return [
+      tenant.name,
+      tenant.tenantCode,
+      tenant.billingRank,
+      tenant.status,
+      tenant.rank,
+      tenant.industryName,
+      tenant.industryId,
+    ].some((value) =>
+      String(value ?? '')
+        .toLowerCase()
+        .includes(word),
+    )
   })
 })
 
+function formatText(value: string | number | null | undefined) {
+  if (value === null || value === undefined || value === '') return '-'
+  return String(value)
+}
+
+function formatNumber(value: number | null | undefined) {
+  return value === null || value === undefined ? '-' : String(value)
+}
+
 function formatDate(value: string | null) {
   if (!value) return '-'
-  return new Date(value).toLocaleString()
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '-'
+  return date.toLocaleString()
+}
+
+function formatBillingRank(value: string | null) {
+  if (!value) return '-'
+  const key = `systemAdmin.billingRanks.${value}`
+  return te(key) ? t(key) : value
+}
+
+function formatStatus(value: string | null) {
+  if (!value) return '-'
+  const key = `systemAdmin.status.${value}`
+  return te(key) ? t(key) : value
 }
 
 onMounted(() => {

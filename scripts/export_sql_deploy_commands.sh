@@ -4,12 +4,17 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 Usage:
-  scripts/export_sql_deploy_commands.sh <git-hash> <ec2-public-ip> [remote-dir]
+  scripts/export_sql_deploy_commands.sh [options] <git-hash> <ec2-public-ip> [remote-dir]
 
 Arguments:
   git-hash       Base commit/hash used by git diff.
   ec2-public-ip  EC2 public IP or DNS name used for scp/ssh.
   remote-dir     Server directory for copied SQL files. Default: /home/ubuntu/sql_deploy
+
+Options:
+  -i, --pem-file, --ssh-key <pem-file>
+                SSH PEM/key file path. Overrides SSH_KEY.
+  -h, --help    Show this help.
 
 Environment:
   SSH_KEY       SSH key path. Default: craftbeer.pem
@@ -20,6 +25,7 @@ Environment:
 
 Examples:
   scripts/export_sql_deploy_commands.sh 6967546d2925acaafcbbde34ee6b52778064b5b3 1.2.3.4
+  scripts/export_sql_deploy_commands.sh --pem-file ~/.ssh/craftbeer.pem 6967546d2925acaafcbbde34ee6b52778064b5b3 1.2.3.4
   SSH_KEY=craftbeer.pem scripts/export_sql_deploy_commands.sh 6967546d2925acaafcbbde34ee6b52778064b5b3 ec2-1-2-3-4.ap-northeast-1.compute.amazonaws.com /home/ubuntu/sql_deploy
 USAGE
 }
@@ -31,10 +37,46 @@ quote() {
   printf "'"
 }
 
-if [[ ${1-} == "-h" || ${1-} == "--help" ]]; then
-  usage
-  exit 0
-fi
+ssh_key=${SSH_KEY:-"craftbeer.pem"}
+
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    -i|--pem-file|--ssh-key)
+      if [[ $# -lt 2 || -z ${2-} ]]; then
+        printf "error: %s requires a pem file path\n" "$1" >&2
+        usage >&2
+        exit 1
+      fi
+      ssh_key=$2
+      shift 2
+      ;;
+    --pem-file=*|--ssh-key=*)
+      ssh_key=${1#*=}
+      if [[ -z $ssh_key ]]; then
+        printf "error: %s requires a pem file path\n" "${1%%=*}" >&2
+        usage >&2
+        exit 1
+      fi
+      shift
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      printf "error: unknown option: %s\n" "$1" >&2
+      usage >&2
+      exit 1
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
   usage >&2
@@ -44,7 +86,6 @@ fi
 base_hash=$1
 ec2_public_ip=$2
 remote_dir=${3:-"/home/ubuntu/sql_deploy"}
-ssh_key=${SSH_KEY:-"craftbeer.pem"}
 ssh_user=${SSH_USER:-"ubuntu"}
 remote_target="${ssh_user}@${ec2_public_ip}"
 db_container=${DB_CONTAINER:-"supabase-db"}

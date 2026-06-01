@@ -1,50 +1,63 @@
 # Current Task
 
 ## Goal
-- Remove the Vite/esbuild CSS minification warnings caused by invalid generated scrollbar selectors.
+- Implement the remote deploy tool described in `specs/remote-sql-vue-deploy-tool.md`.
 
 ## Scope
-- Update the Tailwind custom scrollbar utilities in `beeradmin_tail/src/assets/main.css`.
-- Replace nested pseudo-element rules inside `@utility` with normal CSS utility classes.
-- Preserve the existing `no-scrollbar` and `custom-scrollbar` class behavior.
+- Add `scripts/deploy_remote.sh` to deploy SQL changes and Vue static files to test or production.
+- Add `scripts/deploy_remote_settings.sh` for environment hostnames, PEM/key file paths, and remote defaults.
+- Add local version history files:
+  - `scripts/test_version`
+  - `scripts/prod_version`
+- Support deploy parameters:
+  - `--target <git-commit>`
+  - `--env test|prod`
+  - optional `--current <git-commit>`
+- Resolve current version from remote `/var/www/vue/version` when `--current` is not provided.
+- Build Vue with:
+  - test: `npm run build:test`
+  - prod: `npm run build:prod`
+- Back up remote DB and `/var/www/vue` before applying SQL or copying Vue files.
+- Apply changed SQL files between current and target.
+- Copy `beeradmin_tail/dist/*` to `/var/www/vue/`.
+- Append deploy metadata to remote `/var/www/vue/version` and local env version file after success.
 
 ## Non-Goals
-- Do not change app layout or component markup.
-- Do not change Tailwind theme colors or global design tokens.
-- Do not address unrelated large chunk warnings.
-- Do not change frontend feature behavior.
+- Do not run a live deployment during validation.
+- Do not change existing Vue build scripts.
+- Do not change `export_sql_deploy_commands.sh` behavior.
+- Do not implement automatic rollback execution.
+- Do not store private key contents in the repository.
 
 ## Affected Files
 - `specs/current-task.md`
-- `beeradmin_tail/src/assets/main.css`
+- `specs/remote-sql-vue-deploy-tool.md`
+- `scripts/deploy_remote.sh`
+- `scripts/deploy_remote_settings.sh`
+- `scripts/test_version`
+- `scripts/prod_version`
 
 ## Data Model / API Changes
-- No data model changes.
-- No API changes.
-- CSS generation change only:
-  - avoid `::-webkit-scrollbar-thumb:is()` output during minification.
+- No database schema changes.
+- No application API changes.
+- New deployment CLI contract only.
 
 ## Validation Plan
-- Run `npm run build:prod` in `beeradmin_tail` and confirm the unexpected `)` CSS warnings are gone.
-- Run `npm run test --if-present` in `beeradmin_tail`.
-- Confirm scrollbar utility definitions with `rg`.
-- Run scoped `git diff --check` for changed files.
+- Run `bash -n scripts/deploy_remote.sh`.
+- Run `scripts/deploy_remote.sh --help`.
+- Run dry-run for test with explicit current/target commits.
+- Run dry-run for prod with explicit current/target commits.
+- Confirm dry-run selects `npm run build:test` for test and `npm run build:prod` for prod.
+- Run scoped `git diff --check`.
 
 ## Planned File Changes
-- Rewrite `@utility no-scrollbar` as `.no-scrollbar` rules under `@layer utilities`.
-- Rewrite `@utility custom-scrollbar` as `.custom-scrollbar` rules under `@layer utilities`.
-- Keep the dark scrollbar thumb override.
+- Implement option parsing, settings loading, current-version resolution, dry-run logging, SQL deploy, Vue build/deploy, backups, and version updates in `deploy_remote.sh`.
+- Create editable deployment settings file with placeholder test settings and production example settings.
+- Create blank JSONL-compatible local version files.
+- Update spec final decisions and validation results after implementation.
 
 ## Final Decisions
-- Rewrote `no-scrollbar` and `custom-scrollbar` from nested `@utility` definitions into normal CSS selectors under `@layer utilities`.
-- Removed `custom-scrollbar` from the `@apply` list on `.fc .fc-view-harness` because it is no longer a Tailwind utility candidate.
-- Applied the same scrollbar pseudo-element styling directly to `.fc .fc-view-harness` to preserve the previous FullCalendar scrollbar behavior.
-- The generated CSS no longer contains the invalid `::-webkit-scrollbar-thumb:is()` selector that caused esbuild's unexpected `)` warning.
+- Pending implementation.
 
 ## Validation Results
-- `npm run build:prod` passed in `beeradmin_tail`; type-check passed as part of this command.
-- The previous CSS minification warnings for `Unexpected ")"` did not appear after the scrollbar utility rewrite.
-- `npm run build:prod` still emitted the existing large chunk-size warning, which is unrelated to this CSS syntax fix.
-- `npm run test --if-present` completed successfully; no test script output was produced.
-- `rg` confirmed scrollbar utility selectors are now normal CSS selectors, not `@utility` blocks.
-- Scoped `git diff --check` passed for `specs/current-task.md` and `beeradmin_tail/src/assets/main.css`.
+- Pending implementation.

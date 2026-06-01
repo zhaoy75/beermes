@@ -43,7 +43,13 @@ declare
   v_intent_rule jsonb;
   v_transform_rule jsonb;
   v_decision_rule jsonb;
+  v_decision_definition jsonb;
   v_line_rules jsonb;
+  v_required_meta_field jsonb;
+  v_required_meta_key text;
+  v_required_meta_label text;
+  v_required_meta_value text;
+  v_required_meta_max_length int;
 
   v_edge_type text;
   v_tax_event text;
@@ -363,6 +369,55 @@ begin
   if v_decision_rule is null then
     raise exception 'PM005: tax_decision_code is not allowed for movement context';
   end if;
+
+  select d.item
+    into v_decision_definition
+  from jsonb_array_elements(coalesce(v_rules -> 'tax_decision_definitions', '[]'::jsonb)) d(item)
+  where d.item ->> 'tax_decision_code' = v_tax_decision_code
+  limit 1;
+
+  for v_required_meta_field in
+    select f.item
+    from jsonb_array_elements(
+      case
+        when jsonb_typeof(v_decision_rule -> 'required_movement_meta_fields') = 'array' then
+          v_decision_rule -> 'required_movement_meta_fields'
+        else
+          coalesce(v_decision_definition -> 'required_movement_meta_fields', '[]'::jsonb)
+      end
+    ) f(item)
+  loop
+    v_required_meta_key := nullif(btrim(coalesce(v_required_meta_field ->> 'key', '')), '');
+    if v_required_meta_key is null then
+      continue;
+    end if;
+
+    v_required_meta_label := coalesce(
+      nullif(btrim(coalesce(v_required_meta_field ->> 'label_ja', '')), ''),
+      nullif(btrim(coalesce(v_required_meta_field ->> 'label_en', '')), ''),
+      v_required_meta_key
+    );
+    v_required_meta_value := nullif(btrim(coalesce(v_meta ->> v_required_meta_key, '')), '');
+    v_required_meta_max_length := case
+      when nullif(btrim(coalesce(v_required_meta_field ->> 'max_length', '')), '') ~ '^[0-9]+$' then
+        nullif(btrim(coalesce(v_required_meta_field ->> 'max_length', '')), '')::int
+      else null
+    end;
+
+    if coalesce((v_required_meta_field ->> 'required')::boolean, true)
+       and v_required_meta_value is null then
+      raise exception 'PM001: required movement meta field is missing: %', v_required_meta_label;
+    end if;
+
+    if v_required_meta_value is not null
+       and v_required_meta_max_length is not null
+       and v_required_meta_max_length > 0
+       and char_length(v_required_meta_value) > v_required_meta_max_length then
+      raise exception 'PM002: movement meta field % exceeds max length %',
+        v_required_meta_label,
+        v_required_meta_max_length;
+    end if;
+  end loop;
 
   v_tax_event := coalesce(nullif(v_decision_rule ->> 'tax_event', ''), 'NONE');
   v_result_lot_tax_type := nullif(v_decision_rule ->> 'result_lot_tax_type', '');
@@ -853,4 +908,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_move(jsonb) is '{"version":5}';
+comment on function public.product_move(jsonb) is '{"version":6}';

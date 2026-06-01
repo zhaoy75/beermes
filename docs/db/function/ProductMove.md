@@ -39,6 +39,12 @@ Recommended optional fields:
 - `reason` text
 - `notes` text
 - `meta` jsonb
+  - when the selected rule/tax decision declares `required_movement_meta_fields`, those keys are required in `meta`
+  - current `EXPORT_EXEMPT` metadata keys:
+    - `export_destination`
+    - `export_customs_office`
+    - `exporter_address`
+    - `exporter_name`
 
 Not accepted from UI:
 - `tax_rate`
@@ -60,11 +66,14 @@ Not accepted from UI:
 7. Resolve the matching row in `tax_transformation_rules` by:
    - `movement_intent`, `src_site_type`, `dst_site_type`, `lot_tax_type`
 8. Validate `tax_decision_code` is in `allowed_tax_decisions[*].tax_decision_code`.
-9. Derive:
+9. Load `tax_decision_definitions[*].required_movement_meta_fields` for the selected tax decision and validate required `p_doc.meta` keys.
+   - Missing required movement metadata raises `PM001`.
+   - Values exceeding rule `max_length` raise `PM002`.
+10. Derive:
    - `tax_event`
    - `result_lot_tax_type`
    - line constraints (`allow_partial_quantity`, `require_full_lot`, `lot_split_required`, etc.).
-10. Derive `tax_rate`:
+11. Derive `tax_rate`:
    - if derived `tax_event <> 'TAXABLE_REMOVAL'`, set `tax_rate = 0`
    - if derived `tax_event = 'TAXABLE_REMOVAL'`:
      - resolve source beer category from source lot batch context

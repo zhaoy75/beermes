@@ -491,6 +491,17 @@ begin
       coalesce(nullif(btrim(ml.meta ->> 'receipt_place_name'), ''), nullif(btrim(m.meta ->> 'receipt_place_name'), '')) as receipt_place_name,
       coalesce(nullif(btrim(ml.meta ->> 'receipt_purpose'), ''), nullif(btrim(m.meta ->> 'receipt_purpose'), '')) as receipt_purpose,
       coalesce(
+        nullif(btrim(ml.meta ->> 'export_date'), ''),
+        nullif(btrim(m.meta ->> 'export_date'), ''),
+        nullif(btrim(ml.meta ->> 'removal_date'), ''),
+        nullif(btrim(m.meta ->> 'removal_date'), ''),
+        ((m.movement_at at time zone v_business_timezone)::date)::text
+      ) as export_date,
+      coalesce(nullif(btrim(ml.meta ->> 'export_destination'), ''), nullif(btrim(m.meta ->> 'export_destination'), '')) as export_destination,
+      coalesce(nullif(btrim(ml.meta ->> 'export_customs_office'), ''), nullif(btrim(m.meta ->> 'export_customs_office'), '')) as export_customs_office,
+      coalesce(nullif(btrim(ml.meta ->> 'exporter_address'), ''), nullif(btrim(m.meta ->> 'exporter_address'), '')) as exporter_address,
+      coalesce(nullif(btrim(ml.meta ->> 'exporter_name'), ''), nullif(btrim(m.meta ->> 'exporter_name'), '')) as exporter_name,
+      coalesce(
         nullif(btrim(m.meta ->> 'tax_event'), ''),
         nullif(btrim(m.meta ->> 'tax_decision_code'), ''),
         case m.doc_type::text
@@ -721,6 +732,18 @@ begin
   grouped as (
     select
       case
+        when l.tax_event = 'EXPORT_EXEMPT' then
+          coalesce(l.tax_event, 'unknown') || '-' ||
+          md5(jsonb_build_array(
+            l.category_id,
+            l.abv,
+            l.tax_rate_key,
+            l.export_date,
+            l.export_destination,
+            l.export_customs_office,
+            l.exporter_address,
+            l.exporter_name
+          )::text)
         when l.move_type in ('sale', 'tax_transfer', 'return', 'transfer') then
           coalesce(l.tax_event, 'unknown') || '-' || l.category_id || '-' || coalesce(l.abv::text, 'na') || '-' || l.tax_rate_key
         else
@@ -745,6 +768,11 @@ begin
       max(l.receipt_place_address) as receipt_place_address,
       max(l.receipt_place_name) as receipt_place_name,
       max(l.receipt_purpose) as receipt_purpose,
+      max(l.export_date) as export_date,
+      max(l.export_destination) as export_destination,
+      max(l.export_customs_office) as export_customs_office,
+      max(l.exporter_address) as exporter_address,
+      max(l.exporter_name) as exporter_name,
       l.category_id,
       l.category_code,
       l.category_name,
@@ -760,6 +788,18 @@ begin
     from line_amounts l
     group by
       case
+        when l.tax_event = 'EXPORT_EXEMPT' then
+          coalesce(l.tax_event, 'unknown') || '-' ||
+          md5(jsonb_build_array(
+            l.category_id,
+            l.abv,
+            l.tax_rate_key,
+            l.export_date,
+            l.export_destination,
+            l.export_customs_office,
+            l.exporter_address,
+            l.exporter_name
+          )::text)
         when l.move_type in ('sale', 'tax_transfer', 'return', 'transfer') then
           coalesce(l.tax_event, 'unknown') || '-' || l.category_id || '-' || coalesce(l.abv::text, 'na') || '-' || l.tax_rate_key
         else
@@ -846,6 +886,11 @@ begin
           'receipt_place_address', g.receipt_place_address,
           'receipt_place_name', g.receipt_place_name,
           'receipt_purpose', g.receipt_purpose,
+          'export_date', g.export_date,
+          'export_destination', g.export_destination,
+          'export_customs_office', g.export_customs_office,
+          'exporter_address', g.exporter_address,
+          'exporter_name', g.exporter_name,
           'categoryId', g.category_id,
           'categoryCode', g.category_code,
           'categoryName', g.category_name,
@@ -1142,4 +1187,4 @@ begin
   );
 end;
 $$;
-comment on function public.tax_report_generate(jsonb) is '{"version":12}';
+comment on function public.tax_report_generate(jsonb) is '{"version":13}';

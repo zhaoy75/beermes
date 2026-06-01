@@ -8,7 +8,7 @@ VALUES (
   'system',
   NULL,
   '{
-  "version": "3.1",
+  "version": "3.2",
   "domain": "alcohol_beer",
   "enums": {
     "movement_intent": [
@@ -267,6 +267,38 @@ VALUES (
       "changes_lot_tax_type": true,
       "requires_approval": true,
       "requires_reference_document": true,
+      "required_movement_meta_fields": [
+        {
+          "key": "export_destination",
+          "label_ja": "仕向地",
+          "label_en": "Destination",
+          "required": true,
+          "max_length": 14,
+          "tax_report_form": "LIA260"
+        },
+        {
+          "key": "export_customs_office",
+          "label_ja": "輸出港の所轄税関",
+          "label_en": "Customs office for export port",
+          "required": true,
+          "max_length": 14,
+          "tax_report_form": "LIA260"
+        },
+        {
+          "key": "exporter_address",
+          "label_ja": "輸出者又は国際第二種貨物利用運送事業者の住所",
+          "label_en": "Exporter or carrier address",
+          "required": true,
+          "tax_report_form": "LIA260"
+        },
+        {
+          "key": "exporter_name",
+          "label_ja": "輸出者又は国際第二種貨物利用運送事業者の氏名又は名称",
+          "label_en": "Exporter or carrier name",
+          "required": true,
+          "tax_report_form": "LIA260"
+        }
+      ],
       "description": "Export shipment under exemption (tax-free export)."
     },
     {

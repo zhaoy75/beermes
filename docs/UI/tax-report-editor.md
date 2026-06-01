@@ -377,7 +377,8 @@
     - `EOD00120`
     - `EOD00130`
   - XML output is enabled from current `EXPORT_EXEMPT` rows as the first source.
-  - Destination and customs-office fields remain blank/omitted until those values are persisted in source data.
+  - Destination, customs-office, exporter/carrier address, and exporter/carrier name are sourced from movement metadata captured by `その他移入出登録ウィザード`.
+  - Export-exempt source rows with different LIA260 metadata remain separate detail rows instead of being collapsed into one category/ABV summary row.
 - Preview mode:
   - renders one or more `LIA260` paper-like pages
   - shows up to 9 detail rows per page according to the schema
@@ -880,8 +881,8 @@
   - outputs up to 9 `EOD00000` detail rows per `LIA260` page
   - required detail fields follow `LIA260-003.xsd`
   - `EOD00010/kubun_CD` uses the same tax-rate application code semantics as the guide
-  - uses the report period date as the fallback `EOD00090` date until movement-level export date is persisted
-  - omits optional destination/customs-office fields when source data is unavailable; do not write placeholder filing values
+  - uses movement-level export date metadata when present; otherwise uses the JST movement business date as `EOD00090`
+  - outputs destination/customs-office/exporter fields from source movement metadata; do not write placeholder filing values for legacy rows where metadata is unavailable
 - `LIA230` output:
   - enabled when rows exist where `tax_event = RETURN_TO_FACTORY_NON_TAXABLE` or `tax_attachment_form = LIA230`
   - outputs detail rows and generated `区分 = 7` subtotal rows

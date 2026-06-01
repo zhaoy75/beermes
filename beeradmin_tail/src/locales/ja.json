@@ -2828,7 +2828,7 @@
     },
     "placeholders": {
       "tenantName": "ブルワリーテナント名",
-      "adminEmail": "admin@example.com"
+      "adminEmail": "admin{'@'}example.com"
     },
     "feedback": {
       "tenantCreated": "テナントを作成し、オーナー招待を準備しました。",

@@ -1,49 +1,42 @@
 # Current Task
 
 ## Goal
-- Add a SQL script that grants system-admin access to an existing Supabase Auth user.
+- Fix the Vue I18n message compiler error in the system-admin tenant pages.
 
 ## Scope
-- Create a psql-compatible script under `scripts/`.
-- Use the existing v1 system-admin authority model:
-  - `auth.users.raw_app_meta_data.is_system_admin = true`
-  - `auth.users.raw_app_meta_data.system_role = "system_admin"` by default
-- Target an existing Auth user by email.
-- Preserve existing app metadata.
+- Identify locale messages that break Vue I18n compilation.
+- Fix the system-admin email placeholder strings without changing page behavior.
 
 ## Non-Goals
-- Do not create a Supabase Auth password user directly with SQL.
-- Do not change tenant memberships.
-- Do not add a `system_user_roles` table.
-- Do not implement operation logs.
+- Do not change system-admin feature behavior.
+- Do not change Vite build configuration in this task.
+- Do not modify unrelated localization text.
 
 ## Affected Files
 - `specs/current-task.md`
-- `scripts/add_system_admin.sql`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
 
 ## Data Model / API Changes
-- No schema changes.
-- Updates existing `auth.users.raw_app_meta_data` only.
+- None.
 
 ## Validation Plan
-- Review existing system-admin specs/docs.
-- Run a SQL text sanity check where feasible.
+- Parse locale JSON.
+- Search for raw example email placeholders that contain `@`.
+- Run frontend type-check if feasible.
 - Run `git diff --check`.
 
 ## Planned File Changes
-- Add `scripts/add_system_admin.sql` with:
-  - required `admin_email` psql variable
-  - optional `system_role` psql variable
-  - validation for missing target user
-  - final verification select
+- Replace the raw `admin@example.com` locale placeholder with an I18n-safe value.
 
 ## Final Decisions
-- Use SQL to grant system-admin app metadata to an existing Auth user.
-- Keep actual Auth user creation/password setup in Supabase Auth/Admin API because direct SQL creation depends on Supabase Auth internals.
+- The runtime error was caused by raw `@` in Vue I18n locale strings.
+- Replaced `admin@example.com` with `admin{'@'}example.com` in English and Japanese locale placeholders.
+- Vue I18n compiles the escaped placeholder back to `admin@example.com` for display.
 
 ## Validation Results
-- Reviewed existing system-admin specs/docs and confirmed v1 authority uses Supabase Auth app metadata.
-- Added `scripts/add_system_admin.sql`.
-- `psql --version`: available (`PostgreSQL 18.4`).
+- Parsed `en.json` and `ja.json`: passed.
+- Searched locale JSON for remaining raw email examples: none found.
+- Direct `@intlify/message-compiler` compile smoke test for `admin{'@'}example.com`: passed.
+- `npm run type-check` in `beeradmin_tail`: passed.
 - `git diff --check`: passed.
-- Live psql execution was not run because Docker API access is blocked in this environment.

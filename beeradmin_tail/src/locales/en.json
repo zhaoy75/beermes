@@ -2833,7 +2833,7 @@
     },
     "placeholders": {
       "tenantName": "Brewery tenant name",
-      "adminEmail": "admin@example.com"
+      "adminEmail": "admin{'@'}example.com"
     },
     "feedback": {
       "tenantCreated": "Tenant created and owner invitation prepared.",

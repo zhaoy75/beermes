@@ -4,6 +4,7 @@
 - Invite a user to a tenant without handling passwords in app code.
 - Enforce tenant admin-only invitation control.
 - Keep an auditable pending invitation state until acceptance.
+- Reuse one Supabase Auth user when the invited email is already registered.
 
 ## Endpoint
 - Function name: `invite-member`
@@ -37,10 +38,13 @@
 4. Check duplicate state:
    - already a member in `tenant_members` for same tenant + email/user
    - already pending invite for same tenant + email
-5. Use service role client to call:
-   - `auth.admin.inviteUserByEmail(email, { data: { tenant_id, invited_role, invited_by } })`
-6. Create/Upsert pending invitation row in `tenant_invitations` with status `invited`.
-7. Return success payload (idempotent-friendly; repeated request may return existing pending invite).
+5. Resolve existing Auth user by normalized email when present.
+6. Reject if the resolved Auth user is already a member of the target tenant.
+7. Create pending invitation row in `tenant_invitations` with status `invited`.
+8. Use service role client to call:
+   - `auth.admin.inviteUserByEmail(email, { data: { tenant_id, invited_role, invited_by, invitation_id } })`
+9. If Auth invite creates a new user, update `tenant_invitations.invited_user_id`.
+10. Return success payload with optional `email_warning` when email delivery fails.
 
 ## Database Design
 
@@ -55,7 +59,7 @@
   - `role tenant_role not null`
   - `status text not null check (status in ('invited','accepted','revoked','expired')) default 'invited'`
   - `invited_by uuid not null`
-  - `invited_user_id uuid null` (if available from auth admin response)
+  - `invited_user_id uuid null` (existing Auth user id or invite-created user id when available)
   - `invited_at timestamptz not null default now()`
   - `accepted_at timestamptz null`
   - `expires_at timestamptz null`
@@ -82,6 +86,7 @@
 
 ## Why this approach
 - Works with current schema where `tenant_members` requires `user_id`.
+- Supports one email/Auth user joining multiple tenants through multiple `tenant_members` rows.
 - Avoids storing temporary pseudo-members without a user id.
 - Keeps invitation lifecycle explicit and auditable.
 
@@ -94,7 +99,9 @@
   "tenant_id": "uuid",
   "email": "new@company.com",
   "role": "member",
-  "invitation_status": "invited"
+  "invitation_status": "invited",
+  "invited_user_id": "uuid or null",
+  "email_warning": "string or null"
 }
 ```
 

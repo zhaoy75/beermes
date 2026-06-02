@@ -14,6 +14,14 @@ export async function tenantGuard(to: RouteLocationNormalized) {
     return { path: '/signin', query: { redirect: to.fullPath } }
   }
 
+  if (to.meta.requiresAuth === true && !isPublic) {
+    const hasTenantContext = await auth.validateSelectedTenantContext({ requireTenant: true })
+    if (!hasTenantContext) {
+      if (auth.isSystemAdmin) return { path: '/system-admin/tenants' }
+      return { path: '/error-404' }
+    }
+  }
+
   if (to.meta.requiresAdmin === true) {
     const allowed = await isCurrentUserTenantAdmin()
     if (!allowed) {

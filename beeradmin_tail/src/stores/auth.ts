@@ -1,6 +1,7 @@
 // src/stores/auth.ts
 import { defineStore } from 'pinia'
 import { supabase } from '../lib/supabase'
+import { validateSelectedTenantContext as validateTenantContext } from '@/modules/tenant/services/tenantContext'
 import { useRuleengineLabelsStore } from './ruleengineLabels'
 
 let authListenerSet = false
@@ -11,8 +12,21 @@ type AuthState = {
   email: string | null
   username: string | null  // optional display name
   tenantId: string | null
+  tenantName: string | null
+  tenantCode: string | null
   systemRole: string | null
   isSystemAdmin: boolean
+}
+
+type SetTenantResult = {
+  ok: boolean
+  tenant_id: string | null
+  tenant: {
+    id: string
+    name: string
+    tenant_code: string | null
+  } | null
+  mode: 'member' | 'system_admin' | 'cleared' | 'none'
 }
 
 function applySession(target: AuthState, session: {
@@ -30,9 +44,14 @@ function applySession(target: AuthState, session: {
   target.username = typeof session?.user?.user_metadata?.username === 'string'
     ? session.user.user_metadata.username
     : null
-  target.tenantId = typeof session?.user?.app_metadata?.tenant_id === 'string'
+  const nextTenantId = typeof session?.user?.app_metadata?.tenant_id === 'string'
     ? session.user.app_metadata.tenant_id
     : null
+  if (target.tenantId !== nextTenantId) {
+    target.tenantName = null
+    target.tenantCode = null
+  }
+  target.tenantId = nextTenantId
   target.systemRole = typeof session?.user?.app_metadata?.system_role === 'string'
     ? session.user.app_metadata.system_role
     : null
@@ -49,6 +68,8 @@ export const useAuthStore = defineStore('auth', {
     email: null,
     username: null,
     tenantId: null,
+    tenantName: null,
+    tenantCode: null,
     systemRole: null,
     isSystemAdmin: false,
   }),
@@ -65,6 +86,77 @@ export const useAuthStore = defineStore('auth', {
       }
     },
 
+    async refreshAuthSession() {
+      const { data, error } = await supabase.auth.refreshSession()
+      if (error) throw error
+      applySession(this, data.session)
+      await this.loadSelectedTenantMetadata()
+      await this.loadRuleengineLabelsIfAuthed(true)
+      return data.session
+    },
+
+    async setTenantContext(tenantId: string) {
+      const { data, error } = await supabase.functions.invoke('set-tenant', {
+        body: { tenant_id: tenantId },
+      })
+      if (error) throw error
+      await this.refreshAuthSession()
+      const result = data as SetTenantResult
+      this.tenantName = result.tenant?.name ?? this.tenantName
+      this.tenantCode = result.tenant?.tenant_code ?? this.tenantCode
+      return result
+    },
+
+    async clearTenantContext() {
+      const { data, error } = await supabase.functions.invoke('set-tenant', {
+        body: { clear_tenant: true },
+      })
+      if (error) throw error
+      await this.refreshAuthSession()
+      this.tenantName = null
+      this.tenantCode = null
+      return data as SetTenantResult
+    },
+
+    async loadSelectedTenantMetadata() {
+      if (!this.tenantId) {
+        this.tenantName = null
+        this.tenantCode = null
+        return
+      }
+      try {
+        const { data, error } = await supabase
+          .from('tenants')
+          .select('name, tenant_code')
+          .eq('id', this.tenantId)
+          .maybeSingle()
+        if (error || !data) return
+        this.tenantName = typeof data.name === 'string' ? data.name : null
+        this.tenantCode = typeof data.tenant_code === 'string' ? data.tenant_code : null
+      } catch {
+        this.tenantName = null
+        this.tenantCode = null
+      }
+    },
+
+    async validateSelectedTenantContext(options: { requireTenant?: boolean } = {}) {
+      if (!this.accessToken || !this.userId) return false
+      const validation = await validateTenantContext(options)
+      if (validation.valid) return true
+
+      if (validation.reason === 'stale_tenant') {
+        const { error } = await supabase.functions.invoke('set-tenant', { body: {} })
+        if (error) {
+          return false
+        }
+        await this.refreshAuthSession()
+        const refreshed = await validateTenantContext(options)
+        return refreshed.valid
+      }
+
+      return false
+    },
+
     async signIn(email: string, password: string) {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password })
       if (error) throw error
@@ -78,6 +170,7 @@ export const useAuthStore = defineStore('auth', {
       const refreshed = await supabase.auth.refreshSession()
       const session = refreshed.data.session ?? data.session
       applySession(this, session)
+      await this.validateSelectedTenantContext()
       await this.loadRuleengineLabelsIfAuthed(true)
       return data
     },
@@ -93,6 +186,8 @@ export const useAuthStore = defineStore('auth', {
     async bootstrap() {
       const { data } = await supabase.auth.getSession()
       applySession(this, data.session)
+      await this.validateSelectedTenantContext()
+      await this.loadSelectedTenantMetadata()
       await this.loadRuleengineLabelsIfAuthed(true)
 
       // Keep Pinia in sync on auth events (token refresh, sign-in, sign-out)
@@ -110,6 +205,7 @@ export const useAuthStore = defineStore('auth', {
           return
         }
         applySession(this, sess)
+        void this.loadSelectedTenantMetadata()
         void this.loadRuleengineLabelsIfAuthed()
       })
     },

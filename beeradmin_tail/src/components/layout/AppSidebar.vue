@@ -282,7 +282,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import type { Component } from 'vue'
 import { useRoute } from "vue-router";
 import { useI18n } from 'vue-i18n'
@@ -336,6 +336,10 @@ const loadUserManagementVisibility = async () => {
     const tenantId = data.user.app_metadata?.tenant_id
     if (!tenantId) {
       canSeeUsers.value = false
+      return
+    }
+    if (auth.isSystemAdmin) {
+      canSeeUsers.value = true
       return
     }
 
@@ -618,4 +622,11 @@ const endTransition = (el: Element) => {
 onMounted(async () => {
   await loadUserManagementVisibility()
 })
+
+watch(
+  () => [auth.tenantId, auth.isSystemAdmin],
+  () => {
+    loadUserManagementVisibility().catch(() => undefined)
+  },
+)
 </script>

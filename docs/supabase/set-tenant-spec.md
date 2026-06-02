@@ -1,7 +1,7 @@
 # `set-tenant` Edge Function Specification
 
 ## Purpose
-- Resolve the current user’s tenant from `tenant_members`.
+- Resolve or clear the current user’s selected tenant context.
 - Write resolved `tenant_id` into `auth.users.app_metadata`.
 - Enable tenant-scoped RLS access after sign-in/session refresh.
 
@@ -14,11 +14,26 @@
 ## Request Contract
 
 ### Payload
-- No request body is required.
-- Empty JSON body is allowed:
+- Empty JSON body is allowed for deterministic ordinary-user membership fallback:
 
 ```json
 {}
+```
+
+- Explicit tenant selection:
+
+```json
+{
+  "tenant_id": "uuid"
+}
+```
+
+- Clear selected tenant context:
+
+```json
+{
+  "clear_tenant": true
+}
 ```
 
 ## Behavior
@@ -26,14 +41,19 @@
    - `OPTIONS` returns CORS response.
    - Non-`POST` returns `405`.
 2. Validate bearer token and current user (`auth.getUser` using anon client bound to caller JWT).
-3. Query `tenant_members` with service role client:
-   - filter: `user_id = current_user_id`
-4. If no membership rows exist, return `404`.
-5. Select tenant for JWT metadata:
-   - current implementation uses `memberships[0].tenant_id` (first returned row).
-6. Update user app metadata:
+3. Parse request body.
+4. If `clear_tenant = true`, remove `tenant_id` from app metadata and return `mode = cleared`.
+5. If explicit `tenant_id` is supplied:
+   - validate tenant exists
+   - ordinary users must have `tenant_members` membership
+   - system admins may select any existing tenant
+6. If no `tenant_id` is supplied:
+   - ordinary users choose deterministic membership fallback
+   - system admins with memberships may use the same membership fallback
+   - system admins without memberships return no tenant selection
+7. Update user app metadata:
    - `auth.admin.updateUserById(user_id, { app_metadata: { ...existing, tenant_id } })`
-7. Return success JSON with `tenant_id` and a note to refresh session/JWT.
+8. Return success JSON with `tenant_id`, tenant display metadata, mode, and a note to refresh session/JWT.
 
 ## Response Contract
 
@@ -43,6 +63,12 @@
   "ok": true,
   "user_id": "uuid",
   "tenant_id": "uuid",
+  "tenant": {
+    "id": "uuid",
+    "name": "Tenant name",
+    "tenant_code": null
+  },
+  "mode": "member",
   "note": "Call supabase.auth.refreshSession() or sign in again to refresh JWT with tenant_id."
 }
 ```
@@ -50,7 +76,8 @@
 ### Error Responses
 - `400`: DB/admin update error
 - `401`: missing or invalid/expired JWT
-- `404`: user is not a member of any tenant
+- `403`: ordinary user requested a tenant where they are not a member
+- `404`: tenant not found or ordinary user has no tenant membership fallback
 - `405`: method is not `POST`
 
 ## Data Dependencies
@@ -63,15 +90,10 @@
 - Function must not expose service-role secrets in responses/logs.
 
 ## Current Constraints
-- Tenant selection is first-match only; there is no explicit priority or tenant selection parameter.
-- If a user belongs to multiple tenants, selected tenant may be non-deterministic unless query ordering is controlled.
+- `tenant_id` is a selected context, not proof of tenant membership.
+- Backend authorization must still verify membership or current system-admin scope where required.
 
 ## Recommended Enhancements
-1. Deterministic selection:
-   - add ordering/priority (for example by role or created time), or
-   - accept explicit `tenant_id` input and verify membership.
-2. Keep invite finalization separate:
+1. Keep invite finalization separate:
    - invitation acceptance is handled by `accept-invitation` from `/accept-invite`,
    - `set-tenant` should remain focused on tenant context selection only.
-3. Audit logging:
-   - store who/when tenant context was set.

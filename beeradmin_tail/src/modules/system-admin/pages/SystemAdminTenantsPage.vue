@@ -104,12 +104,26 @@
               <td class="whitespace-nowrap px-4 py-3">{{ formatDate(tenant.createdAt) }}</td>
               <td class="whitespace-nowrap px-4 py-3">{{ formatDate(tenant.updatedAt) }}</td>
               <td class="whitespace-nowrap px-4 py-3 text-right">
+                <div class="flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    :disabled="switchingTenantId === tenant.id"
+                    class="font-medium text-emerald-600 hover:text-emerald-700 disabled:cursor-not-allowed disabled:text-gray-400 dark:text-emerald-400 dark:hover:text-emerald-300"
+                    @click="viewAsTenant(tenant.id)"
+                  >
+                    {{
+                      switchingTenantId === tenant.id
+                        ? t('systemAdmin.actions.switchingTenant')
+                        : t('systemAdmin.actions.viewAsTenant')
+                    }}
+                  </button>
                 <router-link
                   :to="`/system-admin/tenants/${tenant.id}`"
                   class="font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
                 >
                   {{ t('systemAdmin.actions.openTenant') }}
                 </router-link>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -128,14 +142,19 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import SystemAdminLayout from '@/layouts/SystemAdminLayout.vue'
 import { useSystemAdminStore } from '@/modules/system-admin/stores/useSystemAdminStore'
+import { useAuthStore } from '@/stores/auth'
 
 const { t, te } = useI18n()
 const store = useSystemAdminStore()
+const auth = useAuthStore()
+const router = useRouter()
 const keyword = ref('')
+const switchingTenantId = ref<string | null>(null)
 
 const filteredTenants = computed(() => {
   const word = keyword.value.trim().toLowerCase()
@@ -183,6 +202,18 @@ function formatStatus(value: string | null) {
   if (!value) return '-'
   const key = `systemAdmin.status.${value}`
   return te(key) ? t(key) : value
+}
+
+async function viewAsTenant(tenantId: string) {
+  switchingTenantId.value = tenantId
+  try {
+    await auth.setTenantContext(tenantId)
+    await router.push('/')
+  } catch (err) {
+    store.error = err instanceof Error ? err.message : t('systemAdmin.errors.switchTenantFailed')
+  } finally {
+    switchingTenantId.value = null
+  }
 }
 
 onMounted(() => {

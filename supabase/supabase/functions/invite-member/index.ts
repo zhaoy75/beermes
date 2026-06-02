@@ -53,6 +53,18 @@ function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+async function findAuthUserByEmail(admin: ReturnType<typeof createClient>, email: string): Promise<string | null> {
+  for (let page = 1; page <= 100; page += 1) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw error;
+    const users = data.users ?? [];
+    const match = users.find((user) => String(user.email ?? "").trim().toLowerCase() === email);
+    if (match?.id) return match.id;
+    if (users.length < 1000) return null;
+  }
+  return null;
+}
+
 function parsePayload(input: InviteMemberPayload) {
   const tenantId = String(input.tenant_id ?? "").trim();
   const email = normalizeEmail(String(input.email ?? ""));
@@ -140,25 +152,13 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  const { data: inviteData, error: inviteErr } = await admin.auth.admin.inviteUserByEmail(
-    parsed.email,
-    {
-      redirectTo: inviteRedirectTo,
-      data: {
-        tenant_id: parsed.tenantId,
-        invited_role: parsed.dbRole,
-        invited_by: callerUserId,
-      },
-    },
-  );
-  if (inviteErr) {
-    const status = typeof inviteErr.status === "number" && inviteErr.status >= 400
-      ? inviteErr.status
-      : 500;
-    return json({ error: inviteErr.message }, status);
+  let invitedUserId: string | null;
+  try {
+    invitedUserId = await findAuthUserByEmail(admin, parsed.email);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to resolve invited user.";
+    return json({ error: message }, 400);
   }
-
-  const invitedUserId = inviteData.user?.id ?? null;
 
   if (invitedUserId) {
     const { data: alreadyMember, error: alreadyMemberErr } = await admin
@@ -196,6 +196,27 @@ Deno.serve(async (req: Request) => {
     return json({ error: insertErr.message }, 400);
   }
 
+  const { data: inviteData, error: inviteErr } = await admin.auth.admin.inviteUserByEmail(
+    parsed.email,
+    {
+      redirectTo: inviteRedirectTo,
+      data: {
+        tenant_id: parsed.tenantId,
+        invited_role: parsed.dbRole,
+        invited_by: callerUserId,
+        invitation_id: invitation.id,
+      },
+    },
+  );
+
+  if (!invitedUserId && inviteData.user?.id) {
+    const { error: updateErr } = await admin
+      .from("tenant_invitations")
+      .update({ invited_user_id: inviteData.user.id })
+      .eq("id", invitation.id);
+    if (updateErr) return json({ error: updateErr.message }, 400);
+  }
+
   return json({
     ok: true,
     tenant_id: parsed.tenantId,
@@ -204,6 +225,7 @@ Deno.serve(async (req: Request) => {
     role_db: parsed.dbRole,
     invitation_id: invitation.id,
     invitation_status: invitation.status,
-    invited_user_id: invitedUserId,
+    invited_user_id: invitedUserId ?? inviteData?.user?.id ?? null,
+    email_warning: inviteErr?.message ?? null,
   });
 });

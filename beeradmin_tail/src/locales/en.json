@@ -2807,7 +2807,11 @@
       "backToTenants": "Back to tenants",
       "inviteAdmin": "Invite admin",
       "invitingAdmin": "Inviting...",
-      "openTenant": "Open"
+      "openTenant": "Open",
+      "viewAsTenant": "View as tenant",
+      "switchingTenant": "Switching...",
+      "backToSystemAdmin": "Back to system admin",
+      "returningToSystemAdmin": "Returning..."
     },
     "filters": {
       "allStatuses": "All statuses"
@@ -2855,12 +2859,16 @@
       "invitationCreatedWithEmailWarning": "Invitation was saved, but email failed: {warning}",
       "invitationAlreadyExists": "An active invitation already exists for this email."
     },
+    "context": {
+      "viewingTenant": "System admin viewing tenant: {tenant}"
+    },
     "errors": {
       "tenantNameRequired": "Tenant name is required.",
       "adminEmailRequired": "Admin email is required.",
       "invalidEmail": "Enter a valid email address.",
       "createTenantFailed": "Failed to create tenant.",
-      "inviteAdminFailed": "Failed to invite tenant admin."
+      "inviteAdminFailed": "Failed to invite tenant admin.",
+      "switchTenantFailed": "Failed to switch tenant context."
     },
     "pages": {
       "home": {

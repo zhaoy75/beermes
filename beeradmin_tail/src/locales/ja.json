@@ -2802,7 +2802,11 @@
       "backToTenants": "テナント一覧へ戻る",
       "inviteAdmin": "管理者を招待",
       "invitingAdmin": "招待中...",
-      "openTenant": "開く"
+      "openTenant": "開く",
+      "viewAsTenant": "テナントとして表示",
+      "switchingTenant": "切替中...",
+      "backToSystemAdmin": "System Admin に戻る",
+      "returningToSystemAdmin": "戻っています..."
     },
     "filters": {
       "allStatuses": "すべての状態"
@@ -2850,12 +2854,16 @@
       "invitationCreatedWithEmailWarning": "招待を保存しましたが、メール送信に失敗しました: {warning}",
       "invitationAlreadyExists": "このメールには有効な招待が既にあります。"
     },
+    "context": {
+      "viewingTenant": "System Admin としてテナントを表示中: {tenant}"
+    },
     "errors": {
       "tenantNameRequired": "テナント名を入力してください。",
       "adminEmailRequired": "管理者メールを入力してください。",
       "invalidEmail": "正しいメールアドレスを入力してください。",
       "createTenantFailed": "テナント作成に失敗しました。",
-      "inviteAdminFailed": "テナント管理者の招待に失敗しました。"
+      "inviteAdminFailed": "テナント管理者の招待に失敗しました。",
+      "switchTenantFailed": "テナントコンテキストの切替に失敗しました。"
     },
     "pages": {
       "home": {

@@ -1,7 +1,27 @@
 <template>
   <header
-    class="sticky top-0 flex w-full bg-white border-gray-200 z-99999 dark:border-gray-800 dark:bg-gray-900 lg:border-b"
+    class="sticky top-0 w-full bg-white border-gray-200 z-99999 dark:border-gray-800 dark:bg-gray-900 lg:border-b"
   >
+    <div
+      v-if="showSystemAdminTenantContext"
+      class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-100 lg:px-6"
+    >
+      <div class="font-medium">
+        {{ t('systemAdmin.context.viewingTenant', { tenant: selectedTenantLabel }) }}
+      </div>
+      <button
+        type="button"
+        class="font-semibold text-amber-700 hover:text-amber-900 disabled:cursor-not-allowed disabled:text-amber-400 dark:text-amber-200 dark:hover:text-white"
+        :disabled="clearingTenantContext"
+        @click="backToSystemAdmin"
+      >
+        {{
+          clearingTenantContext
+            ? t('systemAdmin.actions.returningToSystemAdmin')
+            : t('systemAdmin.actions.backToSystemAdmin')
+        }}
+      </button>
+    </div>
     <div class="flex flex-col items-center justify-between grow lg:flex-row lg:px-6">
       <div
         class="flex items-center justify-between w-full gap-2 px-3 py-1 border-b border-gray-200 dark:border-gray-800 sm:gap-4 lg:justify-normal lg:border-b-0 lg:px-0 lg:py-1"
@@ -93,13 +113,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSidebar } from '@/composables/useSidebar'
+import { useAuthStore } from '@/stores/auth'
 import SearchBar from './header/SearchBar.vue'
 import HeaderLogo from './header/HeaderLogo.vue'
 import UserMenu from './header/UserMenu.vue'
 
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
 const { toggleSidebar, toggleMobileSidebar, isMobileOpen } = useSidebar()
 
 const handleToggle = () => {
@@ -117,8 +142,26 @@ const toggleApplicationMenu = () => {
 }
 
 // i18n language toggle
-const { locale } = useI18n()
+const { locale, t } = useI18n()
 const lang = ref(locale.value || 'en')
 const onChangeLang = () => { locale.value = lang.value }
 watch(locale, (v) => { if (v !== lang.value) lang.value = v as string })
+
+const clearingTenantContext = ref(false)
+const showSystemAdminTenantContext = computed(() =>
+  auth.isSystemAdmin && Boolean(auth.tenantId) && !route.path.startsWith('/system-admin'),
+)
+const selectedTenantLabel = computed(() =>
+  auth.tenantName || auth.tenantCode || auth.tenantId || '-',
+)
+
+async function backToSystemAdmin() {
+  clearingTenantContext.value = true
+  try {
+    await auth.clearTenantContext()
+    await router.push('/system-admin/tenants')
+  } finally {
+    clearingTenantContext.value = false
+  }
+}
 </script>

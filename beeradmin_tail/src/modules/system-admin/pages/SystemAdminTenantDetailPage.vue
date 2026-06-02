@@ -38,7 +38,19 @@
               {{ t('systemAdmin.pages.tenantDetail.subtitle') }}
             </p>
           </div>
-          <div class="flex gap-6 text-sm">
+          <div class="flex flex-wrap items-start justify-end gap-4 text-sm">
+            <button
+              type="button"
+              :disabled="switchingTenant"
+              class="inline-flex h-10 items-center justify-center rounded-lg bg-emerald-600 px-4 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-300"
+              @click="viewAsTenant"
+            >
+              {{
+                switchingTenant
+                  ? t('systemAdmin.actions.switchingTenant')
+                  : t('systemAdmin.actions.viewAsTenant')
+              }}
+            </button>
             <div>
               <div class="text-xs text-gray-500 dark:text-gray-400">
                 {{ t('systemAdmin.fields.users') }}
@@ -174,17 +186,20 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import SystemAdminLayout from '@/layouts/SystemAdminLayout.vue'
 import { useSystemAdminStore } from '@/modules/system-admin/stores/useSystemAdminStore'
+import { useAuthStore } from '@/stores/auth'
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const route = useRoute()
+const router = useRouter()
 const { t, te } = useI18n()
 const store = useSystemAdminStore()
+const auth = useAuthStore()
 
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
 const detail = computed(() => store.currentTenant)
@@ -194,6 +209,7 @@ const pageTitle = computed(
 const inviteEmail = ref('')
 const inviteError = ref('')
 const inviteSuccess = ref('')
+const switchingTenant = ref(false)
 const createNotice = ref<{ kind: 'success' | 'warning'; message: string } | null>(null)
 
 const tenantMetaItems = computed(() => {
@@ -324,6 +340,20 @@ async function submitInvite() {
   } catch (err) {
     inviteError.value =
       err instanceof Error ? err.message : t('systemAdmin.errors.inviteAdminFailed')
+  }
+}
+
+async function viewAsTenant() {
+  if (!tenantId.value) return
+  switchingTenant.value = true
+  try {
+    await auth.setTenantContext(tenantId.value)
+    await router.push('/')
+  } catch (err) {
+    inviteError.value =
+      err instanceof Error ? err.message : t('systemAdmin.errors.switchTenantFailed')
+  } finally {
+    switchingTenant.value = false
   }
 }
 </script>

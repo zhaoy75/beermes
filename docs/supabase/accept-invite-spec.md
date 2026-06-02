@@ -6,6 +6,7 @@
 - Finalize tenant membership from pending invitation rows.
 - Mark invitation lifecycle state as accepted.
 - Set current tenant context in JWT app metadata.
+- Reuse an existing Supabase Auth user when the invited email is already registered.
 
 ## Scope
 - Frontend page spec: route, UI states, submit behavior.
@@ -154,6 +155,7 @@
 
 ## Integration Notes
 - `invite-member` remains responsible for creating pending invites only.
+- If an invited email already has an Auth user, the pending invite is linked with `invited_user_id`; acceptance still uses the authenticated caller identity and matching email.
 - `accept-invitation` becomes the explicit finalization point after user sets password.
 - `set-tenant` remains usable for explicit tenant switching/reselection after initial acceptance.
 

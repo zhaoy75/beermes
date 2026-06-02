@@ -62,6 +62,12 @@
             </div>
           </div>
           <div>
+            <label class="block text-sm text-gray-600 mb-1">{{ t('batch.edit.actualYieldInputAt') }}</label>
+            <div class="w-full h-[40px] border rounded px-3 bg-gray-50 text-gray-700 flex items-center">
+              {{ batchActualYieldInputAtText }}
+            </div>
+          </div>
+          <div>
             <label class="block text-sm text-gray-600 mb-1" for="batchPlannedStart">{{ t('batch.edit.plannedStart') }}</label>
             <AppDateTimePicker id="batchPlannedStart" v-model="batchForm.planned_start" class="w-full h-[40px] border rounded px-3" />
           </div>
@@ -743,7 +749,7 @@
     </div>
 
     <div v-if="actualYieldDialog.open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div class="w-full max-w-lg bg-white rounded-xl shadow-lg border border-gray-200">
+      <div class="w-full max-w-2xl bg-white rounded-xl shadow-lg border border-gray-200">
         <header class="flex items-start justify-between px-4 py-3 border-b gap-4">
           <div>
             <h3 class="text-lg font-semibold text-gray-800">{{ t('batch.edit.actualYieldDialogTitle') }}</h3>
@@ -755,7 +761,12 @@
         </header>
         <div class="p-4 space-y-4">
           <div v-if="actualYieldDialog.globalError" class="text-sm text-red-600">{{ actualYieldDialog.globalError }}</div>
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-sm text-gray-600 mb-1" for="actualYieldDialogInputAt">{{ t('batch.edit.actualYieldInputAt') }}</label>
+              <AppDateTimePicker id="actualYieldDialogInputAt" v-model="actualYieldDialog.form.actual_input_at" mode="datetime" class="w-full h-[40px] border rounded px-3" />
+              <p v-if="actualYieldDialog.errors.actual_input_at" class="mt-1 text-xs text-red-600">{{ actualYieldDialog.errors.actual_input_at }}</p>
+            </div>
             <div>
               <label class="block text-sm text-gray-600 mb-1" for="actualYieldDialogQty">{{ t('batch.edit.actualYield') }}</label>
               <input id="actualYieldDialogQty" v-model="actualYieldDialog.form.actual_yield" type="number" min="0" step="0.000001" class="w-full h-[40px] border rounded px-3 text-right" />
@@ -841,6 +852,13 @@ import {
   formatDateOnly,
   normalizeDateOnly,
 } from '@/lib/dateOnly'
+import {
+  formatJstDateTime,
+  formatJstDateTimeInput,
+  jstNowDateTimeInput,
+  normalizeJstDateOnly,
+  parseJstDateTimeInputToIso,
+} from '@/lib/jstDateTime'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import { VOLUME_DISPLAY_DECIMALS, formatVolume, formatVolumeNumber } from '@/lib/volumeFormat'
@@ -1119,6 +1137,7 @@ const actualYieldDialog = reactive({
   globalError: '',
   errors: {} as Record<string, string>,
   form: {
+    actual_input_at: '',
     actual_yield: '',
     actual_yield_uom: '',
     site_id: '',
@@ -1377,6 +1396,11 @@ const batchActualYieldText = computed(() => {
   const liters = batchActualYieldLiters.value
   if (liters == null) return '—'
   return formatVolumeValue(liters)
+})
+
+const batchActualYieldInputAtText = computed(() => {
+  const inputAt = resolveMetaString(batch.value?.meta, 'actual_yield_input_at')
+  return inputAt ? formatJstDateTime(inputAt) : '—'
 })
 
 const totalProductVolume = computed(() => {
@@ -2482,6 +2506,10 @@ function openActualYieldDialog() {
   actualYieldDialog.loading = false
   actualYieldDialog.globalError = ''
   actualYieldDialog.errors = {}
+  const savedInputAt = resolveMetaString(batch.value?.meta, 'actual_yield_input_at')
+  actualYieldDialog.form.actual_input_at = savedInputAt
+    ? formatJstDateTimeInput(savedInputAt)
+    : jstNowDateTimeInput()
   actualYieldDialog.form.actual_yield = batchForm.actual_yield
   actualYieldDialog.form.actual_yield_uom = batchForm.actual_yield_uom || defaultVolumeUomId()
   actualYieldDialog.form.site_id = resolveProduceSiteId(batch.value) || ''
@@ -2496,9 +2524,11 @@ function closeActualYieldDialog() {
 
 async function saveActualYieldDialog() {
   const errors: Record<string, string> = {}
+  const inputAt = parseJstDateTimeInputToIso(actualYieldDialog.form.actual_input_at)
   const qty = toNumber(actualYieldDialog.form.actual_yield)
   const uomId = actualYieldDialog.form.actual_yield_uom
   const siteId = actualYieldDialog.form.site_id
+  if (!inputAt) errors.actual_input_at = t('batch.edit.actualYieldInputAtRequired')
   if (qty == null || qty <= 0) errors.actual_yield = t('batch.edit.actualYieldRequired')
   if (!uomId) errors.actual_yield_uom = t('batch.edit.actualYieldUomRequired')
   if (!siteId) errors.site_id = t('batch.edit.actualYieldSiteRequired')
@@ -2528,7 +2558,11 @@ async function saveActualYieldDialog() {
       meta: {
         ...(batch.value?.meta && typeof batch.value.meta === 'object' && !Array.isArray(batch.value.meta) ? batch.value.meta : {}),
         manufacturing_site_id: siteId,
+        actual_yield_input_at: inputAt,
       },
+    }
+    if (!batch.value.actual_start) {
+      patch.actual_start = normalizeJstDateOnly(inputAt)
     }
     const { error: batchSaveError } = await supabase.rpc('batch_save', {
       p_batch_id: batchId.value,
@@ -2544,8 +2578,12 @@ async function saveActualYieldDialog() {
     batch.value.actual_yield = qty
     batch.value.actual_yield_uom = uomId
     batch.value.meta = patch.meta
+    if (patch.actual_start) {
+      batchForm.actual_start = patch.actual_start
+      batch.value.actual_start = patch.actual_start
+    }
 
-    const movementAt = dateOnlyToUtcStartOfDayIso(batch.value.actual_start) ?? new Date().toISOString()
+    const movementAt = inputAt as string
     const batchCode = String(batch.value.batch_code ?? 'BATCH')
     const normalizedQty = Number(qty).toFixed(6)
     const idempotencyKey = `batch_actual_yield:${batchId.value}:${normalizedQty}:${uomId}`

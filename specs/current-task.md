@@ -1,64 +1,86 @@
 # Current Task
 
 ## Goal
-- Extend `scripts/deploy_remote.sh` so remote deploys include Supabase Edge Function source changes.
+- Add a Playwright E2E/integration test suite for the brewery operation cycle and liquor-tax amendment scenarios described in `todo.txt`.
+- Make the suite runnable against a deterministic Supabase test database restored from a provided DB dump.
 
 ## Scope
-- Detect diffs under `supabase/supabase/functions` between the current and target commits.
-- If Edge Function files changed, back up the full remote Edge Functions directory before deploying.
-- Copy changed Edge Function source files to the remote Supabase Docker functions volume.
-- Restart the remote Docker Compose `functions` service with:
-  - `cd ~/supabase/docker`
-  - `docker compose up -d --force-recreate --no-deps functions`
-- Include Edge Function backup path in deployment logs and version row.
-- Keep Edge Function backup/copy/delete/restart behavior no-op when there are no Edge Function diffs.
-- Keep the local Edge Function source directory in one script variable instead of repeating the path literal.
+- Add Playwright configuration for the Vue/Vite frontend in `beeradmin_tail`.
+- Add E2E environment documentation and templates for credentials, Supabase API URL/key, and optional DB reset command.
+- Add reusable Playwright fixtures/page objects for:
+  - authenticated tenant login
+  - batch list/edit navigation
+  - batch packing
+  - product movement
+  - tax report list/editor
+  - Supabase API assertions
+- Add initial scenario specs for:
+  - normal monthly/year-end cycle: batch create, batch actual, packing, movement, tax report generation for 2026-06, 2026-07, and 2027-03
+  - amended report cycle after missing movement registration
+  - batch tax info mistake paths for category/ABV corrections
+  - movement mistake rollback paths for package/quantity corrections
+  - batch add/delete amendment coverage placeholder
+- Keep scenario data declarative so the DB dump can provide stable master-data codes and IDs.
 
 ## Non-Goals
-- Do not change Edge Function source code.
-- Do not change Docker Compose files.
-- Do not introduce Supabase CLI deploy behavior.
-- Do not delete unrelated remote function files outside explicit git delete diffs.
+- Do not implement the production business workflows themselves.
+- Do not mutate production or shared staging data.
+- Do not add destructive database reset behavior that runs by default.
+- Do not hardcode tenant-specific credentials or service-role secrets in source files.
+- Do not attempt to fully cover every movement-rule combination until the restored dump and canonical route matrix are available.
 
 ## Affected Files
 - `specs/current-task.md`
-- `scripts/deploy_remote.sh`
-- `scripts/deploy_remote_settings.sh`
+- `beeradmin_tail/package.json`
+- `beeradmin_tail/playwright.config.ts`
+- `beeradmin_tail/e2e/README.md`
+- `beeradmin_tail/e2e/.env.example`
+- `beeradmin_tail/e2e/global-setup.ts`
+- `beeradmin_tail/e2e/fixtures/env.ts`
+- `beeradmin_tail/e2e/fixtures/auth.ts`
+- `beeradmin_tail/e2e/fixtures/supabase.ts`
+- `beeradmin_tail/e2e/fixtures/test.ts`
+- `beeradmin_tail/e2e/pages/*.ts`
+- `beeradmin_tail/e2e/scenarios/operation-cycle.ts`
+- `beeradmin_tail/e2e/specs/*.spec.ts`
 
 ## Data Model / API Changes
-- No data model changes.
-- Version JSON rows include `functions_backup`, empty when there is no Edge Function diff.
-- New settings:
-  - `EDGE_FUNCTION_SOURCE_DIR`, default `supabase/supabase/functions`
-  - `REMOTE_SUPABASE_DOCKER_DIR`, default `/home/<ssh_user>/supabase/docker`
-  - `REMOTE_FUNCTIONS_DIR`, default `/home/<ssh_user>/supabase/docker/volumes/functions`
+- No production data model changes.
+- E2E tests read and assert existing API/database state through Supabase.
+- DB reset/restore is external and opt-in through `E2E_DB_RESET_COMMAND`.
 
 ## Validation Plan
-- Run `bash -n scripts/deploy_remote.sh`.
-- Run `scripts/deploy_remote.sh --help`.
-- Run dry-run deploy with a known current/target pair when possible.
-- Run `git diff --check`.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `npm run lint` in `beeradmin_tail`.
+- Run `npm run e2e -- --list` once Playwright dependencies are installed.
+- Run full Playwright specs only after a DB dump is restored and `beeradmin_tail/e2e/.env` is configured.
 
 ## Planned File Changes
-- Add Edge Function diff detection.
-- Add diff-gated remote functions backup/deploy/restart stage.
-- Add settings defaults and help text.
-- Add version row field for functions backup.
-- Replace repeated local Edge Function source path literals with one variable.
+- Add Playwright dev scripts and config.
+- Add environment template and README for DB dump based test setup.
+- Add fixtures/page objects with strict runtime checks for required E2E environment variables.
+- Add specs as opt-in tests guarded by `E2E_RUN_FULL_OPERATION_CYCLE=1` until the DB dump is available.
+- Add final decisions after implementation.
 
 ## Final Decisions
-- `scripts/deploy_remote.sh` detects added, copied, modified, renamed, and deleted files under `supabase/supabase/functions`.
-- The local Edge Function source directory is centralized as `EDGE_FUNCTION_SOURCE_DIR`, defaulting to `supabase/supabase/functions`.
-- Any Edge Function diff creates a tar backup of the full remote functions volume before file deployment.
-- Added, copied, modified, and renamed files are copied to the remote path relative to the functions root.
-- Deleted files and renamed-away old paths are removed from the remote functions volume after the backup.
-- When Edge Function files changed, the script restarts Docker Compose from `REMOTE_SUPABASE_DOCKER_DIR` with `docker compose up -d --force-recreate --no-deps functions`.
-- The deploy version JSON always includes `functions_backup`; the value is empty when there was no Edge Function diff.
+- Playwright is installed as a frontend dev dependency and exposed through `npm run e2e`, `npm run e2e:list`, and `npm run e2e:ui`.
+- The Playwright web server starts only when `E2E_RUN_FULL_OPERATION_CYCLE=1` is enabled, so normal discovery/disabled runs do not bind localhost or touch a database.
+- `beeradmin_tail/e2e/.env` is the local E2E configuration source; `.env.example` documents the required variables.
+- Full write tests are guarded by `E2E_RUN_FULL_OPERATION_CYCLE=1`.
+- Optional DB reset/restore is guarded separately by both `E2E_DB_RESET_COMMAND` and `E2E_RUN_DB_RESET=1`.
+- Scenario data is kept in `e2e/scenarios/operation-cycle.ts` and can be replaced through `E2E_OPERATION_SCENARIO_FILE`.
+- The first implementation provides seven Playwright tests:
+  - normal cycle for `2026/6`
+  - normal cycle for `2026/7`
+  - normal/year-end cycle for `2027/3`
+  - amended report after missing movement registration
+  - batch category/ABV correction amendment
+  - movement package/quantity rollback amendment
+  - batch add/delete amendment
 
 ## Validation Results
-- `bash -n scripts/deploy_remote.sh`: passed.
-- `scripts/deploy_remote.sh --help`: passed; help lists `EDGE_FUNCTION_SOURCE_DIR`.
-- `scripts/deploy_remote.sh --dry-run --env test --current HEAD~1 --target HEAD`: passed; this commit range had no Edge Function diffs, so the Edge Function backup/deploy stage reported no files to deploy and `functions_backup` was empty.
+- `npm run type-check`: passed.
+- `npm run e2e:list`: passed; seven tests discovered.
+- `npm run e2e -- --reporter=list`: passed with `E2E_RUN_FULL_OPERATION_CYCLE` disabled; seven tests skipped safely.
+- `npm run lint`: failed on pre-existing unrelated app lint errors in Vue components and `src/lib/supabase.ts`; no reported lint errors were in the new E2E files.
 - `git diff --check`: passed.
-- `shellcheck scripts/deploy_remote.sh`: not run because `shellcheck` is not installed in this environment.
-- Full app unit tests, lint, and type-check were not run because this change is limited to the deploy shell script and settings.

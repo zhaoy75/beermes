@@ -20,6 +20,14 @@ REMOTE_RELEASE_DIR="/home/ubuntu/deploy/vue/releases"
 REMOTE_SQL_DIR="/home/ubuntu/deploy/sql_deploy"
 REMOTE_BACKUP_DIR="/home/ubuntu/deploy/backups"
 
+# Local repository path for Supabase Edge Functions.
+EDGE_FUNCTION_SOURCE_DIR="supabase/supabase/functions"
+
+# Supabase self-hosted Docker directory and Edge Functions source volume.
+# scripts/deploy_remote.sh restarts the functions service from this directory.
+REMOTE_SUPABASE_DOCKER_DIR="/home/ubuntu/supabase/docker"
+REMOTE_FUNCTIONS_DIR="/home/ubuntu/supabase/docker/volumes/functions"
+
 DB_CONTAINER="supabase-db"
 DB_USER="postgres"
 DB_NAME="postgres"

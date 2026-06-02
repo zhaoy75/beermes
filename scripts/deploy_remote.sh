@@ -31,8 +31,9 @@ Options:
 Settings:
   scripts/deploy_remote_settings.sh is sourced when present.
   Expected settings include TEST_HOST, TEST_SSH_KEY, PROD_HOST, PROD_SSH_KEY,
-  REMOTE_APP_ROOT, REMOTE_VERSION_FILE, REMOTE_SQL_DIR, REMOTE_BACKUP_DIR,
-  DB_CONTAINER, DB_USER, DB_NAME.
+  EDGE_FUNCTION_SOURCE_DIR, REMOTE_APP_ROOT, REMOTE_VERSION_FILE,
+  REMOTE_SQL_DIR, REMOTE_BACKUP_DIR, REMOTE_SUPABASE_DOCKER_DIR,
+  REMOTE_FUNCTIONS_DIR, DB_CONTAINER, DB_USER, DB_NAME.
 
 Examples:
   scripts/deploy_remote.sh --dry-run --env test --current HEAD~1 --target HEAD
@@ -107,13 +108,14 @@ json_escape() {
 }
 
 json_deploy_row() {
-  printf '{"deployed_at":"%s","env":"%s","previous":"%s","target":"%s","sql_backup":"%s","app_backup":"%s","status":"success"}' \
+  printf '{"deployed_at":"%s","env":"%s","previous":"%s","target":"%s","sql_backup":"%s","app_backup":"%s","functions_backup":"%s","status":"success"}' \
     "$(json_escape "$deployed_at")" \
     "$(json_escape "$env_name")" \
     "$(json_escape "$current_commit")" \
     "$(json_escape "$target_commit")" \
     "$(json_escape "$db_backup_path")" \
-    "$(json_escape "$app_backup_path")"
+    "$(json_escape "$app_backup_path")" \
+    "$(json_escape "$functions_backup_path")"
 }
 
 resolve_remote_current_version() {
@@ -256,6 +258,11 @@ remote_app_root=${REMOTE_APP_ROOT:-/var/www/vue}
 remote_version_file=${REMOTE_VERSION_FILE:-/var/www/vue/version}
 remote_sql_dir=${REMOTE_SQL_DIR:-/home/ubuntu/sql_deploy}
 remote_backup_dir=${REMOTE_BACKUP_DIR:-/home/ubuntu/deploy_backups}
+remote_supabase_docker_dir=${REMOTE_SUPABASE_DOCKER_DIR:-"/home/${ssh_user}/supabase/docker"}
+remote_functions_dir=${REMOTE_FUNCTIONS_DIR:-"${remote_supabase_docker_dir%/}/volumes/functions"}
+edge_function_source_dir=${EDGE_FUNCTION_SOURCE_DIR:-supabase/supabase/functions}
+edge_function_source_dir=${edge_function_source_dir%/}
+edge_function_source_prefix="${edge_function_source_dir}/"
 db_container=${DB_CONTAINER:-supabase-db}
 db_user=${DB_USER:-postgres}
 db_name=${DB_NAME:-postgres}
@@ -310,11 +317,27 @@ if [[ $current_commit == "$target_commit" ]]; then
 fi
 
 sql_files=$(git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- '*.sql' '*.SQL')
+edge_function_files=$(git -C "$repo_root" diff --name-only --diff-filter=ACMRD "$current_commit" "$target_commit" -- "$edge_function_source_dir")
+edge_function_copy_files=$(git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- "$edge_function_source_dir")
+edge_function_delete_files=$(
+  git -C "$repo_root" diff --name-status --diff-filter=DR "$current_commit" "$target_commit" -- "$edge_function_source_dir" |
+    while IFS=$'\t' read -r status path_a _path_b; do
+      if [[ $status == "D" ]]; then
+        printf "%s\n" "$path_a"
+      elif [[ $status == R* && $path_a == "$edge_function_source_prefix"* ]]; then
+        printf "%s\n" "$path_a"
+      fi
+    done
+)
 timestamp=$(TZ=Asia/Tokyo date +"%Y%m%dT%H%M%S%z")
 deployed_at=$(TZ=Asia/Tokyo date +"%Y-%m-%dT%H:%M:%S%z")
 backup_dir="${remote_backup_dir%/}/${env_name}/${timestamp}_${current_short}_to_${target_short}"
 db_backup_path="${backup_dir}/db_${current_short}.dump"
 app_backup_path="${backup_dir}/vue_${current_short}.tgz"
+functions_backup_path=""
+if [[ -n $edge_function_files ]]; then
+  functions_backup_path="${backup_dir}/functions_${current_short}.tgz"
+fi
 deploy_source_dir=$repo_root
 
 printf "# Deploy target\n"
@@ -326,6 +349,9 @@ printf "# - build: %s\n" "${build_command[*]}"
 printf "# - remote app root: %s\n" "$remote_app_root"
 printf "# - remote version file: %s\n" "$remote_version_file"
 printf "# - remote backup dir: %s\n" "$backup_dir"
+printf "# - Edge Function source dir: %s\n" "$edge_function_source_dir"
+printf "# - remote Supabase docker dir: %s\n" "$remote_supabase_docker_dir"
+printf "# - remote functions dir: %s\n" "$remote_functions_dir"
 printf "\n"
 
 if [[ -z $sql_files ]]; then
@@ -348,6 +374,16 @@ else
         "$host" \
         "$remote_sql_dir"
   )
+fi
+
+if [[ -z $edge_function_files ]]; then
+  printf "# Edge Function files changed between current and target\n"
+  printf "# - none\n"
+else
+  printf "# Edge Function files changed between current and target\n"
+  printf "%s\n" "$edge_function_files" | sed 's/^/# - /'
+  printf "# - backup: %s\n" "$functions_backup_path"
+  printf "\n"
 fi
 
 if [[ $dry_run != 1 && $yes != 1 ]]; then
@@ -373,6 +409,9 @@ printf "\n# Remote backup\n"
 run_ssh "mkdir -p $(quote "$backup_dir")"
 run_ssh "docker exec -t $(quote "$db_container") pg_dump -U $(quote "$db_user") -Fc $(quote "$db_name") > $(quote "$db_backup_path")"
 run_ssh "tar -czf $(quote "$app_backup_path") -C $(quote "$remote_app_root") ."
+if [[ -n $edge_function_files ]]; then
+  run_ssh "mkdir -p $(quote "$backup_dir") $(quote "$remote_functions_dir") && tar -czf $(quote "$functions_backup_path") -C $(quote "$remote_functions_dir") ."
+fi
 
 printf "\n# Apply SQL\n"
 if [[ -z $sql_files ]]; then
@@ -387,6 +426,30 @@ else
     run_scp "$local_sql_file" "${remote_target}:$remote_sql_file"
     run_ssh "docker exec -i $(quote "$db_container") psql -v ON_ERROR_STOP=1 -U $(quote "$db_user") -d $(quote "$db_name") < $(quote "$remote_sql_file")"
   done <<< "$sql_files"
+fi
+
+printf "\n# Deploy Edge Functions\n"
+if [[ -z $edge_function_files ]]; then
+  printf "# No Edge Function files to deploy\n"
+else
+  while IFS= read -r function_file; do
+    [[ -z $function_file ]] && continue
+    relative_function_file=${function_file#"$edge_function_source_prefix"}
+    local_function_file="$deploy_source_dir/$function_file"
+    remote_function_file="${remote_functions_dir%/}/$relative_function_file"
+    remote_function_parent=${remote_function_file%/*}
+    run_ssh "mkdir -p $(quote "$remote_function_parent")"
+    run_scp "$local_function_file" "${remote_target}:$remote_function_file"
+  done <<< "$edge_function_copy_files"
+
+  while IFS= read -r function_file; do
+    [[ -z $function_file ]] && continue
+    relative_function_file=${function_file#"$edge_function_source_prefix"}
+    remote_function_file="${remote_functions_dir%/}/$relative_function_file"
+    run_ssh "rm -f $(quote "$remote_function_file")"
+  done <<< "$edge_function_delete_files"
+
+  run_ssh "cd $(quote "$remote_supabase_docker_dir") && docker compose up -d --force-recreate --no-deps functions"
 fi
 
 printf "\n# Deploy Vue app\n"
@@ -422,4 +485,7 @@ fi
 printf "\n# Deploy completed\n"
 printf "# - db backup: %s\n" "$db_backup_path"
 printf "# - app backup: %s\n" "$app_backup_path"
+if [[ -n $functions_backup_path ]]; then
+  printf "# - functions backup: %s\n" "$functions_backup_path"
+fi
 printf "# - version row: %s\n" "$version_row"

@@ -1,49 +1,49 @@
 # Current Task
 
 ## Goal
-- Refine the `詰口容器管理` page UI to align with the recent `サイト管理` cleanup.
-- Remove the global `フィルタ解除` button from the page header.
+- Fix `RE` appearing as a tax movement type in `移入出登録`.
+- Ensure returned-from-customer movement rules use the canonical tax event code that has UI labels and report semantics.
 
 ## Scope
-- Update the package master UI documentation.
-- Remove the header-level clear-filters action from `PackageMaster.vue`.
-- Keep the existing per-column sort/filter controls in the package table.
+- Update the rule-engine source data for beer movement rules.
+- Update the corresponding rule documentation sample.
+- Keep the movement registration UI label lookup unchanged unless the rule data fix is insufficient.
 
 ## Non-Goals
-- Do not change package master data loading, saving, or deactivate behavior.
-- Do not change database schema or RPC behavior.
-- Do not redesign the modal form.
-- Do not change shared table filter components.
+- Do not redesign the `その他移入出登録ウィザード`.
+- Do not change `product_move` behavior or stored-function versions.
+- Do not add a new tax event code.
+- Do not alter unrelated movement rules.
 
 ## Affected Files
 - `specs/current-task.md`
-- `docs/UI/master/mst_package.md`
-- `beeradmin_tail/src/views/Pages/PackageMaster.vue`
+- `docs/data/movementrule.jsonc`
+- `DB/dml/registry_def/movementrule.sql`
 
 ## Data Model / API Changes
-- No data model changes.
+- No schema changes.
 - No API changes.
+- Rule data change only: replace the invalid `tax_event = "RE"` with canonical `tax_event = "RETURN_TO_FACTORY"` for the affected return-from-other-brewery rule.
 
 ## Validation Plan
-- Run `npm run type-check` in `beeradmin_tail`.
-- Run focused eslint for `src/views/Pages/PackageMaster.vue`.
+- Search for remaining `tax_event: "RE"` occurrences.
+- Run `npm run type-check` in `beeradmin_tail` because the frontend consumes this rule payload.
 - Run `git diff --check`.
-- Full `npm run lint` may still fail due to existing project-wide lint debt; record result if run.
+- Full `npx eslint .` may still fail due to existing project-wide lint debt; focused frontend source did not change for this task.
 
 ## Planned File Changes
-- Document that `詰口容器管理` header actions are limited to `新規` and `更新`.
-- Remove the global `フィルタ解除` button from the `PackageMaster.vue` header.
-- Remove now-unused `hasColumnFilters` and `clearColumnFilters` destructuring from `useColumnTableControls`.
+- Update `docs/data/movementrule.jsonc`.
+- Update `DB/dml/registry_def/movementrule.sql`.
 
 ## Final Decisions
-- `詰口容器管理` already had the title/subtitle header styling needed for this request.
-- Removed the header-level `フィルタ解除` action from `PackageMaster.vue`.
-- Kept existing per-column table filters and sorting unchanged.
-- Documented that the header actions are limited to `新規` and `更新`, with filters controlled inside table column headers.
+- The displayed `RE` came from rule data, not from the movement registration label component.
+- The affected rule was `RETURN_FROM_CUSTOMER` from `OTHER_BREWERY` to `BREWERY_STORAGE` with `lot_tax_type = TAX_PAID`.
+- Its decision code already used `RETURN_TO_FACTORY`, but its `tax_event` incorrectly used `RE`.
+- Updated the rule to emit canonical `RETURN_TO_FACTORY`, which the existing UI labels as `戻入` / `Return to factory` and reports already understand.
+- No frontend label alias or stored-function behavior change was needed.
 
 ## Validation Results
+- `rg -n '"tax_event"\s*:\s*"RE"' docs/data DB/dml beeradmin_tail/src db -S`: no remaining matches.
 - `npm run type-check` in `beeradmin_tail`: passed.
-- `npx eslint src/views/Pages/PackageMaster.vue` in `beeradmin_tail`: passed.
 - `git diff --check`: passed after final spec update.
-- `npx eslint .` in `beeradmin_tail`: failed on pre-existing project-wide lint issues outside the changed package page.
-- No unit test script is defined in `beeradmin_tail/package.json`.
+- Full project eslint was not run because no frontend source changed and previous runs show existing unrelated project-wide lint debt.

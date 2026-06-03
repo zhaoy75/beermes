@@ -1401,7 +1401,7 @@
       "allowed_tax_decisions": [
         {
           "tax_decision_code": "RETURN_TO_FACTORY",
-          "tax_event": "RE",
+          "tax_event": "RETURN_TO_FACTORY",
           "result_lot_tax_type": "TAX_SUSPENDED",
           "default": true,
           "lines_rules": {

@@ -136,7 +136,10 @@ export type TaxLedgerColumnKey =
   | 'destinationName'
   | 'recipientAddress'
   | 'location'
+  | 'exportDestination'
+  | 'exportCustomsOffice'
   | 'exporterAddress'
+  | 'exporterName'
   | 'exportDestinationAddress'
   | 'exportDestinationName'
   | 'transferorAddress'
@@ -188,6 +191,10 @@ export type TaxLedgerDetailRow = {
   destinationSiteAddress: string | null
   destinationSiteTypeCode: string | null
   destinationSiteTypeLabel: string | null
+  exportDestination: string | null
+  exportCustomsOffice: string | null
+  exporterAddress: string | null
+  exporterName: string | null
   lotNo: string | null
   notes: string | null
 }
@@ -258,9 +265,10 @@ export const TAX_LEDGER_CONFIGS: Record<TaxLedgerKey, TaxLedgerReportConfig> = {
       'packageCount',
       'quantityMl',
       'taxRate',
+      'exportDestination',
+      'exportCustomsOffice',
       'exporterAddress',
-      'exportDestinationAddress',
-      'exportDestinationName',
+      'exporterName',
       'lotNo',
       'notes',
     ],
@@ -524,6 +532,10 @@ export async function loadTaxLedgerDetailRows(options: {
         destinationSiteAddress: formatAddress(destinationSite?.address) || null,
         destinationSiteTypeCode: destinationSite?.siteTypeCode ?? null,
         destinationSiteTypeLabel: destinationSite?.siteTypeLabel ?? null,
+        exportDestination: resolveMovementMetaString(header, line, 'export_destination'),
+        exportCustomsOffice: resolveMovementMetaString(header, line, 'export_customs_office'),
+        exporterAddress: resolveMovementMetaString(header, line, 'exporter_address'),
+        exporterName: resolveMovementMetaString(header, line, 'exporter_name'),
         lotNo,
         notes:
           (line.notes && line.notes.trim()) ||
@@ -551,6 +563,10 @@ function toNumber(value: unknown): number | null {
 function resolveMetaString(meta: JsonMap | null | undefined, key: string) {
   const value = meta?.[key]
   return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+function resolveMovementMetaString(header: MovementHeaderRow, line: MovementLineRow, key: string) {
+  return resolveMetaString(header.meta, key) ?? resolveMetaString(line.meta, key)
 }
 
 function resolveMetaNumber(meta: JsonMap | null | undefined, key: string) {
@@ -764,7 +780,6 @@ export function formatColumnValue(row: TaxLedgerDetailRow, column: TaxLedgerColu
     case 'taxRate':
       return formatTaxRate(row.taxRate, locale)
     case 'sourceAddress':
-    case 'exporterAddress':
     case 'transferorAddress':
       return row.sourceSiteAddress || '—'
     case 'sourceName':
@@ -777,6 +792,14 @@ export function formatColumnValue(row: TaxLedgerDetailRow, column: TaxLedgerColu
     case 'destinationName':
     case 'exportDestinationName':
       return row.destinationSiteName || '—'
+    case 'exportDestination':
+      return row.exportDestination || '—'
+    case 'exportCustomsOffice':
+      return row.exportCustomsOffice || '—'
+    case 'exporterName':
+      return row.exporterName || '—'
+    case 'exporterAddress':
+      return row.exporterAddress || '—'
     case 'location':
       return row.destinationSiteAddress || row.sourceSiteAddress || '—'
     case 'lotNo':
@@ -807,7 +830,6 @@ export function columnSortValue(row: TaxLedgerDetailRow, column: TaxLedgerColumn
     case 'taxRate':
       return row.taxRate
     case 'sourceAddress':
-    case 'exporterAddress':
     case 'transferorAddress':
       return row.sourceSiteAddress
     case 'sourceName':
@@ -820,6 +842,14 @@ export function columnSortValue(row: TaxLedgerDetailRow, column: TaxLedgerColumn
     case 'destinationName':
     case 'exportDestinationName':
       return row.destinationSiteName
+    case 'exportDestination':
+      return row.exportDestination
+    case 'exportCustomsOffice':
+      return row.exportCustomsOffice
+    case 'exporterName':
+      return row.exporterName
+    case 'exporterAddress':
+      return row.exporterAddress
     case 'location':
       return row.destinationSiteAddress || row.sourceSiteAddress
     case 'lotNo':

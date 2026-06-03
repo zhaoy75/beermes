@@ -125,7 +125,7 @@
     }
   },
   "equipment": {
-    "title": "Equipment",
+    "title": "Equipment Management",
     "subtitle": "Manage tanks and non-tank equipment assets.",
     "editTitle": "Edit Equipment",
     "newTitle": "New Equipment",
@@ -218,7 +218,13 @@
       "calibrationVolumeNonNegative": "Volume must be greater than or equal to 0.",
       "calibrationDepthUnique": "Depth values must be unique.",
       "calibrationVolumeMonotone": "Volume cannot decrease as depth increases.",
-      "calibrationReview": "Review the calibration table rows."
+      "calibrationReview": "Review the calibration table rows.",
+      "loadFailed": "Failed to load equipment information.",
+      "loadDetailFailed": "Failed to load equipment details.",
+      "saveFailed": "Failed to save equipment information.",
+      "maintenanceSaveFailed": "Failed to update equipment status.",
+      "deleteFailed": "Failed to delete equipment.",
+      "deleteBlockedInUse": "This equipment is already used by reservations, batch assignments, tank records, maintenance, movements, or other operational records and cannot be deleted. Disable or retire it instead of deleting it."
     }
   },
   "equipmentSchedule": {
@@ -3782,7 +3788,10 @@
         "destinationName": "Destination name",
         "recipientAddress": "Recipient address",
         "location": "Location",
+        "exportDestination": "Destination",
+        "exportCustomsOffice": "Export port customs office",
         "exporterAddress": "Exporter address",
+        "exporterName": "Exporter name",
         "exportDestinationAddress": "Export destination address",
         "exportDestinationName": "Export destination name",
         "transferorAddress": "Transferor address",

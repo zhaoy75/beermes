@@ -13,6 +13,7 @@
 - Actions:
   - Add (`新規`)
   - Refresh (`更新`)
+- No global filter-clear action is shown in the header. Column filters remain controlled inside each table column header.
 
 ### Body
 - One list section (table).

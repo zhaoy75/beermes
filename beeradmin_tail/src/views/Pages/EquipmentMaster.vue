@@ -464,6 +464,7 @@ import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { normalizeDateOnly } from '@/lib/dateOnly'
+import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
@@ -680,6 +681,21 @@ function statusBadgeClass(status: string) {
   if (status === 'maintenance') return 'bg-orange-100 text-orange-800'
   if (status === 'retired') return 'bg-gray-200 text-gray-600'
   return 'bg-gray-100 text-gray-600'
+}
+
+function errorCode(error: unknown) {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? String((error as { code?: unknown }).code ?? '')
+    : ''
+}
+
+function formatEquipmentError(error: unknown, fallbackKey: string) {
+  return formatRpcErrorMessage(error, { fallbackKey })
+}
+
+function formatEquipmentDeleteError(error: unknown) {
+  if (errorCode(error) === '23503') return t('equipment.errors.deleteBlockedInUse')
+  return formatEquipmentError(error, 'equipment.errors.deleteFailed')
 }
 
 function nextCalibrationRowId() {
@@ -1056,7 +1072,7 @@ async function fetchTank(equipmentId: string) {
     }
   } catch (err) {
     console.error(err)
-    toast.error(err instanceof Error ? err.message : String(err))
+    toast.error(formatEquipmentError(err, 'equipment.errors.loadDetailFailed'))
   } finally {
     tankLoaded.value = true
   }
@@ -1082,7 +1098,7 @@ async function fetchEquipment() {
     }
   } catch (err) {
     console.error(err)
-    toast.error(err instanceof Error ? err.message : String(err))
+    toast.error(formatEquipmentError(err, 'equipment.errors.loadFailed'))
     rows.value = []
   } finally {
     loading.value = false
@@ -1100,7 +1116,7 @@ async function fetchSites() {
     sites.value = (data ?? []) as SiteRow[]
   } catch (err) {
     console.error(err)
-    toast.error(err instanceof Error ? err.message : String(err))
+    toast.error(formatEquipmentError(err, 'equipment.errors.loadFailed'))
   }
 }
 
@@ -1115,7 +1131,7 @@ async function fetchVolumeUoms() {
     volumeUoms.value = (data ?? []) as UomRow[]
   } catch (err) {
     console.error(err)
-    toast.error(err instanceof Error ? err.message : String(err))
+    toast.error(formatEquipmentError(err, 'equipment.errors.loadFailed'))
   }
 }
 
@@ -1256,7 +1272,7 @@ async function saveRecord() {
     toast.success(t('common.saved'))
   } catch (err) {
     console.error(err)
-    toast.error(err instanceof Error ? err.message : String(err))
+    toast.error(formatEquipmentError(err, 'equipment.errors.saveFailed'))
   } finally {
     saving.value = false
   }
@@ -1290,7 +1306,7 @@ async function saveMaintenance() {
     closeMaintenance()
   } catch (err) {
     console.error(err)
-    toast.error(err instanceof Error ? err.message : String(err))
+    toast.error(formatEquipmentError(err, 'equipment.errors.maintenanceSaveFailed'))
   }
 }
 
@@ -1310,11 +1326,16 @@ async function deleteSelected() {
     startCreate()
   } catch (err) {
     console.error(err)
-    toast.error(err instanceof Error ? err.message : String(err))
+    toast.error(formatEquipmentDeleteError(err))
   }
 }
 
 onMounted(async () => {
-  await Promise.all([fetchEquipment(), fetchSites(), fetchVolumeUoms()])
+  try {
+    await Promise.all([fetchEquipment(), fetchSites(), fetchVolumeUoms()])
+  } catch (err) {
+    console.error(err)
+    toast.error(formatEquipmentError(err, 'equipment.errors.loadFailed'))
+  }
 })
 </script>

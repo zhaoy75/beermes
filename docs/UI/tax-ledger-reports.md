@@ -73,6 +73,11 @@ Enrichment targets:
 - package/container label
 - unit of measure
 - source/destination site name/address
+- export-exempt movement metadata:
+  - `export_destination`
+  - `export_customs_office`
+  - `exporter_address`
+  - `exporter_name`
 - lot number
 - movement/line notes
 
@@ -94,6 +99,7 @@ The loader should normalize each detail row to include:
 - display quantity
 - tax rate if present
 - source/destination address fields
+- export destination/customs/exporter fields when the ledger is `輸出免税帳`
 - lot number
 - notes
 
@@ -141,9 +147,10 @@ Report-specific columns:
   - `受取人住所`
   - `移出先所在地`
 - `輸出免税帳`
-  - `移出者所在地`
-  - `輸出先所在地`
-  - `輸出先名称`
+  - `仕向地`
+  - `輸出港の所轄税関`
+  - `輸出者の住所`
+  - `輸出者の名称`
 - `未納税移入帳`
   - `所在地`
 - `戻入帳`

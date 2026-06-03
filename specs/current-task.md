@@ -1,28 +1,24 @@
 # Current Task
 
 ## Goal
-- Refine the `サイト管理` page UI and error messages:
-  - Japanese page title should be `サイト管理`.
-  - Delete failures, especially sites already referenced by movements or inventory, should show a clear user-facing message instead of `[object Object]`.
+- Refine the `詰口容器管理` page UI to align with the recent `サイト管理` cleanup.
+- Remove the global `フィルタ解除` button from the page header.
 
 ## Scope
-- Update the site management page spec to require localized title and readable error messages.
-- Update site management locale strings for title and common operation errors.
-- Update `SiteMaster.vue` to format save/delete/load errors through a structured message path instead of `String(err)`.
-- Add a site-delete-specific message for foreign-key/reference failures.
+- Update the package master UI documentation.
+- Remove the header-level clear-filters action from `PackageMaster.vue`.
+- Keep the existing per-column sort/filter controls in the package table.
 
 ## Non-Goals
-- Do not change backend RPC behavior.
-- Do not change site data model or database constraints.
-- Do not redesign site hierarchy behavior.
-- Do not change site type management.
+- Do not change package master data loading, saving, or deactivate behavior.
+- Do not change database schema or RPC behavior.
+- Do not redesign the modal form.
+- Do not change shared table filter components.
 
 ## Affected Files
 - `specs/current-task.md`
-- `docs/UI/master/mst_site.md`
-- `beeradmin_tail/src/views/Pages/SiteMaster.vue`
-- `beeradmin_tail/src/locales/ja.json`
-- `beeradmin_tail/src/locales/en.json`
+- `docs/UI/master/mst_package.md`
+- `beeradmin_tail/src/views/Pages/PackageMaster.vue`
 
 ## Data Model / API Changes
 - No data model changes.
@@ -30,28 +26,24 @@
 
 ## Validation Plan
 - Run `npm run type-check` in `beeradmin_tail`.
-- Run focused eslint for `src/views/Pages/SiteMaster.vue`.
+- Run focused eslint for `src/views/Pages/PackageMaster.vue`.
 - Run `git diff --check`.
 - Full `npm run lint` may still fail due to existing project-wide lint debt; record result if run.
 
 ## Planned File Changes
-- Change Japanese `site.title` from `サイト` to `サイト管理`.
-- Add localized site error keys for load/save/delete failures and delete-blocked reference failures.
-- Import and use the shared RPC error formatter in `SiteMaster.vue`.
-- Add a delete error formatter that maps SQLSTATE `23503` to the localized delete-blocked message.
-- Show the existing site subtitle under the title and use the site-specific delete dialog title.
+- Document that `詰口容器管理` header actions are limited to `新規` and `更新`.
+- Remove the global `フィルタ解除` button from the `PackageMaster.vue` header.
+- Remove now-unused `hasColumnFilters` and `clearColumnFilters` destructuring from `useColumnTableControls`.
 
 ## Final Decisions
-- Japanese site page title is now `サイト管理`; English title is now `Site Management`.
-- The page header now also shows the existing localized site subtitle.
-- Site load/save/delete errors use `formatRpcErrorMessage` instead of direct object stringification.
-- Delete errors with SQLSTATE `23503` show a localized blocked-delete message explaining the site is already used by movements, inventory, lots, or other operational records.
-- The delete confirmation dialog uses the site-specific delete title.
-- No backend, data model, site hierarchy, or site type behavior was changed.
+- `詰口容器管理` already had the title/subtitle header styling needed for this request.
+- Removed the header-level `フィルタ解除` action from `PackageMaster.vue`.
+- Kept existing per-column table filters and sorting unchanged.
+- Documented that the header actions are limited to `新規` and `更新`, with filters controlled inside table column headers.
 
 ## Validation Results
 - `npm run type-check` in `beeradmin_tail`: passed.
-- `npx eslint src/views/Pages/SiteMaster.vue` in `beeradmin_tail`: passed.
+- `npx eslint src/views/Pages/PackageMaster.vue` in `beeradmin_tail`: passed.
 - `git diff --check`: passed after final spec update.
-- `npm run lint` in `beeradmin_tail`: failed on pre-existing project-wide lint issues outside `SiteMaster.vue`.
+- `npx eslint .` in `beeradmin_tail`: failed on pre-existing project-wide lint issues outside the changed package page.
 - No unit test script is defined in `beeradmin_tail/package.json`.

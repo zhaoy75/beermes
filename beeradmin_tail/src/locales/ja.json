@@ -218,7 +218,13 @@
       "calibrationVolumeNonNegative": "容量は0以上で入力してください。",
       "calibrationDepthUnique": "深さは重複できません。",
       "calibrationVolumeMonotone": "容量は深さに対して減少できません。",
-      "calibrationReview": "キャリブレーションテーブルの入力内容を確認してください。"
+      "calibrationReview": "キャリブレーションテーブルの入力内容を確認してください。",
+      "loadFailed": "設備情報の読み込みに失敗しました。",
+      "loadDetailFailed": "設備詳細の読み込みに失敗しました。",
+      "saveFailed": "設備情報の保存に失敗しました。",
+      "maintenanceSaveFailed": "設備ステータスの更新に失敗しました。",
+      "deleteFailed": "設備の削除に失敗しました。",
+      "deleteBlockedInUse": "この設備は予約・バッチ設備割当・タンク記録・メンテナンス・移動などの実績で使用されているため削除できません。削除ではなく無効化または廃止してください。"
     }
   },
   "equipmentSchedule": {
@@ -3777,7 +3783,10 @@
         "destinationName": "移出先名称",
         "recipientAddress": "受取人住所",
         "location": "所在地",
-        "exporterAddress": "移出者所在地",
+        "exportDestination": "仕向地",
+        "exportCustomsOffice": "輸出港の所轄税関",
+        "exporterAddress": "輸出者の住所",
+        "exporterName": "輸出者の名称",
         "exportDestinationAddress": "輸出先所在地",
         "exportDestinationName": "輸出先名称",
         "transferorAddress": "引渡人所在地",

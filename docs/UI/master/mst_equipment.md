@@ -27,7 +27,9 @@ Permissions are enforced by:
 ## Page Layout
 
 ### Header
-- Page title: Equipment
+- Page title:
+  - Japanese: 設備管理
+  - English: Equipment Management
 - Breadcrumb navigation
 - Optional global actions:
   - Refresh
@@ -144,6 +146,7 @@ The calibration table must be entered through a dedicated row-based editor, not 
 - Confirmation required
 - If equipment has history → logical delete
 - Physical delete only when unused
+- If equipment cannot be deleted or disabled because it is already referenced by reservations, batch equipment assignments, tank usage, maintenance, movements, or other operational records, the UI must show a readable localized business message instead of raw database objects such as `[object Object]`.
 
 ## Business Rules
 
@@ -195,3 +198,4 @@ The calibration table must be entered through a dedicated row-based editor, not 
 - This page must support multilanguage UI (English / Japanese)
 - Equipment name uses name_i18n
 - All labels and messages must be localized
+- Error toasts must be localized and user-facing. They must not show raw JavaScript object coercions like `[object Object]`.

@@ -9,14 +9,6 @@
           <p class="text-sm text-gray-500">{{ t('package.subtitle') }}</p>
         </div>
         <div class="flex items-center gap-2">
-          <button
-            class="px-3 py-2 rounded border border-gray-300 hover:bg-gray-100 disabled:opacity-50"
-            type="button"
-            :disabled="!hasColumnFilters"
-            @click="clearColumnFilters"
-          >
-            {{ t('common.clearFilters') }}
-          </button>
           <button class="px-3 py-2 rounded bg-blue-600 text-white hover:bg-blue-700" type="button" @click="openCreate">
             {{ t('common.add') }}
           </button>
@@ -347,9 +339,7 @@ const {
   sortDirection,
   columnFilters,
   sortedRows,
-  hasColumnFilters,
   setSort,
-  clearColumnFilters,
 } = useColumnTableControls<PackageRow, SortKey>(
   rows,
   [

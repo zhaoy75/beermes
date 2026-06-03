@@ -1,60 +1,50 @@
 # Current Task
 
 ## Goal
-- Fix UUID validation that rejects valid PostgreSQL UUID literals such as `00000000-0000-0000-0000-000000000001`.
+- Change the current その他移入出登録ウィザード / 移入・戻入 behavior so external-source returned lots can be found even when `lot.package_id` is null.
 
 ## Scope
-- Review relevant system-admin and Supabase tenant-context docs before code changes.
-- Update Edge Function request validation to accept canonical UUID strings regardless of RFC version nibble.
-- Keep validation strict enough to reject non-UUID strings.
-- Apply the same UUID format rule to related tenant/user admin Edge Functions so behavior is consistent.
-- Check nearby frontend UUID helpers for the same version-nibble issue.
+- Update the product movement wizard spec to allow non-package lots in RETURN_FROM_CUSTOMER lot lookup.
+- Update the Vue movement wizard candidate query to include tenant lots with `package_id is null`.
+- Keep existing package-aware movement quantity behavior for packaged lots.
+- Keep non-package lots using quantity/UOM input.
+- Preserve existing rule-engine-driven source/destination/tax-decision behavior.
 
 ## Non-Goals
-- Do not change authorization behavior.
-- Do not change tenant lookup or membership checks.
-- Do not change database schema.
-- Do not alter sentinel UUID values.
+- Do not change `product_move` backend behavior unless analysis shows the UI cannot post non-package lots.
+- Do not change inventory search modal behavior.
+- Do not change fast movement behavior.
+- Do not change movement rules or tax transformation rules.
 
 ## Affected Files
 - `specs/current-task.md`
-- `supabase/supabase/functions/set-tenant/index.ts`
-- `supabase/supabase/functions/invite-member/index.ts`
-- `supabase/supabase/functions/accept-invitation/index.ts`
-- `supabase/supabase/functions/system-admin-action/index.ts`
-- `supabase/supabase/functions/user-admin-action/index.ts`
-- Frontend UUID helper files if they use the same version-restricted regex.
+- `docs/UI/product_move.md`
+- `beeradmin_tail/src/views/Pages/ProducedBeerMovementEdit.vue`
 
 ## Data Model / API Changes
 - No data model changes.
-- API validation now accepts any canonical UUID group pattern:
-  - `8-4-4-4-12` hex digits
-  - no restriction on UUID version/variant nibbles
+- No API changes.
+- `RETURN_FROM_CUSTOMER` external-source lot lookup now includes lots with or without `package_id`.
 
 ## Validation Plan
-- Run targeted search to confirm old version-restricted UUID regexes are removed from Edge Functions.
-- Run `bash -n scripts/deploy_remote.sh` because previous deploy-script edits are still in the worktree.
-- Run frontend type-check if frontend UUID helpers are changed.
+- Run `npm run type-check` in `beeradmin_tail`.
 - Run `git diff --check`.
+- If feasible, run focused manual verification later with a tenant lot where `package_id is null`, `qty > 0`, and `status != 'void'`.
 
 ## Planned File Changes
-- Replace version-restricted UUID regexes with canonical PostgreSQL-compatible UUID regexes.
-- Update final decisions and validation results after implementation.
+- Remove the spec sentence that restricts special-case RETURN_FROM_CUSTOMER lot lookup to rows where `package_id` is present.
+- Replace it with a rule that both packaged and non-packaged lots are eligible when quantity/UOM is valid.
+- Remove `.not('package_id', 'is', null)` from the tenant-wide lot lookup query.
+- Rename local helper names that imply "filled/package-only" if needed for clarity.
 
 ## Final Decisions
-- Edge Function UUID validation now accepts canonical PostgreSQL UUID strings without enforcing RFC version or variant nibbles.
-- The accepted format is still strict: `8-4-4-4-12` hexadecimal groups only.
-- The change was applied to:
-  - `set-tenant`
-  - `invite-member`
-  - `accept-invitation`
-  - `system-admin-action`
-  - `user-admin-action`
-- Frontend `isUuidLike` helpers in `FillingReport.vue` and `BatchPacking.vue` now use the same format rule.
-- Authorization and database lookup behavior were not changed.
+- `RETURN_FROM_CUSTOMER` tenant-wide external-source lookup now includes active positive-quantity lots regardless of `package_id`.
+- Packaged lots still use package-count entry when fixed-volume package data is available.
+- Non-package lots use normal quantity/UOM entry through the existing non-packaged path.
+- Local helper names were changed from "Filled" to "Return" to avoid implying package-only lookup.
+- Backend RPC behavior was not changed because the UI already posts non-package lots as quantity/UOM movements.
 
 ## Validation Results
-- Targeted regex search for old version-restricted UUID patterns in changed Edge Function/frontend files: passed; no matches remained.
-- `bash -n scripts/deploy_remote.sh`: passed.
+- Targeted search confirmed old package-only wording/query was removed from the changed spec and Vue file.
 - `npm run type-check` in `beeradmin_tail`: passed.
 - `git diff --check`: passed.

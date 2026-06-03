@@ -175,7 +175,9 @@ System behavior:
 - When `movement_intent = RETURN_FROM_CUSTOMER` and source stock does not exist in `inv_inventory`, Step 3 switches to lot lookup mode and resolves candidates from `lot`-based data.
 - A successful `RETURN_FROM_CUSTOMER` post must also create or update destination `inv_inventory`; if the destination inventory row does not exist after posting, backend raises `PM012`.
 - When `src_site_type = DOMESTIC_CUSTOMER` or `src_site_type = OTHER_BREWERY`, Step 3 must search the tenant `lot` table instead of `inv_inventory`, without site filtering and without `src_lot_tax_type` candidate filtering, because `SHIP_DOMESTIC` is not registered in this system.
-- For this special case, filled-lot lookup means tenant `lot` rows where `package_id` is present.
+- For this special case, returned-lot lookup means tenant `lot` rows with positive quantity and active status, regardless of whether `package_id` is present.
+- Packaged lots continue to use package-count input when fixed-volume package metadata is available.
+- Non-package lots use quantity/UOM input.
 - In lot lookup mode, the page still posts using `lot.id`, not `lot_no`.
 - For `RETURN_FROM_CUSTOMER`, backend validation does not require the selected `lot.site_id` to equal the external source site. The source lot still must exist, be active, match UOM, satisfy chronology, and have sufficient lot balance.
 - Changing `src_lot_tax_type` must:

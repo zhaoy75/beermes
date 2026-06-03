@@ -1172,9 +1172,9 @@ const siteNameMap = computed(() => {
 })
 
 const isLotLookupMode = computed(() => lotSelectionSource.value === 'lot')
-const tenantWideFilledLotSourceSiteTypes = new Set(['DOMESTIC_CUSTOMER', 'OTHER_BREWERY'])
+const tenantWideReturnLotSourceSiteTypes = new Set(['DOMESTIC_CUSTOMER', 'OTHER_BREWERY'])
 const bypassLotTaxTypeCandidateFilter = computed(() =>
-  tenantWideFilledLotSourceSiteTypes.has(movementForm.srcSiteType),
+  tenantWideReturnLotSourceSiteTypes.has(movementForm.srcSiteType),
 )
 
 const taxTypeFilteredLotOptions = computed(() => {
@@ -1903,9 +1903,9 @@ function buildLotOptionsFromLotRows(rows: any[], refs: LotReferenceMaps) {
 
 async function loadLotsForSite(siteId: string) {
   const tenant = await ensureTenant()
-  const useTenantWideFilledLotLookup = tenantWideFilledLotSourceSiteTypes.has(movementForm.srcSiteType)
+  const useTenantWideReturnLotLookup = tenantWideReturnLotSourceSiteTypes.has(movementForm.srcSiteType)
 
-  if (!useTenantWideFilledLotLookup) {
+  if (!useTenantWideReturnLotLookup) {
     const { data: inventoryRows, error } = await supabase
       .from('inv_inventory')
       .select('id, site_id, lot_id, qty, uom_id, lot:lot_id ( id, lot_no, batch_id, package_id, lot_tax_type, status, produced_at, qty, unit, uom_id, meta )')
@@ -1942,18 +1942,17 @@ async function loadLotsForSite(siteId: string) {
   lotSelectionSource.value = 'lot'
 
   let activeLots: any[] = []
-  if (useTenantWideFilledLotLookup) {
-    const { data: tenantFilledLotRows, error: tenantFilledLotError } = await supabase
+  if (useTenantWideReturnLotLookup) {
+    const { data: tenantReturnLotRows, error: tenantReturnLotError } = await supabase
       .from('lot')
       .select('id, lot_no, site_id, produced_at, batch_id, package_id, lot_tax_type, status, qty, unit, uom_id, meta')
       .eq('tenant_id', tenant)
-      .not('package_id', 'is', null)
       .neq('status', 'void')
       .gt('qty', 0)
       .order('lot_no')
       .limit(500)
-    if (tenantFilledLotError) throw tenantFilledLotError
-    activeLots = (tenantFilledLotRows ?? []).filter((row: any) => row?.status !== 'void')
+    if (tenantReturnLotError) throw tenantReturnLotError
+    activeLots = (tenantReturnLotRows ?? []).filter((row: any) => row?.status !== 'void')
   } else {
     const { data: scopedLotRows, error: scopedLotError } = await supabase
       .from('lot')

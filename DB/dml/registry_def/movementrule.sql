@@ -1,4 +1,3 @@
--- System-wide Japanese address definition
 delete from registry_def where kind = 'ruleengine' and def_key = 'beer_movement_rule';
 
 INSERT INTO registry_def (kind, def_key, scope, owner_id, spec)
@@ -40,7 +39,8 @@ VALUES (
       "NON_TAXABLE_REMOVAL",
       "TAXABLE_REMOVAL",
       "EXPORT_EXEMPT",
-      "RETURN_TO_FACTORY"
+      "RETURN_TO_FACTORY",
+      "RETURN_TO_FACTORY_NON_TAXABLE"
     ],
     "edge_type": ["PRODUCE", "MOVE", "CONSUME", "SPLIT", "MERGE"],
     "tax_decision_code": [
@@ -684,29 +684,6 @@ VALUES (
     },
     {
       "movement_intent": "INTERNAL_TRANSFER",
-      "src_site_type": "BREWERY_STORAGE",
-      "dst_site_type": "DIRECT_SALES_SHOP",
-      "lot_tax_type": "TAX_SUSPENDED",
-      "allowed_tax_decisions": [
-        {
-          "tax_decision_code": "NONE",
-          "tax_event": "NONE",
-          "result_lot_tax_type": "TAX_PAID",
-          "default": true,
-          "lines_rules": {
-            "allow_partial_quantity": true,
-            "require_full_lot": false,
-            "allow_multiple_lots": true,
-            "lot_split_required": true,
-            "approval_required": true,
-            "require_reference_document": true,
-            "require_reason_code": false
-          }
-        }
-      ]
-    },
-    {
-      "movement_intent": "INTERNAL_TRANSFER",
       "src_site_type": "TAX_STORAGE",
       "dst_site_type": "BREWERY_MANUFACTUR",
       "lot_tax_type": "TAX_PAID",
@@ -1327,7 +1304,7 @@ VALUES (
         {
           "tax_decision_code": "RETURN_TO_FACTORY_NON_TAXABLE",
           "tax_event": "RETURN_TO_FACTORY_NON_TAXABLE",
-          "result_lot_tax_type": "TAXTAX_SUSPENDED_PAID",
+          "result_lot_tax_type": "TAX_SUSPENDED",
           "default": true,
           "lines_rules": {
             "allow_partial_quantity": true,

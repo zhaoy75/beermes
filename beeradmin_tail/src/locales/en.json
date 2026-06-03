@@ -3084,7 +3084,7 @@
     }
   },
   "site": {
-    "title": "Sites",
+    "title": "Site Management",
     "subtitle": "Manage breweries, warehouses, customers, and other locations.",
     "newTitle": "New Site",
     "editTitle": "Edit Site",
@@ -3136,7 +3136,11 @@
     },
     "errors": {
       "invalidAddress": "Address must be valid JSON.",
-      "invalidContact": "Contact must be valid JSON."
+      "invalidContact": "Contact must be valid JSON.",
+      "loadFailed": "Failed to load site information.",
+      "saveFailed": "Failed to save site information.",
+      "deleteFailed": "Failed to delete the site.",
+      "deleteBlockedInUse": "This site is already used by movements, inventory, lots, or other operational records and cannot be deleted. Disable it instead of deleting it."
     },
     "tree": {
       "empty": "No sites found.",

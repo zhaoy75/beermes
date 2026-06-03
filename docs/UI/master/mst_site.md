@@ -80,6 +80,8 @@
 
 ### Delete button
 - Delete selected node and descendant nodes.
+- If the selected site or descendants are already referenced by movements, inventory, lots, or other operational records, physical delete is blocked by database constraints.
+- The UI must show a readable localized business message for blocked deletes instead of raw database objects such as `[object Object]`.
 
 ## Business Rules
 - `owner_type` must be selected.
@@ -103,3 +105,4 @@
 
 ## Other
 - This page must support multilanguage (English/Japanese).
+- Error toasts must be localized and user-facing. They must not show raw JavaScript object coercions like `[object Object]`.

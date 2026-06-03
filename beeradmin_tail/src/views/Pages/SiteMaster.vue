@@ -5,6 +5,7 @@
     <div class="w-full p-4 space-y-4">
       <header class="flex flex-col gap-2">
         <h1 class="text-xl font-semibold text-gray-800">{{ t('site.title') }}</h1>
+        <p class="text-sm text-gray-500">{{ t('site.subtitle') }}</p>
       </header>
 
       <section class="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4">
@@ -198,10 +199,14 @@ import ConfirmActionDialog from '@/components/common/ConfirmActionDialog.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
+import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 import SiteTreeNode from '@/views/Pages/components/SiteTreeNode.vue'
+
+type JsonRecord = Record<string, unknown>
+type LocalizedTextMap = Record<string, string>
 
 interface SiteRow {
   id: string
@@ -213,8 +218,8 @@ interface SiteRow {
   owner_type: string
   owner_name: string | null
   sort_order: number
-  address: any
-  contact: any
+  address: JsonRecord | null
+  contact: JsonRecord | null
   notes: string | null
   active: boolean
   created_at: string | null
@@ -223,7 +228,14 @@ interface SiteRow {
 interface RegistryDefRow {
   def_id: string
   def_key: string
-  spec: Record<string, any>
+  spec: JsonRecord
+}
+
+interface AddressField {
+  key: string
+  label: string
+  label_i18n: LocalizedTextMap | null
+  required: boolean
 }
 
 interface TreeNode {
@@ -275,9 +287,9 @@ const form = reactive({
   owner_type: OWNER_TYPE_OWN,
   owner_name: '',
   sort_order: 0,
-  address: null as Record<string, any> | null,
+  address: null as JsonRecord | null,
   notes: '',
-  contact: null as any,
+  contact: null as JsonRecord | null,
   active: true,
 })
 
@@ -324,19 +336,37 @@ const addressFields = computed(() => {
   const fields = addressRule.value?.spec?.fields
   if (!Array.isArray(fields)) return []
   return fields
-    .map((field: any) => ({
-      key: String(field?.key ?? '').trim(),
-      label: field?.label ?? '',
-      label_i18n: field?.label_i18n ?? null,
-      required: Boolean(field?.required),
-    }))
-    .filter((field: any) => field.key)
+    .map((field: unknown): AddressField | null => {
+      const record = asRecord(field)
+      if (!record) return null
+      return {
+        key: String(record.key ?? '').trim(),
+        label: typeof record.label === 'string' ? record.label : '',
+        label_i18n: readStringMap(record.label_i18n),
+        required: Boolean(record.required),
+      }
+    })
+    .filter((field): field is AddressField => Boolean(field?.key))
 })
+
+function asRecord(value: unknown): JsonRecord | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as JsonRecord
+    : null
+}
+
+function readStringMap(value: unknown): LocalizedTextMap | null {
+  const record = asRecord(value)
+  if (!record) return null
+  const entries = Object.entries(record).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+  return entries.length ? Object.fromEntries(entries) : null
+}
 
 function resolveRegistryLabel(source: RegistryDefRow) {
   const spec = source.spec || {}
   const lang = String(locale.value ?? '').toLowerCase().startsWith('ja') ? 'ja' : 'en'
-  if (spec.name_i18n && typeof spec.name_i18n[lang] === 'string') return spec.name_i18n[lang]
+  const nameI18n = readStringMap(spec.name_i18n)
+  if (nameI18n?.[lang]) return nameI18n[lang]
   if (typeof spec.name === 'string') return spec.name
   return null
 }
@@ -514,9 +544,9 @@ function removeTempRow() {
   tempId.value = null
 }
 
-function formatAddressDisplay(value: Record<string, any> | null) {
+function formatAddressDisplay(value: JsonRecord | null) {
   if (!value) return '—'
-  const format = addressRule.value?.spec?.format
+  const format = asRecord(addressRule.value?.spec?.format)
   const lang = String(locale.value ?? '').toLowerCase().startsWith('ja') ? 'ja' : 'en'
   const template = format && typeof format[lang] === 'string' ? format[lang] : ''
   if (template) {
@@ -536,6 +566,21 @@ function addressFieldLabel(field: { label: string; label_i18n: Record<string, st
   const lang = String(locale.value ?? '').toLowerCase().startsWith('ja') ? 'ja' : 'en'
   if (field.label_i18n && field.label_i18n[lang]) return field.label_i18n[lang]
   return field.label || field.label_i18n?.en || ''
+}
+
+function errorCode(error: unknown) {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? String((error as { code?: unknown }).code ?? '')
+    : ''
+}
+
+function formatSiteError(error: unknown, fallbackKey: string) {
+  return formatRpcErrorMessage(error, { fallbackKey })
+}
+
+function formatSiteDeleteError(error: unknown) {
+  if (errorCode(error) === '23503') return t('site.errors.deleteBlockedInUse')
+  return formatSiteError(error, 'site.errors.deleteFailed')
 }
 
 function validate() {
@@ -584,7 +629,7 @@ function closeAddressDialog() {
 }
 
 function saveAddressDialog() {
-  const next: Record<string, any> = {}
+  const next: JsonRecord = {}
   addressFields.value.forEach((field) => {
     const value = addressDraft[field.key]
     if (value != null && String(value).trim()) {
@@ -622,6 +667,7 @@ async function fetchSites() {
   } catch (err) {
     console.error(err)
     rows.value = []
+    toast.error(formatSiteError(err, 'site.errors.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -676,7 +722,7 @@ async function saveRecord() {
     }
   } catch (err) {
     console.error(err)
-    toast.error(err instanceof Error ? err.message : String(err))
+    toast.error(formatSiteError(err, 'site.errors.saveFailed'))
   } finally {
     saving.value = false
   }
@@ -708,7 +754,7 @@ async function deleteSelected() {
     return
   }
   const confirmed = await requestConfirmation({
-    title: t('common.delete'),
+    title: t('site.deleteTitle'),
     message: t('site.deleteConfirm', { name: selectedSite.value?.name ?? '' }),
     confirmLabel: t('common.delete'),
     tone: 'danger',
@@ -723,12 +769,17 @@ async function deleteSelected() {
     await fetchSites()
   } catch (err) {
     console.error(err)
-    toast.error(err instanceof Error ? err.message : String(err))
+    toast.error(formatSiteDeleteError(err))
   }
 }
 
 onMounted(async () => {
-  await ensureTenant()
-  await Promise.all([fetchSiteTypes(), fetchSites(), fetchAddressRule()])
+  try {
+    await ensureTenant()
+    await Promise.all([fetchSiteTypes(), fetchSites(), fetchAddressRule()])
+  } catch (err) {
+    console.error(err)
+    toast.error(formatSiteError(err, 'site.errors.loadFailed'))
+  }
 })
 </script>

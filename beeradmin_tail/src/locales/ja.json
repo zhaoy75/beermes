@@ -3079,7 +3079,7 @@
     }
   },
   "site": {
-    "title": "サイト",
+    "title": "サイト管理",
     "subtitle": "醸造所・倉庫・顧客などの拠点情報を管理します。",
     "newTitle": "サイトを追加",
     "editTitle": "サイトを編集",
@@ -3131,7 +3131,11 @@
     },
     "errors": {
       "invalidAddress": "住所は正しいJSON形式で入力してください。",
-      "invalidContact": "連絡先は正しいJSON形式で入力してください。"
+      "invalidContact": "連絡先は正しいJSON形式で入力してください。",
+      "loadFailed": "サイト情報の読み込みに失敗しました。",
+      "saveFailed": "サイト情報の保存に失敗しました。",
+      "deleteFailed": "サイトの削除に失敗しました。",
+      "deleteBlockedInUse": "このサイトは移入出・在庫・ロットなどの実績で使用されているため削除できません。不要な場合は削除ではなく無効化してください。"
     },
     "tree": {
       "empty": "サイトがありません。",

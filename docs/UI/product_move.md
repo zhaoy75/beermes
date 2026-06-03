@@ -57,6 +57,7 @@ System behavior:
 - list the movement intents in return json
 - Only movement intents with `movement_intent_labels.<code>.show_in_movement_wizard = true` are shown in this wizard.
 - For this wizard, `INTERNAL_TRANSFER`, `SHIP_DOMESTIC`, and `LOSS` must be hidden by rule configuration.
+- When the user clicks a movement type, the wizard selects that movement intent and immediately advances to Step 2.
 
 --------------------------------------------------
 Step 2: Select src/dst site（移出元先選択）
@@ -66,11 +67,13 @@ UI:
   - select source site type (dropdown list including allowed site types got from step 1)
   - select source site (dropdown list)
   - source site name should be shown as the label (get from movement_get_rules) 
+  - after a source site type is selected, the source site dropdown should select the first matching active site when the current source site is empty or does not match the selected site type
 
 - Select Destination Site (required if `dst_required=true`)
   - select destination site type (dropdown list including allowed site types got from step 1)
   - select destination site (dropdown list)
   - destination site name should be shown as the label (get from movement_get_rules) 
+  - after a destination site type is selected, the destination site dropdown should select the first matching active site when the current destination site is empty or does not match the selected site type
 
 System behavior:
 - call movement_get_rules to get rules for the movement intent which user input in Step 1

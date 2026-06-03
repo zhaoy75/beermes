@@ -1,20 +1,21 @@
 # Current Task
 
 ## Goal
-- Change the current その他移入出登録ウィザード / 移入・戻入 behavior so external-source returned lots can be found even when `lot.package_id` is null.
+- Change the その他移入出登録ウィザード navigation and site selection behavior:
+  - Step 1 should move to Step 2 immediately after the user clicks a movement type.
+  - Step 2 should auto-select the first matching site when the user chooses a source or destination site type.
 
 ## Scope
-- Update the product movement wizard spec to allow non-package lots in RETURN_FROM_CUSTOMER lot lookup.
-- Update the Vue movement wizard candidate query to include tenant lots with `package_id is null`.
-- Keep existing package-aware movement quantity behavior for packaged lots.
-- Keep non-package lots using quantity/UOM input.
-- Preserve existing rule-engine-driven source/destination/tax-decision behavior.
+- Update the product movement wizard spec for Step 1 and Step 2 interaction behavior.
+- Update the Vue movement wizard so movement-type card clicks advance from Step 1 to Step 2.
+- Update source/destination site-type handling so the site dropdown value becomes the first matching active site when the current site is empty or no longer matches the selected type.
+- Preserve existing rule-engine-driven movement intent, site-type, lot, and tax-decision behavior.
 
 ## Non-Goals
-- Do not change `product_move` backend behavior unless analysis shows the UI cannot post non-package lots.
-- Do not change inventory search modal behavior.
-- Do not change fast movement behavior.
+- Do not change backend RPC behavior.
 - Do not change movement rules or tax transformation rules.
+- Do not change Step 3 lot lookup behavior.
+- Do not change fast movement behavior.
 
 ## Affected Files
 - `specs/current-task.md`
@@ -24,27 +25,27 @@
 ## Data Model / API Changes
 - No data model changes.
 - No API changes.
-- `RETURN_FROM_CUSTOMER` external-source lot lookup now includes lots with or without `package_id`.
 
 ## Validation Plan
 - Run `npm run type-check` in `beeradmin_tail`.
 - Run `git diff --check`.
-- If feasible, run focused manual verification later with a tenant lot where `package_id is null`, `qty > 0`, and `status != 'void'`.
+- If feasible, inspect the wizard manually to confirm Step 1 advances and Step 2 selects the first matching site after site-type selection.
 
 ## Planned File Changes
-- Remove the spec sentence that restricts special-case RETURN_FROM_CUSTOMER lot lookup to rows where `package_id` is present.
-- Replace it with a rule that both packaged and non-packaged lots are eligible when quantity/UOM is valid.
-- Remove `.not('package_id', 'is', null)` from the tenant-wide lot lookup query.
-- Rename local helper names that imply "filled/package-only" if needed for clarity.
+- Add Step 1 spec wording for auto-advance after movement type click.
+- Add Step 2 spec wording for first matching source/destination site auto-selection after site-type choice.
+- Change `selectStep1Option` to advance to Step 2 after setting the selected option.
+- Add source/destination site auto-selection helpers/watchers in `ProducedBeerMovementEdit.vue`.
 
 ## Final Decisions
-- `RETURN_FROM_CUSTOMER` tenant-wide external-source lookup now includes active positive-quantity lots regardless of `package_id`.
-- Packaged lots still use package-count entry when fixed-volume package data is available.
-- Non-package lots use normal quantity/UOM entry through the existing non-packaged path.
-- Local helper names were changed from "Filled" to "Return" to avoid implying package-only lookup.
-- Backend RPC behavior was not changed because the UI already posts non-package lots as quantity/UOM movements.
+- Step 1 movement-type card clicks now select the requested option and immediately advance the wizard to Step 2 when Step 2 is enterable.
+- The other-brewery shipment preset follows the same Step 1 auto-advance behavior after applying the preset selection.
+- Step 2 now preserves an already valid source/destination site selection, but auto-selects the first matching active site when the selected site type changes and the current site is empty or no longer matches.
+- Backend RPC behavior, movement rules, tax rules, and Step 3 lot lookup behavior were not changed.
 
 ## Validation Results
-- Targeted search confirmed old package-only wording/query was removed from the changed spec and Vue file.
 - `npm run type-check` in `beeradmin_tail`: passed.
-- `git diff --check`: passed.
+- `npx eslint src/views/Pages/ProducedBeerMovementEdit.vue` in `beeradmin_tail`: passed.
+- `npm run lint` in `beeradmin_tail`: failed on pre-existing project-wide lint issues outside this wizard file.
+- `git diff --check`: passed after final spec update.
+- No unit test script is defined in `beeradmin_tail/package.json`.

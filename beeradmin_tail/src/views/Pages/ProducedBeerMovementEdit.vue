@@ -834,12 +834,13 @@ function isStep1OptionSelected(option: Step1Option) {
   return entryMode.value === option.type && movementForm.intent === option.value
 }
 
-function selectStep1Option(option: Step1Option) {
+async function selectStep1Option(option: Step1Option) {
   if (option.type === 'OTHER_BREWERY_SHIPMENT') {
-    void selectOtherBreweryShipmentPreset()
-    return
+    await selectOtherBreweryShipmentPreset()
+  } else {
+    selectRuleIntent(option.value)
   }
-  selectRuleIntent(option.value)
+  if (canEnterStep(2)) goToStep(2)
 }
 
 async function selectOtherBreweryShipmentPreset() {
@@ -1165,6 +1166,20 @@ const filteredDstSiteOptions = computed(() => {
   return siteOptions.value.filter((site) => site.siteTypeKey === movementForm.dstSiteType)
 })
 
+function selectFirstMatchingSourceSite() {
+  if (!movementForm.srcSiteType) return
+  const options = filteredSrcSiteOptions.value
+  if (options.some((site) => site.id === movementForm.srcSite)) return
+  movementForm.srcSite = options[0]?.id ?? ''
+}
+
+function selectFirstMatchingDestinationSite() {
+  if (!movementForm.dstSiteType) return
+  const options = filteredDstSiteOptions.value
+  if (options.some((site) => site.id === movementForm.dstSite)) return
+  movementForm.dstSite = options[0]?.id ?? ''
+}
+
 const siteNameMap = computed(() => {
   const map = new Map<string, string>()
   siteOptions.value.forEach((site) => map.set(site.id, site.name || site.id))
@@ -1465,6 +1480,22 @@ watch(
       if (!selected.has(lotId)) delete movementForm.srcLotMoveQty[lotId]
     })
   },
+)
+
+watch(
+  () => [movementForm.srcSiteType, siteOptions.value] as const,
+  () => {
+    selectFirstMatchingSourceSite()
+  },
+  { immediate: true },
+)
+
+watch(
+  () => [movementForm.dstSiteType, entryMode.value, siteOptions.value] as const,
+  () => {
+    selectFirstMatchingDestinationSite()
+  },
+  { immediate: true },
 )
 
 watch(

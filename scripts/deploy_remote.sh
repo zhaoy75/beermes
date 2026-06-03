@@ -118,6 +118,13 @@ json_deploy_row() {
     "$(json_escape "$functions_backup_path")"
 }
 
+print_prefixed_list() {
+  local item
+  for item in "$@"; do
+    printf "# - %s\n" "$item"
+  done
+}
+
 resolve_remote_current_version() {
   local remote_command
   remote_command="if [ -f $(quote "$remote_version_file") ]; then awk '/\"status\"[[:space:]]*:[[:space:]]*\"success\"/ { line = \$0 } END { if (line != \"\") print line }' $(quote "$remote_version_file") | sed -n 's/.*\"target\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p'; fi"
@@ -316,26 +323,60 @@ if [[ $current_commit == "$target_commit" ]]; then
   exit 1
 fi
 
-sql_files=$(git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- '*.sql' '*.SQL')
-edge_function_files=$(git -C "$repo_root" diff --name-only --diff-filter=ACMRD "$current_commit" "$target_commit" -- "$edge_function_source_dir")
-edge_function_copy_files=$(git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- "$edge_function_source_dir")
-edge_function_delete_files=$(
-  git -C "$repo_root" diff --name-status --diff-filter=DR "$current_commit" "$target_commit" -- "$edge_function_source_dir" |
-    while IFS=$'\t' read -r status path_a _path_b; do
-      if [[ $status == "D" ]]; then
-        printf "%s\n" "$path_a"
-      elif [[ $status == R* && $path_a == "$edge_function_source_prefix"* ]]; then
-        printf "%s\n" "$path_a"
-      fi
-    done
-)
+sql_files=()
+while IFS= read -r file; do
+  [[ -z $file ]] && continue
+  sql_files+=("$file")
+done < <(git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- '*.sql' '*.SQL')
+
+edge_function_files=()
+while IFS= read -r file; do
+  [[ -z $file ]] && continue
+  edge_function_files+=("$file")
+done < <(git -C "$repo_root" diff --name-only --diff-filter=ACMRD "$current_commit" "$target_commit" -- "$edge_function_source_dir")
+
+edge_function_copy_files=()
+while IFS= read -r file; do
+  [[ -z $file ]] && continue
+  edge_function_copy_files+=("$file")
+done < <(git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- "$edge_function_source_dir")
+
+edge_function_delete_files=()
+while IFS=$'\t' read -r status path_a _path_b; do
+  [[ -z ${status:-} ]] && continue
+  if [[ $status == "D" ]]; then
+    edge_function_delete_files+=("$path_a")
+  elif [[ $status == R* && $path_a == "$edge_function_source_prefix"* ]]; then
+    edge_function_delete_files+=("$path_a")
+  fi
+done < <(git -C "$repo_root" diff --name-status --diff-filter=DR "$current_commit" "$target_commit" -- "$edge_function_source_dir")
+
+edge_function_copy_dirs=()
+set +u
+for function_file in "${edge_function_copy_files[@]}"; do
+  relative_function_file=${function_file#"$edge_function_source_prefix"}
+  function_dir=${relative_function_file%%/*}
+  [[ -z $function_dir || $function_dir == "$relative_function_file" ]] && continue
+  function_dir_path="${edge_function_source_dir}/${function_dir}"
+  already_added=0
+  for existing_function_dir in "${edge_function_copy_dirs[@]}"; do
+    if [[ $existing_function_dir == "$function_dir_path" ]]; then
+      already_added=1
+      break
+    fi
+  done
+  [[ $already_added == 1 ]] && continue
+  edge_function_copy_dirs+=("$function_dir_path")
+done
+set -u
+
 timestamp=$(TZ=Asia/Tokyo date +"%Y%m%dT%H%M%S%z")
 deployed_at=$(TZ=Asia/Tokyo date +"%Y-%m-%dT%H:%M:%S%z")
 backup_dir="${remote_backup_dir%/}/${env_name}/${timestamp}_${current_short}_to_${target_short}"
 db_backup_path="${backup_dir}/db_${current_short}.dump"
 app_backup_path="${backup_dir}/vue_${current_short}.tgz"
 functions_backup_path=""
-if [[ -n $edge_function_files ]]; then
+if [[ ${#edge_function_files[@]} -gt 0 ]]; then
   functions_backup_path="${backup_dir}/functions_${current_short}.tgz"
 fi
 deploy_source_dir=$repo_root
@@ -354,12 +395,12 @@ printf "# - remote Supabase docker dir: %s\n" "$remote_supabase_docker_dir"
 printf "# - remote functions dir: %s\n" "$remote_functions_dir"
 printf "\n"
 
-if [[ -z $sql_files ]]; then
+if [[ ${#sql_files[@]} -eq 0 ]]; then
   printf "# SQL files changed between current and target\n"
   printf "# - none\n"
 else
   printf "# SQL files changed between current and target\n"
-  printf "%s\n" "$sql_files" | sed 's/^/# - /'
+  print_prefixed_list "${sql_files[@]}"
   printf "\n"
   printf "# SQL command preview from export_sql_deploy_commands.sh\n"
   (
@@ -376,12 +417,20 @@ else
   )
 fi
 
-if [[ -z $edge_function_files ]]; then
+if [[ ${#edge_function_files[@]} -eq 0 ]]; then
   printf "# Edge Function files changed between current and target\n"
   printf "# - none\n"
 else
   printf "# Edge Function files changed between current and target\n"
-  printf "%s\n" "$edge_function_files" | sed 's/^/# - /'
+  print_prefixed_list "${edge_function_files[@]}"
+  if [[ ${#edge_function_copy_dirs[@]} -gt 0 ]]; then
+    printf "# Edge Function directories to copy\n"
+    print_prefixed_list "${edge_function_copy_dirs[@]}"
+  fi
+  if [[ ${#edge_function_delete_files[@]} -gt 0 ]]; then
+    printf "# Edge Function remote files to remove\n"
+    print_prefixed_list "${edge_function_delete_files[@]}"
+  fi
   printf "# - backup: %s\n" "$functions_backup_path"
   printf "\n"
 fi
@@ -409,45 +458,50 @@ printf "\n# Remote backup\n"
 run_ssh "mkdir -p $(quote "$backup_dir")"
 run_ssh "docker exec -t $(quote "$db_container") pg_dump -U $(quote "$db_user") -Fc $(quote "$db_name") > $(quote "$db_backup_path")"
 run_ssh "tar -czf $(quote "$app_backup_path") -C $(quote "$remote_app_root") ."
-if [[ -n $edge_function_files ]]; then
+if [[ ${#edge_function_files[@]} -gt 0 ]]; then
   run_ssh "mkdir -p $(quote "$backup_dir") $(quote "$remote_functions_dir") && tar -czf $(quote "$functions_backup_path") -C $(quote "$remote_functions_dir") ."
 fi
 
 printf "\n# Apply SQL\n"
-if [[ -z $sql_files ]]; then
+if [[ ${#sql_files[@]} -eq 0 ]]; then
   printf "# No SQL files to apply\n"
 else
-  while IFS= read -r sql_file; do
-    [[ -z $sql_file ]] && continue
+  set +u
+  for sql_file in "${sql_files[@]}"; do
     local_sql_file="$deploy_source_dir/$sql_file"
     remote_sql_file="${remote_sql_dir%/}/$sql_file"
     remote_sql_parent=${remote_sql_file%/*}
     run_ssh "mkdir -p $(quote "$remote_sql_parent")"
     run_scp "$local_sql_file" "${remote_target}:$remote_sql_file"
     run_ssh "docker exec -i $(quote "$db_container") psql -v ON_ERROR_STOP=1 -U $(quote "$db_user") -d $(quote "$db_name") < $(quote "$remote_sql_file")"
-  done <<< "$sql_files"
+  done
+  set -u
 fi
 
 printf "\n# Deploy Edge Functions\n"
-if [[ -z $edge_function_files ]]; then
+if [[ ${#edge_function_files[@]} -eq 0 ]]; then
   printf "# No Edge Function files to deploy\n"
 else
-  while IFS= read -r function_file; do
-    [[ -z $function_file ]] && continue
-    relative_function_file=${function_file#"$edge_function_source_prefix"}
-    local_function_file="$deploy_source_dir/$function_file"
-    remote_function_file="${remote_functions_dir%/}/$relative_function_file"
-    remote_function_parent=${remote_function_file%/*}
-    run_ssh "mkdir -p $(quote "$remote_function_parent")"
-    run_scp "$local_function_file" "${remote_target}:$remote_function_file"
-  done <<< "$edge_function_copy_files"
+  set +u
+  for function_dir_path in "${edge_function_copy_dirs[@]}"; do
+    relative_function_dir=${function_dir_path#"$edge_function_source_prefix"}
+    local_function_dir="$deploy_source_dir/$function_dir_path"
+    remote_function_parent="${remote_functions_dir%/}"
+    remote_function_dir="${remote_functions_dir%/}/$relative_function_dir"
+    if [[ ! -d $local_function_dir ]]; then
+      printf "error: Edge Function source directory is missing: %s\n" "$local_function_dir" >&2
+      exit 1
+    fi
+    run_ssh "mkdir -p $(quote "$remote_function_parent") $(quote "$remote_function_dir")"
+    run_scp -r "$local_function_dir" "${remote_target}:$remote_function_parent/"
+  done
 
-  while IFS= read -r function_file; do
-    [[ -z $function_file ]] && continue
+  for function_file in "${edge_function_delete_files[@]}"; do
     relative_function_file=${function_file#"$edge_function_source_prefix"}
     remote_function_file="${remote_functions_dir%/}/$relative_function_file"
     run_ssh "rm -f $(quote "$remote_function_file")"
-  done <<< "$edge_function_delete_files"
+  done
+  set -u
 
   run_ssh "cd $(quote "$remote_supabase_docker_dir") && docker compose up -d --force-recreate --no-deps functions"
 fi

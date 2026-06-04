@@ -1321,30 +1321,7 @@ VALUES (
     {
       "movement_intent": "RETURN_FROM_CUSTOMER",
       "src_site_type": "OTHER_BREWERY",
-      "dst_site_type": "BREWERY_STORAGE",
-      "lot_tax_type": "TAX_SUSPENDED",
-      "allowed_tax_decisions": [
-        {
-          "tax_decision_code": "NONE",
-          "tax_event": "NONE",
-          "result_lot_tax_type": "TAX_SUSPENDED",
-          "default": true,
-          "lines_rules": {
-            "allow_partial_quantity": true,
-            "require_full_lot": false,
-            "allow_multiple_lots": false,
-            "lot_split_required": false,
-            "approval_required": true,
-            "require_reference_document": true,
-            "require_reason_code": false
-          }
-        }
-      ]
-    },
-    {
-      "movement_intent": "RETURN_FROM_CUSTOMER",
-      "src_site_type": "OTHER_BREWERY",
-      "dst_site_type": "BREWERY_STORAGE",
+      "dst_site_type": "BREWERY_MANUFACTUR",
       "lot_tax_type": "TAX_PAID",
       "allowed_tax_decisions": [
         {

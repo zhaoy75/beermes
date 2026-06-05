@@ -407,7 +407,7 @@ VALUES (
       "edge_type": "MOVE",
       "allowed_src_site_types": ["DOMESTIC_CUSTOMER", "OTHER_BREWERY", "OVERSEA_CUSTOMER"],
       "allowed_dst_site_types": [
-        "BREWERY_MANUFACTUR",
+        "BREWERY_MANUFACTUR"
       ],
       "ui_hints": {
         "wizard_entry": true,

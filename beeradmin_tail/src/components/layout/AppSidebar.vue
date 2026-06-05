@@ -86,7 +86,7 @@
                         : 'menu-item-icon-inactive',
                     ]"
                   >
-                    <component :is="item.icon" />
+                    <component :is="item.icon" class="h-5 w-5 shrink-0" />
                   </span>
                   <span
                     v-if="isExpanded || isHovered || isMobileOpen"
@@ -124,7 +124,7 @@
                         : 'menu-item-icon-inactive',
                     ]"
                   >
-                    <component :is="item.icon" />
+                    <component :is="item.icon" class="h-5 w-5 shrink-0" />
                   </span>
                   <span
                     v-if="isExpanded || isHovered || isMobileOpen"
@@ -166,6 +166,12 @@
                             },
                           ]"
                         >
+                          <span
+                            v-if="subItem.icon"
+                            class="inline-flex h-4 w-4 shrink-0 items-center justify-center"
+                          >
+                            <component :is="subItem.icon" class="h-4 w-4" />
+                          </span>
                           {{ subItem.name }}
                           <ChevronDownIcon
                             class="ml-auto w-4 h-4 transition-transform duration-200"
@@ -194,6 +200,12 @@
                             subItem.textClass,
                           ]"
                         >
+                          <span
+                            v-if="subItem.icon"
+                            class="inline-flex h-4 w-4 shrink-0 items-center justify-center"
+                          >
+                            <component :is="subItem.icon" class="h-4 w-4" />
+                          </span>
                           {{ subItem.name }}
                           <span class="flex items-center gap-1 ml-auto">
                             <span
@@ -261,6 +273,12 @@
                                     child.textClass,
                                   ]"
                                 >
+                                  <span
+                                    v-if="child.icon"
+                                    class="inline-flex h-4 w-4 shrink-0 items-center justify-center"
+                                  >
+                                    <component :is="child.icon" class="h-4 w-4" />
+                                  </span>
                                   {{ child.name }}
                                 </router-link>
                               </li>
@@ -289,10 +307,34 @@ import { useI18n } from 'vue-i18n'
 import { DEVELOPMENT_MODE_ENABLED } from '@/lib/devMode'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
+import {
+  Beer,
+  BookOpenText,
+  Boxes,
+  Building2,
+  Calculator,
+  CalendarDays,
+  ClipboardCheck,
+  ClipboardList,
+  Factory,
+  FileText,
+  FlaskConical,
+  KeyRound,
+  Package,
+  PackageCheck,
+  ReceiptJapaneseYen,
+  Ruler,
+  ScrollText,
+  Settings2,
+  Ship,
+  Tags,
+  Undo2,
+  UsersRound,
+  Warehouse,
+  Wrench,
+} from 'lucide-vue-next'
 
 import {
-  CalenderIcon,
-  UserCircleIcon,
   ChevronDownIcon,
   HorizontalDots,
 } from "../../icons";
@@ -391,22 +433,22 @@ const menuGroups = computed<MenuGroup[]>(() => [
       //   ],
       // },
       {
-        icon: CalenderIcon,
+        icon: Factory,
         name: t('sidebar.items.production'),
         subItems: [
-          ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.recipeList'), path: "/recipeList", pro: false, textClass: developmentMenuTextClass }] : []),
-          { name: t('sidebar.items.batchList'), path: "/batches", pro: false },
-          ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.equipmentScheduleBoard'), path: "/equipment-schedule", pro: false, textClass: developmentMenuTextClass }] : []),
-          { name: t('sidebar.items.fillingReport'), path: "/fillingReport", pro: false },
+          ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.recipeList'), path: "/recipeList", pro: false, icon: BookOpenText, textClass: developmentMenuTextClass }] : []),
+          { name: t('sidebar.items.batchList'), path: "/batches", pro: false, icon: ClipboardList },
+          ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.equipmentScheduleBoard'), path: "/equipment-schedule", pro: false, icon: CalendarDays, textClass: developmentMenuTextClass }] : []),
+          { name: t('sidebar.items.fillingReport'), path: "/fillingReport", pro: false, icon: ClipboardCheck },
           // { name: t('sidebar.items.waste'), path: "/waste", pro: false },
         ],
       },
       {
-        icon: CalenderIcon,
+        icon: Warehouse,
         name: t('sidebar.items.inventory'),
         subItems: [
-          { name: t('sidebar.items.beerInventory'), path: "/producedBeerInventory", pro: false },
-          ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.rawMaterialInventory'), path: "/rawMaterialInventory", pro: false, textClass: developmentMenuTextClass }] : []),
+          { name: t('sidebar.items.beerInventory'), path: "/producedBeerInventory", pro: false, icon: Beer },
+          ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.rawMaterialInventory'), path: "/rawMaterialInventory", pro: false, icon: Boxes, textClass: developmentMenuTextClass }] : []),
         ],
       },
       // {
@@ -415,23 +457,24 @@ const menuGroups = computed<MenuGroup[]>(() => [
       //   path: "/producedBeer",
       // },
       {
-        icon: CalenderIcon,
+        icon: ReceiptJapaneseYen,
         name: t('sidebar.items.liquorTax'),
         subItems: [
-          { name: t('sidebar.items.producedBeer'), path: "/producedBeer", pro: false },
-          { name: t('sidebar.items.taxReport'), path: "/taxReports", pro: false },
+          { name: t('sidebar.items.producedBeer'), path: "/producedBeer", pro: false, icon: PackageCheck },
+          { name: t('sidebar.items.taxReport'), path: "/taxReports", pro: false, icon: FileText },
 
           {
             name: t('sidebar.items.reportList'),
+            icon: ScrollText,
             subItems: [
-              { name: t('sidebar.items.taxableRemovalReport'), path: "/taxableRemovalReport", pro: false },
-              { name: t('sidebar.items.nonTaxableRemovalLedger'), path: "/nonTaxableRemovalLedger", pro: false },
-              { name: t('sidebar.items.exportExemptLedger'), path: "/exportExemptLedger", pro: false },
-              { name: t('sidebar.items.nonTaxableReceiptLedger'), path: "/nonTaxableReceiptLedger", pro: false },
-              { name: t('sidebar.items.returnToFactoryLedger'), path: "/returnToFactoryLedger", pro: false },
+              { name: t('sidebar.items.taxableRemovalReport'), path: "/taxableRemovalReport", pro: false, icon: ReceiptJapaneseYen },
+              { name: t('sidebar.items.nonTaxableRemovalLedger'), path: "/nonTaxableRemovalLedger", pro: false, icon: FileText },
+              { name: t('sidebar.items.exportExemptLedger'), path: "/exportExemptLedger", pro: false, icon: Ship },
+              { name: t('sidebar.items.nonTaxableReceiptLedger'), path: "/nonTaxableReceiptLedger", pro: false, icon: Package },
+              { name: t('sidebar.items.returnToFactoryLedger'), path: "/returnToFactoryLedger", pro: false, icon: Undo2 },
             ],
           },
-          { name: t('sidebar.items.taxYearSummary'), path: "/taxYearSummary", pro: false },
+          { name: t('sidebar.items.taxYearSummary'), path: "/taxYearSummary", pro: false, icon: Calculator },
           // { name: t('sidebar.items.siteMovements'), path: "/siteMovements", pro: false }
         ],
       },
@@ -444,35 +487,35 @@ const menuGroups = computed<MenuGroup[]>(() => [
       //   ],
       // },
       {
-        icon: CalenderIcon,
+        icon: Wrench,
         name: t('sidebar.items.masterMaintenance'),
         subItems: [
-          ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.materialMaster'), path: "/MaterialMaster", pro: false, textClass: developmentMenuTextClass }] : []),
-          { name: t('sidebar.items.siteMaster'), path: "/siteMaster", pro: false },
-          { name: t('sidebar.items.equipmentMaster'), path: "/equipmentMaster", pro: false },
-          { name: t('sidebar.items.packageMaster'), path: "/packageMaster", pro: false },
+          ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.materialMaster'), path: "/MaterialMaster", pro: false, icon: FlaskConical, textClass: developmentMenuTextClass }] : []),
+          { name: t('sidebar.items.siteMaster'), path: "/siteMaster", pro: false, icon: Building2 },
+          { name: t('sidebar.items.equipmentMaster'), path: "/equipmentMaster", pro: false, icon: Factory },
+          { name: t('sidebar.items.packageMaster'), path: "/packageMaster", pro: false, icon: Package },
           // { name: t('sidebar.items.tankMaintenance'), path: "/tankMaintenance", pro: false }
         ],
       },
       {
-        icon: CalenderIcon,
+        icon: Settings2,
         name: t('sidebar.items.systemMaintenance'),
         subItems: [
-          { name: t('sidebar.items.alcoholTypeMaster'), path: "/alcoholTypeMaster", pro: false },
-          { name: t('sidebar.items.alcoholTaxMaster'), path: "/alcoholTaxMaster", pro: false },
-          ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.TypeMaster'), path: "/TypeMaster", pro: false, textClass: developmentMenuTextClass }] : []),
-          { name: t('sidebar.items.siteTypeMaster'), path: "/siteTypeMaster", pro: false },
-          { name: t('sidebar.items.uomMaster'), path: "/uomMaster", pro: false },
-          { name: t('sidebar.items.taxReportProfile'), path: "/taxReportProfile", pro: false },
+          { name: t('sidebar.items.alcoholTypeMaster'), path: "/alcoholTypeMaster", pro: false, icon: Tags },
+          { name: t('sidebar.items.alcoholTaxMaster'), path: "/alcoholTaxMaster", pro: false, icon: ReceiptJapaneseYen },
+          ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.TypeMaster'), path: "/TypeMaster", pro: false, icon: Tags, textClass: developmentMenuTextClass }] : []),
+          { name: t('sidebar.items.siteTypeMaster'), path: "/siteTypeMaster", pro: false, icon: Building2 },
+          { name: t('sidebar.items.uomMaster'), path: "/uomMaster", pro: false, icon: Ruler },
+          { name: t('sidebar.items.taxReportProfile'), path: "/taxReportProfile", pro: false, icon: FileText },
         ],
       },
       {
-        icon: UserCircleIcon,
+        icon: UsersRound,
         name: t('sidebar.items.userManagement'),
         subItems: [
-          ...(canSeeUsers.value ? [{ name: t('sidebar.items.users'), path: "/users", pro: false }] : []),
-          ...(canSeeSystemAdmin.value ? [{ name: t('sidebar.items.systemAdmin'), path: "/system-admin", pro: false }] : []),
-          { name: t('sidebar.items.changePassword'), path: "/change-password", pro: false },
+          ...(canSeeUsers.value ? [{ name: t('sidebar.items.users'), path: "/users", pro: false, icon: UsersRound }] : []),
+          ...(canSeeSystemAdmin.value ? [{ name: t('sidebar.items.systemAdmin'), path: "/system-admin", pro: false, icon: Settings2 }] : []),
+          { name: t('sidebar.items.changePassword'), path: "/change-password", pro: false, icon: KeyRound },
         ],
       },
 

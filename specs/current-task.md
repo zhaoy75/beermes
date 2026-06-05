@@ -1,49 +1,48 @@
 # Current Task
 
 ## Goal
-- Fix `RE` appearing as a tax movement type in `移入出登録`.
-- Ensure returned-from-customer movement rules use the canonical tax event code that has UI labels and report semantics.
+- Add recognizable icons to each visible sidebar menu entry so users can scan the main menu and nested menu items more quickly.
 
 ## Scope
-- Update the rule-engine source data for beer movement rules.
-- Update the corresponding rule documentation sample.
-- Keep the movement registration UI label lookup unchanged unless the rule data fix is insufficient.
+- Update the tenant app sidebar menu definitions with distinct icons for each active top-level menu and active submenu item.
+- Render submenu and third-level child icons in the existing sidebar dropdown rows.
+- Keep the current sidebar layout, routes, labels, permissions, active-state behavior, and development-feature visibility unchanged.
 
 ## Non-Goals
-- Do not redesign the `その他移入出登録ウィザード`.
-- Do not change `product_move` behavior or stored-function versions.
-- Do not add a new tax event code.
-- Do not alter unrelated movement rules.
+- Do not redesign the sidebar or change its collapsed/expanded behavior.
+- Do not add or remove menu entries.
+- Do not change route paths, i18n labels, permissions, data models, APIs, or stored functions.
+- Do not alter the separate system-admin sidebar unless required by the tenant sidebar change.
 
 ## Affected Files
 - `specs/current-task.md`
-- `docs/data/movementrule.jsonc`
-- `DB/dml/registry_def/movementrule.sql`
+- `beeradmin_tail/src/components/layout/AppSidebar.vue`
 
 ## Data Model / API Changes
-- No schema changes.
+- No data model changes.
 - No API changes.
-- Rule data change only: replace the invalid `tax_event = "RE"` with canonical `tax_event = "RETURN_TO_FACTORY"` for the affected return-from-other-brewery rule.
+- UI-only change to sidebar menu metadata and rendering.
 
 ## Validation Plan
-- Search for remaining `tax_event: "RE"` occurrences.
-- Run `npm run type-check` in `beeradmin_tail` because the frontend consumes this rule payload.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `npm run lint` in `beeradmin_tail`.
 - Run `git diff --check`.
-- Full `npx eslint .` may still fail due to existing project-wide lint debt; focused frontend source did not change for this task.
 
 ## Planned File Changes
-- Update `docs/data/movementrule.jsonc`.
-- Update `DB/dml/registry_def/movementrule.sql`.
+- Update `beeradmin_tail/src/components/layout/AppSidebar.vue` to import sidebar icons, assign them to visible menu items, and render nested item icons.
 
 ## Final Decisions
-- The displayed `RE` came from rule data, not from the movement registration label component.
-- The affected rule was `RETURN_FROM_CUSTOMER` from `OTHER_BREWERY` to `BREWERY_STORAGE` with `lot_tax_type = TAX_PAID`.
-- Its decision code already used `RETURN_TO_FACTORY`, but its `tax_event` incorrectly used `RE`.
-- Updated the rule to emit canonical `RETURN_TO_FACTORY`, which the existing UI labels as `戻入` / `Return to factory` and reports already understand.
-- No frontend label alias or stored-function behavior change was needed.
+- Used `lucide-vue-next`, which is already installed in the frontend, for domain-specific sidebar icons instead of adding new local SVG files.
+- Replaced repeated top-level calendar icons with distinct icons for production, inventory, liquor tax, master maintenance, system maintenance, and user management.
+- Added icons to visible second-level and third-level sidebar entries, including development-only entries when they are shown.
+- Kept menu labels, routes, permission checks, active-state behavior, and collapsed sidebar behavior unchanged.
 
 ## Validation Results
-- `rg -n '"tax_event"\s*:\s*"RE"' docs/data DB/dml beeradmin_tail/src db -S`: no remaining matches.
+- Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
 - `npm run type-check` in `beeradmin_tail`: passed.
-- `git diff --check`: passed after final spec update.
-- Full project eslint was not run because no frontend source changed and previous runs show existing unrelated project-wide lint debt.
+- `npx eslint .` in `beeradmin_tail`: failed on existing unrelated lint debt across legacy/demo files; the changed sidebar file was not listed.
+- `npx eslint src/components/layout/AppSidebar.vue` in `beeradmin_tail`: passed.
+- `npm run build` in `beeradmin_tail`: passed; Vite bundled the new icon imports successfully.
+- `git diff --check`: passed.
+- In-app Browser verification could not run because the `iab` browser backend was unavailable in this session.
+- Local Playwright browser verification could not run because the Chromium binary is not installed in the local Playwright cache.

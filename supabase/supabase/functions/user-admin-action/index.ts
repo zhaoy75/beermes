@@ -55,6 +55,18 @@ function getBearer(req: Request): string | null {
   return m ? m[1] : null;
 }
 
+async function recordAudit(
+  admin: ReturnType<typeof createClient>,
+  event: Record<string, unknown>,
+) {
+  try {
+    const { error } = await admin.rpc("audit_log_write", { p_event: event });
+    if (error) console.warn("audit_log_write failed", error.message);
+  } catch (err) {
+    console.warn("audit_log_write failed", err instanceof Error ? err.message : err);
+  }
+}
+
 function parsePayload(input: UserAdminActionPayload) {
   const action = String(input.action ?? "").trim() as ActionType;
   const tenantId = String(input.tenant_id ?? "").trim();
@@ -130,7 +142,7 @@ async function assertCallerIsAdmin(
   if (!membership || !["owner", "admin"].includes(membership.role)) {
     return { ok: false as const, status: 403, error: "Only tenant owner/admin can perform this action." };
   }
-  return { ok: true as const };
+  return { ok: true as const, role: membership.role as "owner" | "admin" };
 }
 
 async function deleteByInvitation(
@@ -264,6 +276,7 @@ async function handleDeleteUser(
       action: "delete_user",
       tenant_id: tenantId,
       target_user_id: targetUserId,
+      target_email: targetEmail,
       membership_deleted: true,
       revoked_invitation_count: revokedIds.size,
       auth_user_deleted: authUserDeleted,
@@ -542,6 +555,7 @@ Deno.serve(async (req: Request) => {
 
   const adminCheck = await assertCallerIsAdmin(admin, parsed.tenantId, callerUserId);
   if (!adminCheck.ok) return json({ error: adminCheck.error }, adminCheck.status);
+  const callerEmail = String(me.user.email ?? "").trim().toLowerCase();
 
   if (parsed.action === "delete_user") {
     const result = await handleDeleteUser(
@@ -552,12 +566,57 @@ Deno.serve(async (req: Request) => {
       parsed.invitationId,
     );
     if (!result.ok) return json({ error: result.error }, result.status);
+    const auditResult = result.result as Record<string, unknown>;
+    await recordAudit(admin, {
+      tenant_id: parsed.tenantId,
+      tenant_scope: "tenant",
+      actor_type: "user",
+      actor_user_id: callerUserId,
+      actor_email: callerEmail,
+      actor_tenant_role: adminCheck.role,
+      action: "user.delete",
+      action_group: "user",
+      action_kind: "delete",
+      severity: "security",
+      source: "edge_function",
+      source_name: "user-admin-action",
+      status: "success",
+      target_type: auditResult.target_user_id ? "auth_user" : "tenant_invitation",
+      target_id: auditResult.target_user_id ?? auditResult.revoked_invitation_id ?? null,
+      target_label: auditResult.target_email ?? null,
+      change_summary: {
+        membership_deleted: auditResult.membership_deleted ?? false,
+        revoked_invitation_count: auditResult.revoked_invitation_count ?? 0,
+        auth_user_deleted: auditResult.auth_user_deleted ?? false,
+      },
+    });
     return json(result.result);
   }
 
   if (parsed.action === "reset_password") {
     const result = await handleResetPassword(admin, parsed.tenantId, parsed.targetUserId!);
     if (!result.ok) return json({ error: result.error }, result.status);
+    await recordAudit(admin, {
+      tenant_id: parsed.tenantId,
+      tenant_scope: "tenant",
+      actor_type: "user",
+      actor_user_id: callerUserId,
+      actor_email: callerEmail,
+      actor_tenant_role: adminCheck.role,
+      action: "user.password_reset.request",
+      action_group: "user",
+      action_kind: "password_reset",
+      severity: "security",
+      source: "edge_function",
+      source_name: "user-admin-action",
+      status: "success",
+      target_type: "auth_user",
+      target_id: parsed.targetUserId,
+      target_label: result.result.email,
+      change_summary: {
+        email_sent: result.result.email_sent,
+      },
+    });
     return json(result.result);
   }
 
@@ -571,6 +630,28 @@ Deno.serve(async (req: Request) => {
       parsed.role as EditableRole,
     );
     if (!result.ok) return json({ error: result.error }, result.status);
+    const auditResult = result.result as Record<string, unknown>;
+    await recordAudit(admin, {
+      tenant_id: parsed.tenantId,
+      tenant_scope: "tenant",
+      actor_type: "user",
+      actor_user_id: callerUserId,
+      actor_email: callerEmail,
+      actor_tenant_role: adminCheck.role,
+      action: "user.update",
+      action_group: "user",
+      action_kind: "update",
+      severity: "security",
+      source: "edge_function",
+      source_name: "user-admin-action",
+      status: "success",
+      target_type: auditResult.target_user_id ? "auth_user" : "tenant_invitation",
+      target_id: auditResult.target_user_id ?? auditResult.invitation_id ?? null,
+      change_summary: {
+        old_role: auditResult.old_role,
+        new_role: auditResult.role,
+      },
+    });
     return json(result.result);
   }
 
@@ -581,5 +662,28 @@ Deno.serve(async (req: Request) => {
     parsed.invitationId!,
   );
   if (!result.ok) return json({ error: result.error }, result.status);
+  await recordAudit(admin, {
+    tenant_id: parsed.tenantId,
+    tenant_scope: "tenant",
+    actor_type: "user",
+    actor_user_id: callerUserId,
+    actor_email: callerEmail,
+    actor_tenant_role: adminCheck.role,
+    action: "user.invitation_resend",
+    action_group: "user",
+    action_kind: "create",
+    severity: "security",
+    source: "edge_function",
+    source_name: "user-admin-action",
+    status: "success",
+    target_type: "tenant_invitation",
+    target_id: result.result.invitation_id,
+    target_label: result.result.email,
+    change_summary: {
+      previous_invitation_id: result.result.previous_invitation_id,
+      invited_user_id: result.result.invited_user_id,
+      invitation_status: result.result.invitation_status,
+    },
+  });
   return json(result.result);
 });

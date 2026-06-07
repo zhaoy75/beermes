@@ -63,6 +63,18 @@ function isSystemAdmin(appMetadata: Record<string, unknown> | null | undefined):
   return Boolean(appMetadata?.is_system_admin || appMetadata?.system_role);
 }
 
+async function recordAudit(
+  admin: ReturnType<typeof createClient>,
+  event: Record<string, unknown>,
+) {
+  try {
+    const { error } = await admin.rpc("audit_log_write", { p_event: event });
+    if (error) console.warn("audit_log_write failed", error.message);
+  } catch (err) {
+    console.warn("audit_log_write failed", err instanceof Error ? err.message : err);
+  }
+}
+
 function parseAction(input: RequestPayload): SystemAdminAction | null {
   const action = String(input.action ?? "");
   if (action === "create_tenant" || action === "invite_tenant_admin") return action;
@@ -244,6 +256,8 @@ async function cleanupTenantAfterInitialInviteFailure(
 async function createTenant(
   admin: ReturnType<typeof createClient>,
   callerUserId: string,
+  callerEmail: string,
+  callerAppMetadata: Record<string, unknown> | null | undefined,
   payload: Record<string, unknown>,
 ) {
   const parsed = parseCreateTenantPayload(payload);
@@ -302,6 +316,31 @@ async function createTenant(
   });
   await updateInvitationUserId(admin, invitation.id, inviteResult.invitedUserId);
 
+  await recordAudit(admin, {
+    tenant_id: tenantRow.id,
+    tenant_scope: "tenant",
+    actor_type: "user",
+    actor_user_id: callerUserId,
+    actor_email: callerEmail,
+    actor_system_role: String(callerAppMetadata?.system_role ?? "system_admin"),
+    actor_is_system_admin: true,
+    action: "tenant.create",
+    action_group: "tenant",
+    action_kind: "create",
+    severity: "security",
+    source: "edge_function",
+    source_name: "system-admin-action",
+    status: "success",
+    target_type: "tenant",
+    target_id: tenantRow.id,
+    target_label: tenantRow.name,
+    change_summary: {
+      initial_owner_email: parsed.adminEmail,
+      invitation_id: invitation.id,
+      email_sent: !inviteResult.warning,
+    },
+  });
+
   return json({
     ok: true,
     tenant: tenantRow,
@@ -318,6 +357,8 @@ async function createTenant(
 async function inviteTenantAdmin(
   admin: ReturnType<typeof createClient>,
   callerUserId: string,
+  callerEmail: string,
+  callerAppMetadata: Record<string, unknown> | null | undefined,
   payload: Record<string, unknown>,
 ) {
   const parsed = parseInviteTenantAdminPayload(payload);
@@ -373,6 +414,34 @@ async function inviteTenantAdmin(
   });
   await updateInvitationUserId(admin, invitation.id, inviteResult.invitedUserId);
 
+  await recordAudit(admin, {
+    tenant_id: parsed.tenantId,
+    tenant_scope: "tenant",
+    actor_type: "user",
+    actor_user_id: callerUserId,
+    actor_email: callerEmail,
+    actor_system_role: String(callerAppMetadata?.system_role ?? "system_admin"),
+    actor_is_system_admin: true,
+    action: "user.create",
+    action_group: "user",
+    action_kind: "create",
+    severity: "security",
+    source: "edge_function",
+    source_name: "system-admin-action",
+    status: "success",
+    target_type: inviteResult.invitedUserId ? "auth_user" : "tenant_invitation",
+    target_id: inviteResult.invitedUserId ?? invitation.id,
+    target_label: parsed.adminEmail,
+    parent_type: "tenant",
+    parent_id: parsed.tenantId,
+    parent_label: (tenant as TenantRow).name,
+    change_summary: {
+      role: parsed.role,
+      invitation_id: invitation.id,
+      email_sent: !inviteResult.warning,
+    },
+  });
+
   return json({
     ok: true,
     tenant_id: parsed.tenantId,
@@ -417,8 +486,13 @@ Deno.serve(async (req: Request) => {
       ? body.payload
       : {};
 
-    if (action === "create_tenant") return await createTenant(admin, me.user.id, payload);
-    if (action === "invite_tenant_admin") return await inviteTenantAdmin(admin, me.user.id, payload);
+    const callerEmail = String(me.user.email ?? "").trim().toLowerCase();
+    if (action === "create_tenant") {
+      return await createTenant(admin, me.user.id, callerEmail, me.user.app_metadata, payload);
+    }
+    if (action === "invite_tenant_admin") {
+      return await inviteTenantAdmin(admin, me.user.id, callerEmail, me.user.app_metadata, payload);
+    }
     return json({ error: "Unsupported system-admin action." }, 400);
   } catch (err) {
     if (err instanceof Response) return err;

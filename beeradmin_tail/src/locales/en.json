@@ -2931,9 +2931,38 @@
       },
       "audit": {
         "title": "Audit Log",
-        "subtitle": "System-admin audit review entry point.",
-        "placeholder": "Audit review UI is scaffolded as part of the system-admin module structure.",
-        "placeholderHint": "Connect this page to backend audit tables or functions in the next implementation step."
+        "subtitle": "Review backend-recorded system and tenant audit events.",
+        "filters": {
+          "keyword": "Keyword",
+          "tenantId": "Tenant ID",
+          "tenantScope": "Scope",
+          "actionGroup": "Group",
+          "status": "Status",
+          "all": "All"
+        },
+        "actions": {
+          "search": "Search",
+          "reset": "Reset",
+          "close": "Close"
+        },
+        "states": {
+          "loading": "Loading audit logs...",
+          "empty": "No audit logs found."
+        },
+        "table": {
+          "occurredAt": "Occurred",
+          "tenant": "Tenant",
+          "actor": "Actor",
+          "action": "Action",
+          "target": "Target",
+          "status": "Status",
+          "source": "Source"
+        },
+        "detail": {
+          "correlationId": "Correlation ID",
+          "retention": "Retention",
+          "retainUntil": "Retain until"
+        }
       }
     }
   },

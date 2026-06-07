@@ -2926,9 +2926,38 @@
       },
       "audit": {
         "title": "監査ログ",
-        "subtitle": "System Admin 用の監査レビュー入口です。",
-        "placeholder": "監査レビュー UI は system-admin モジュール構造の一部として先に足場を作成しています。",
-        "placeholderHint": "次の実装段階でバックエンドの監査テーブルまたは関数へ接続してください。"
+        "subtitle": "バックエンドで記録されたシステムおよびテナント監査イベントを確認します。",
+        "filters": {
+          "keyword": "キーワード",
+          "tenantId": "テナント ID",
+          "tenantScope": "スコープ",
+          "actionGroup": "グループ",
+          "status": "状態",
+          "all": "すべて"
+        },
+        "actions": {
+          "search": "検索",
+          "reset": "リセット",
+          "close": "閉じる"
+        },
+        "states": {
+          "loading": "監査ログを読み込み中...",
+          "empty": "監査ログはありません。"
+        },
+        "table": {
+          "occurredAt": "発生日時",
+          "tenant": "テナント",
+          "actor": "実行者",
+          "action": "操作",
+          "target": "対象",
+          "status": "状態",
+          "source": "ソース"
+        },
+        "detail": {
+          "correlationId": "相関 ID",
+          "retention": "保持",
+          "retainUntil": "保持期限"
+        }
       }
     }
   },

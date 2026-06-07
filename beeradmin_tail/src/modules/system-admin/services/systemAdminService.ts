@@ -60,6 +60,63 @@ export type SystemAdminInviteTenantAdminResult = {
   emailWarning: string | null
 }
 
+export type SystemAdminAuditLog = {
+  id: string
+  occurredAt: string
+  recordedAt: string
+  tenantId: string | null
+  tenantCode: string | null
+  tenantName: string | null
+  tenantScope: 'tenant' | 'platform' | 'cross_tenant'
+  actorType: string
+  actorUserId: string | null
+  actorEmail: string | null
+  actorDisplayName: string | null
+  actorTenantRole: string | null
+  actorSystemRole: string | null
+  actorIsSystemAdmin: boolean
+  action: string
+  actionGroup: string
+  actionKind: string
+  severity: string
+  source: string
+  sourceName: string | null
+  status: string
+  targetType: string | null
+  targetId: string | null
+  targetLabel: string | null
+  businessDate: string | null
+  businessPeriod: string | null
+  parentType: string | null
+  parentId: string | null
+  parentLabel: string | null
+  relatedObjects: unknown[]
+  requestId: string | null
+  correlationId: string
+  beforeSummary: Record<string, unknown> | null
+  afterSummary: Record<string, unknown> | null
+  changeSummary: Record<string, unknown>
+  metadata: Record<string, unknown>
+  errorCode: string | null
+  errorMessage: string | null
+  retentionPolicy: string
+  retainUntil: string
+}
+
+export type SystemAdminAuditLogFilter = {
+  tenantId?: string
+  tenantScope?: string
+  actionGroup?: string
+  action?: string
+  status?: string
+  source?: string
+  keyword?: string
+  from?: string
+  to?: string
+  limit?: number
+  offset?: number
+}
+
 type TenantRow = {
   id: string
   name: string
@@ -91,6 +148,49 @@ type TenantInvitationRow = {
   role: 'owner' | 'admin' | 'editor' | 'viewer'
   status: 'invited' | 'accepted' | 'revoked' | 'expired'
   invited_at: string | null
+}
+
+type AuditLogRow = {
+  id: string
+  occurred_at: string
+  recorded_at: string
+  tenant_id: string | null
+  tenant_code: string | null
+  tenant_name: string | null
+  tenant_scope: 'tenant' | 'platform' | 'cross_tenant'
+  actor_type: string
+  actor_user_id: string | null
+  actor_email: string | null
+  actor_display_name: string | null
+  actor_tenant_role: string | null
+  actor_system_role: string | null
+  actor_is_system_admin: boolean
+  action: string
+  action_group: string
+  action_kind: string
+  severity: string
+  source: string
+  source_name: string | null
+  status: string
+  target_type: string | null
+  target_id: string | null
+  target_label: string | null
+  business_date: string | null
+  business_period: string | null
+  parent_type: string | null
+  parent_id: string | null
+  parent_label: string | null
+  related_objects: unknown[] | null
+  request_id: string | null
+  correlation_id: string
+  before_summary: Record<string, unknown> | null
+  after_summary: Record<string, unknown> | null
+  change_summary: Record<string, unknown> | null
+  metadata: Record<string, unknown> | null
+  error_code: string | null
+  error_message: string | null
+  retention_policy: string
+  retain_until: string
 }
 
 function deriveTenantSummary(
@@ -298,4 +398,57 @@ export async function inviteSystemAdminTenantAdmin(input: {
     invitation: data.invitation,
     emailWarning: data.email_warning ?? null,
   }
+}
+
+export async function listSystemAdminAuditLogs(
+  filter: SystemAdminAuditLogFilter = {},
+): Promise<SystemAdminAuditLog[]> {
+  const payload = Object.fromEntries(
+    Object.entries(filter).filter(([, value]) => value !== undefined && value !== null && value !== ''),
+  )
+  const { data, error } = await supabase.rpc('audit_log_list', { p_filter: payload })
+  if (error) throw error
+
+  return ((data ?? []) as AuditLogRow[]).map((row) => ({
+    id: row.id,
+    occurredAt: row.occurred_at,
+    recordedAt: row.recorded_at,
+    tenantId: row.tenant_id,
+    tenantCode: row.tenant_code,
+    tenantName: row.tenant_name,
+    tenantScope: row.tenant_scope,
+    actorType: row.actor_type,
+    actorUserId: row.actor_user_id,
+    actorEmail: row.actor_email,
+    actorDisplayName: row.actor_display_name,
+    actorTenantRole: row.actor_tenant_role,
+    actorSystemRole: row.actor_system_role,
+    actorIsSystemAdmin: row.actor_is_system_admin,
+    action: row.action,
+    actionGroup: row.action_group,
+    actionKind: row.action_kind,
+    severity: row.severity,
+    source: row.source,
+    sourceName: row.source_name,
+    status: row.status,
+    targetType: row.target_type,
+    targetId: row.target_id,
+    targetLabel: row.target_label,
+    businessDate: row.business_date,
+    businessPeriod: row.business_period,
+    parentType: row.parent_type,
+    parentId: row.parent_id,
+    parentLabel: row.parent_label,
+    relatedObjects: row.related_objects ?? [],
+    requestId: row.request_id,
+    correlationId: row.correlation_id,
+    beforeSummary: row.before_summary,
+    afterSummary: row.after_summary,
+    changeSummary: row.change_summary ?? {},
+    metadata: row.metadata ?? {},
+    errorCode: row.error_code,
+    errorMessage: row.error_message,
+    retentionPolicy: row.retention_policy,
+    retainUntil: row.retain_until,
+  }))
 }

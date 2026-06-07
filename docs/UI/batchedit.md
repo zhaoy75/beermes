@@ -145,7 +145,7 @@
     the filling summary table on this page is read-only for editing; do not show a row-level 編集 button
     keep row-level deletion only when deletion is allowed by the current implementation
     add a "Lot DAG" button at the left side of 移送詰口管理 button
-    if click "Lot DAG" button, move to lot dag page for current batch
+    if click "Lot DAG" button, open the Lot DAG modal for current batch
     lot dag page data should be retrieved by rpc:
       - function: public.lot_dag_get_by_batch
       - parameter: p_batch_id = current batch id

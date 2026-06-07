@@ -544,6 +544,12 @@
       @cancel="cancelConfirmation"
       @confirm="acceptConfirmation"
     />
+
+    <BatchLotDagDialog
+      :open="lotDagDialog.open"
+      :batch-id="lotDagDialog.batchId"
+      @close="closeLotDagDialog"
+    />
   </AdminLayout>
 </template>
 
@@ -556,6 +562,7 @@ import { toast } from 'vue3-toastify'
 import ConfirmActionDialog from '@/components/common/ConfirmActionDialog.vue'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import CompactTableCell from '@/components/common/CompactTableCell.vue'
+import BatchLotDagDialog from '@/components/batch/BatchLotDagDialog.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
@@ -607,6 +614,10 @@ const batch = ref<any>(null)
 const loadingBatch = ref(false)
 const savingBatch = ref(false)
 const taxLockedReportCount = ref(0)
+const lotDagDialog = reactive({
+  open: false,
+  batchId: null as string | null,
+})
 
 const batchForm = reactive({
   batch_code: '',
@@ -2239,13 +2250,14 @@ function closeRelationDialog() {
   relationDialog.globalError = ''
 }
 
-async function openLotDagPage() {
+function openLotDagPage() {
   if (!batchId.value) return
-  await router.push({
-    name: 'batchLotDag',
-    params: { batchId: batchId.value },
-    query: { from: 'edit' },
-  })
+  lotDagDialog.batchId = batchId.value
+  lotDagDialog.open = true
+}
+
+function closeLotDagDialog() {
+  lotDagDialog.open = false
 }
 
 async function goToPackingPage(eventId?: string) {

@@ -407,13 +407,23 @@
                   truncate
                   focusable
                 />
-                <CompactTableCell
-                  :value="movementBatchCodeLabel(card)"
-                  text-column="batchCode"
-                  truncate
-                  monospace
-                  focusable
-                />
+                <td class="max-w-[10rem] px-2 py-1.5 text-xs font-mono text-gray-600">
+                  <template
+                    v-for="(entry, index) in movementBatchCodeEntries(card)"
+                    :key="`${card.id}-${entry.batchId ?? entry.label}-${index}`"
+                  >
+                    <span v-if="index > 0" class="text-gray-400">, </span>
+                    <button
+                      v-if="entry.batchId"
+                      class="text-blue-600 hover:underline"
+                      type="button"
+                      @click="openLotDagDialog(entry.batchId)"
+                    >
+                      {{ entry.label }}
+                    </button>
+                    <span v-else>{{ entry.label }}</span>
+                  </template>
+                </td>
                 <CompactTableCell
                   :value="movementBeerCategoryLabel(card)"
                   text-column="beerCategory"
@@ -527,6 +537,12 @@
       @cancel="cancelConfirmation"
       @confirm="acceptConfirmation"
     />
+
+    <BatchLotDagDialog
+      :open="lotDagDialog.open"
+      :batch-id="lotDagDialog.batchId"
+      @close="closeLotDagDialog"
+    />
   </AdminLayout>
 </template>
 
@@ -535,6 +551,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
+import BatchLotDagDialog from '@/components/batch/BatchLotDagDialog.vue'
 import ConfirmActionDialog from '@/components/common/ConfirmActionDialog.vue'
 import TableColumnHeader from '@/components/common/TableColumnHeader.vue'
 import {
@@ -666,6 +683,7 @@ interface PackageInfo {
 interface MovementLineCard {
   id: string
   packageId: string | null
+  batchId: string | null
   batchCode: string | null
   beerName: string | null
   categoryId: string | null
@@ -771,6 +789,10 @@ const siteOptions = ref<SiteOption[]>([])
 
 const movementCards = ref<MovementCard[]>([])
 const selectedMovementCardIds = ref<string[]>([])
+const lotDagDialog = reactive({
+  open: false,
+  batchId: null as string | null,
+})
 const defaultMovementDateFrom = oneMonthAgoDateInput()
 const rememberedMovementSearchState = readStoredMovementSearchState()
 const movementFilters = reactive<MovementFiltersState>({
@@ -1160,8 +1182,37 @@ function movementStyleLabel(card: MovementCardView) {
 }
 
 function movementBatchCodeLabel(card: MovementCardView) {
-  const batchCodes = uniqueNonEmpty(card.lines.map((line) => line.batchCode))
+  const batchCodes = movementBatchCodeEntries(card)
+    .map((entry) => entry.label)
+    .filter((label) => label !== '—')
   return batchCodes.length ? batchCodes.join(', ') : '—'
+}
+
+function movementBatchCodeEntries(card: MovementCardView) {
+  const seen = new Set<string>()
+  const entries: Array<{ label: string; batchId: string | null }> = []
+
+  card.lines.forEach((line) => {
+    const batchId = line.batchId?.trim() || null
+    const label = line.batchCode?.trim() || batchId
+    if (!label) return
+
+    const key = batchId ?? label
+    if (seen.has(key)) return
+    seen.add(key)
+    entries.push({ label, batchId })
+  })
+
+  return entries.length ? entries : [{ label: '—', batchId: null }]
+}
+
+function openLotDagDialog(batchId: string) {
+  lotDagDialog.batchId = batchId
+  lotDagDialog.open = true
+}
+
+function closeLotDagDialog() {
+  lotDagDialog.open = false
 }
 
 function categoryLabel(categoryId: string | null | undefined) {
@@ -1461,6 +1512,7 @@ async function fetchMovements() {
       const lineCard: MovementLineCard = {
         id: line.id,
         packageId: line.package_id ?? null,
+        batchId: line.batch_id ?? pkgInfo?.batchId ?? null,
         batchCode: pkgInfo?.batchCode ?? batchInfo?.batchCode ?? null,
         beerName: pkgInfo?.beerName ?? batchInfo?.beerName ?? null,
         categoryId: batchInfo?.beerCategoryId ?? null,

@@ -71,6 +71,9 @@
 ### Movement List View columns
 - Movement date
 - Batch code
+  - display the batch code as a button/link that opens the batch Lot DAG modal when the movement line resolves a batch id.
+  - when a row contains multiple unique batch codes, display each resolvable batch code as its own Lot DAG modal trigger.
+  - display plain text when no batch id is available.
 - Style name
 - ABV
 - Package type

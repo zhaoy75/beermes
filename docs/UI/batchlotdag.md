@@ -1,24 +1,27 @@
-# Batch Lot DAG Page UI Specification
+# Batch Lot DAG Modal UI Specification
 
 ## Purpose
-- Show lot DAG history for one batch on a dedicated page (not a dialog).
+- Show lot DAG history for one batch in a modal dialog.
 
 ## Entry Points
 - Batch Edit page -> button: `移動履歴`
 - Batch Packing page -> button: `移動履歴`
-- On click, navigate to lot DAG page for current batch.
+- 移入出登録 movement table -> batch-code entry
+- ビール在庫管理 table -> lot-code entry
+- On click, open the Lot DAG modal for the selected/current batch.
+- Keep the existing Lot DAG route as a direct-link fallback, but primary UI entry points should use the modal instead of navigation.
 
 ## Data Source
 - RPC: `public.lot_dag_get_by_batch`
 - Parameter: `p_batch_id = current batch id`
 
-## Page Layout
+## Dialog Layout
 - Header:
   - Title:
     - English: `lot movement diagram for the batch`
     - Japanese: `バッチのロット移動図`
   - Subtitle: show lot DAG related to current batch
-  - Back button: return to previous batch page (Batch Edit or Batch Packing)
+  - Close button: dismiss the dialog and return to the current page/table state
 - Body:
   - Error message area
   - Loading state

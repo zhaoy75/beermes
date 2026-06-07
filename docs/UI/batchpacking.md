@@ -11,7 +11,7 @@
 - Batch Edit page -> button: `移送詰口管理` (Batch Packing)
 - On click, navigate to Batch Packing page for current batch
 - Batch Edit page must not launch packing dialog
-- Lot DAG button (`移動履歴`) must navigate to dedicated page (`/batches/:batchId/lot-dag`)
+- Lot DAG button (`移動履歴`) must open the Lot DAG modal for the current batch
 
 ## UI Flow Line (Recommended)
 1. User clicks `移送詰口管理` on Batch Edit page.
@@ -34,7 +34,7 @@
    - refresh list and summary
    - highlight saved row
 9. User clicks `移動履歴` when DAG is needed:
-   - navigate to Lot DAG page
+   - open the Lot DAG modal
    - back button returns to Batch Packing page
 
 ## Users and Permissions
@@ -49,7 +49,7 @@
 - Batch summary (batch code / name)
 - Return button (`戻る`): return to Batch Edit page (`/batches/:batchId`)
   - if edit form has unsaved input, show confirmation before leaving
-- `移動履歴` button: navigate to Lot DAG page
+- `移動履歴` button: open Lot DAG modal
 
 ### Body Mode A: History Mode (default)
 1) Product Volume Summary

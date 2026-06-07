@@ -1649,7 +1649,7 @@
         "beerName": "Beer name",
         "category": "Category",
         "packageType": "Package type",
-        "batchNo": "Production batch no",
+        "batchNo": "Batch code",
         "productionDate": "Production date",
         "qtyLiters": "Quantity (L)",
         "qtyPackages": "Quantity (packages)",
@@ -2583,6 +2583,16 @@
       "relatedLotsTitle": "Related lots",
       "noData": "No related history found.",
       "loadFailed": "Failed to load related history.",
+      "lotStatusMap": {
+        "active": "Active",
+        "consumed": "Consumed",
+        "void": "Void"
+      },
+      "movementStatusMap": {
+        "open": "Open",
+        "posted": "Posted",
+        "void": "Void"
+      },
       "table": {
         "occurredAt": "Occurred At",
         "relationType": "Relation Type",

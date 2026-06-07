@@ -1652,7 +1652,7 @@
         "beerName": "ビール名",
         "category": "酒類分類",
         "packageType": "パッケージ種別",
-        "batchNo": "製造バッチ",
+        "batchNo": "バッチコード",
         "productionDate": "製造日",
         "qtyLiters": "数量(L)",
         "qtyPackages": "数量(本/箱)",
@@ -2578,6 +2578,16 @@
       "relatedLotsTitle": "関連ロット",
       "noData": "関連履歴はありません。",
       "loadFailed": "関連履歴の取得に失敗しました。",
+      "lotStatusMap": {
+        "active": "有効",
+        "consumed": "消費済み",
+        "void": "取消"
+      },
+      "movementStatusMap": {
+        "open": "未処理",
+        "posted": "確定",
+        "void": "取消"
+      },
       "table": {
         "occurredAt": "発生日時",
         "relationType": "関連種別",

@@ -225,7 +225,15 @@
                   </td>
                   <td class="px-3 py-2 font-mono text-xs text-gray-600">
                     <div class="flex items-center justify-between gap-2">
-                      <span>{{ row.lotNo || '—' }}</span>
+                      <button
+                        v-if="row.batchId && row.lotNo"
+                        class="text-blue-600 hover:underline"
+                        type="button"
+                        @click="openBatchLotDagDialog(row.batchId)"
+                      >
+                        {{ row.lotNo }}
+                      </button>
+                      <span v-else>{{ row.lotNo || '—' }}</span>
                       <button
                         v-if="row.mergedCount > 1"
                         class="rounded border border-gray-300 px-1.5 py-0.5 text-[11px] hover:bg-gray-100"
@@ -248,7 +256,14 @@
                     {{ lotTaxTypeLabel(row.lotTaxType) }}
                   </td>
                   <td class="px-3 py-2 font-mono text-xs text-gray-600">
-                    {{ row.batchCode || '—' }}
+                    <router-link
+                      v-if="row.batchId && row.batchCode"
+                      class="text-blue-600 hover:underline"
+                      :to="batchEditRoute(row.batchId)"
+                    >
+                      {{ row.batchCode }}
+                    </router-link>
+                    <span v-else>{{ row.batchCode || '—' }}</span>
                   </td>
                   <CompactTableCell
                     :value="categoryLabel(row.beerCategoryId)"
@@ -373,7 +388,7 @@
                       </div>
                       <div>
                         <div class="text-xs text-gray-500">{{ t('producedBeerInventory.dag.table.status') }}</div>
-                        <div class="text-gray-700">{{ dagDialog.rootLot?.status || '—' }}</div>
+                        <div class="text-gray-700">{{ lotStatusLabel(dagDialog.rootLot?.status) }}</div>
                       </div>
                     </div>
                   </section>
@@ -409,13 +424,13 @@
                           </tr>
                           <tr v-for="row in dagDialog.movements" v-else :key="row.key" class="hover:bg-gray-50">
                             <td class="px-3 py-2 text-gray-600">{{ formatDateTime(row.occurredAt) }}</td>
-                            <td class="px-3 py-2 text-gray-700">{{ row.relationType || '—' }}</td>
+                            <td class="px-3 py-2 text-gray-700">{{ relationTypeLabel(row.relationType) }}</td>
                             <td class="px-3 py-2 font-mono text-xs text-gray-600">{{ row.docNo || '—' }}</td>
                             <td class="px-3 py-2 text-gray-700">{{ row.docType || '—' }}</td>
                             <td class="px-3 py-2 text-gray-700">{{ row.srcSiteLabel }}</td>
                             <td class="px-3 py-2 text-gray-700">{{ row.destSiteLabel }}</td>
                             <td class="px-3 py-2 font-mono text-xs text-gray-600">{{ row.relatedLotLabel }}</td>
-                            <td class="px-3 py-2 text-gray-700">{{ row.status || '—' }}</td>
+                            <td class="px-3 py-2 text-gray-700">{{ movementStatusLabel(row.status) }}</td>
                           </tr>
                         </tbody>
                       </table>
@@ -448,7 +463,7 @@
                             <td class="px-3 py-2 font-mono text-xs text-gray-600">{{ lotTaxTypeLabel(row.lotTaxType) }}</td>
                             <td class="px-3 py-2 text-gray-700">{{ siteLabel(row.siteId) }}</td>
                             <td class="px-3 py-2 text-right text-gray-700">{{ formatVolumeNumberValue(row.qty) }}</td>
-                            <td class="px-3 py-2 text-gray-700">{{ row.status || '—' }}</td>
+                            <td class="px-3 py-2 text-gray-700">{{ lotStatusLabel(row.status) }}</td>
                           </tr>
                         </tbody>
                       </table>
@@ -460,6 +475,12 @@
           </div>
         </template>
       </Modal>
+
+      <BatchLotDagDialog
+        :open="batchLotDagDialog.open"
+        :batch-id="batchLotDagDialog.batchId"
+        @close="closeBatchLotDagDialog"
+      />
 
       <ConfirmActionDialog
         :open="confirmDialog.open"
@@ -480,6 +501,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import CompactTableCell from '@/components/common/CompactTableCell.vue'
+import BatchLotDagDialog from '@/components/batch/BatchLotDagDialog.vue'
 import ConfirmActionDialog from '@/components/common/ConfirmActionDialog.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
@@ -618,6 +640,10 @@ const dagDialog = reactive({
   relatedLots: [] as TraceLotNode[],
   movements: [] as TraceMovementRow[],
 })
+const batchLotDagDialog = reactive({
+  open: false,
+  batchId: null as string | null,
+})
 
 function isExpanded(rowId: string) {
   return expandedRowIds.value.includes(rowId)
@@ -629,6 +655,19 @@ function toggleExpanded(rowId: string) {
     return
   }
   expandedRowIds.value = [...expandedRowIds.value, rowId]
+}
+
+function openBatchLotDagDialog(batchId: string) {
+  batchLotDagDialog.batchId = batchId
+  batchLotDagDialog.open = true
+}
+
+function closeBatchLotDagDialog() {
+  batchLotDagDialog.open = false
+}
+
+function batchEditRoute(batchId: string) {
+  return { name: 'batchEdit', params: { batchId } }
 }
 
 function productFilterValue(row: InventoryPageRow) {
@@ -745,6 +784,32 @@ function sortIndicator(key: SortKey) {
 
 function lotTaxTypeLabel(code: string | null | undefined) {
   return ruleLabel('lot_tax_type', code)
+}
+
+function relationTypeLabel(value: string | null | undefined) {
+  const normalized = (value ?? '').trim()
+  if (!normalized) return '—'
+  const edgeTypeCode = normalized.toUpperCase()
+  if (['PRODUCE', 'MOVE', 'CONSUME', 'SPLIT', 'MERGE'].includes(edgeTypeCode)) {
+    return ruleLabel('edge_type', edgeTypeCode)
+  }
+  return normalized
+}
+
+function lotStatusLabel(status: string | null | undefined) {
+  return statusMapLabel('lotStatusMap', status)
+}
+
+function movementStatusLabel(status: string | null | undefined) {
+  return statusMapLabel('movementStatusMap', status)
+}
+
+function statusMapLabel(mapKey: 'lotStatusMap' | 'movementStatusMap', status: string | null | undefined) {
+  const normalized = (status ?? '').trim()
+  if (!normalized) return '—'
+  const key = `producedBeerInventory.dag.${mapKey}.${normalized}`
+  const translated = t(key)
+  return translated === key ? normalized : translated
 }
 
 function clearInventorySelection() {
@@ -873,6 +938,7 @@ async function openDagDialog(row: InventoryPageRow) {
   dagDialog.movements = []
 
   try {
+    await loadRuleengineLabels({ force: true })
     const { data, error } = await supabase.rpc('lot_trace_full', {
       p_lot_id: row.lotId,
       p_max_depth: 10,

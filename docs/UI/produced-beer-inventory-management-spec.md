@@ -66,7 +66,7 @@
   - Selection checkbox
   - Lot Code
   - Lot Tax Type
-  - Batch No
+  - Batch code
   - Beer Category
   - ABV
   - Style Name
@@ -78,6 +78,10 @@
 - Add one more column:
   - Actions
 - Keep the existing empty state and refresh behavior.
+- Main inventory table links:
+  - `Lot Code` opens the batch Lot DAG modal when the row has both lot code and batch id.
+  - `Batch code` links to the Batch Edit page when the row has both batch code and batch id.
+  - rows missing the required id/code display plain text.
 - ABV column:
   - display actual ABV, not target ABV.
   - resolve from batch `actual_abv` first.
@@ -151,6 +155,12 @@
   - open a dedicated modal or side panel from the inventory row
   - show related movement history for the selected lot in both upstream and downstream directions
   - include movement date/time, movement type, source, destination, qty, and related lot identifiers when available
+  - display user-facing labels rather than raw table/rule codes where labels are available:
+    - lot tax status uses rule-engine `lot_tax_type_labels`
+    - relation/movement type uses rule-engine `edge_type_labels`
+    - Japanese `MOVE` relation/movement type is `移入出`
+    - lot status and movement status use localized UI labels
+  - refresh rule-engine labels when opening or loading related history so stale persisted label cache does not show old movement labels
 - Backend direction:
   - preferred read source is `public.lot_trace_full(p_lot_id uuid, p_max_depth int default 10)`
   - UI may render graph, table, or mixed representation as long as all related movement is traceable from the selected lot

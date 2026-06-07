@@ -22,6 +22,7 @@ declare
   v_idx int := 0;
   v_doc_no text;
   v_meta jsonb;
+  v_result jsonb;
 begin
   if p_batch_id is null then
     raise exception 'BAD001: p_batch_id is required';
@@ -70,12 +71,41 @@ begin
     where b.tenant_id = v_tenant
       and b.id = p_batch_id;
 
-    return v_plan || jsonb_build_object(
+    v_result := v_plan || jsonb_build_object(
       'action', 'deleted',
       'rollback_movement_ids', v_rollback_movement_ids,
       'notification_count', 0,
       'notification_ids', '[]'::jsonb
     );
+
+    begin
+      perform audit_internal.record_business_event(jsonb_build_object(
+        'tenant_id', v_tenant,
+        'tenant_scope', 'tenant',
+        'action', 'batch.delete_rollback_execute',
+        'action_group', 'batch',
+        'action_kind', 'delete',
+        'severity', 'warning',
+        'source_name', 'public.batch_delete_rollback_execute',
+        'status', 'success',
+        'target_type', 'mes_batch',
+        'target_id', p_batch_id::text,
+        'target_label', v_batch.batch_code,
+        'business_date', coalesce(v_batch.actual_start::date::text, v_batch.planned_start::date::text),
+        'change_summary', jsonb_build_object(
+          'result_action', v_result ->> 'action',
+          'planned_action', v_action,
+          'reason', v_reason,
+          'rollback_target_count', jsonb_array_length(v_rollback_plan),
+          'rollback_movement_ids', v_rollback_movement_ids,
+          'affected_tax_report_count', jsonb_array_length(coalesce(v_plan -> 'affected_tax_reports', '[]'::jsonb))
+        )
+      ));
+    exception
+      when others then null;
+    end;
+
+    return v_result;
   end if;
 
   -- The preview plan is already dependency-ordered; execute by array ordinality.
@@ -152,12 +182,41 @@ begin
    where b.tenant_id = v_tenant
      and b.id = p_batch_id;
 
-  return v_plan || jsonb_build_object(
+  v_result := v_plan || jsonb_build_object(
     'action', case when v_action = 'archive_only' then 'archived' else 'rollback_and_voided' end,
     'rollback_movement_ids', v_rollback_movement_ids,
     'notification_count', jsonb_array_length(coalesce(v_plan -> 'affected_tax_reports', '[]'::jsonb)),
     'notification_ids', '[]'::jsonb
   );
+
+  begin
+    perform audit_internal.record_business_event(jsonb_build_object(
+      'tenant_id', v_tenant,
+      'tenant_scope', 'tenant',
+      'action', 'batch.delete_rollback_execute',
+      'action_group', 'batch',
+      'action_kind', case when v_action = 'archive_only' then 'archive' else 'rollback' end,
+      'severity', 'critical',
+      'source_name', 'public.batch_delete_rollback_execute',
+      'status', 'success',
+      'target_type', 'mes_batch',
+      'target_id', p_batch_id::text,
+      'target_label', v_batch.batch_code,
+      'business_date', coalesce(v_batch.actual_start::date::text, v_batch.planned_start::date::text),
+      'change_summary', jsonb_build_object(
+        'result_action', v_result ->> 'action',
+        'planned_action', v_action,
+        'reason', v_reason,
+        'rollback_target_count', jsonb_array_length(v_rollback_plan),
+        'rollback_movement_ids', v_rollback_movement_ids,
+        'affected_tax_report_count', jsonb_array_length(coalesce(v_plan -> 'affected_tax_reports', '[]'::jsonb))
+      )
+    ));
+  exception
+    when others then null;
+  end;
+
+  return v_result;
 end;
 $$;
-comment on function public.batch_delete_rollback_execute(uuid, text, text) is '{"version":1}';
+comment on function public.batch_delete_rollback_execute(uuid, text, text) is '{"version":2}';

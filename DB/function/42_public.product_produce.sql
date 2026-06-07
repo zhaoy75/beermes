@@ -244,6 +244,41 @@ begin
     );
   end if;
 
+  begin
+    perform audit_internal.record_business_event(jsonb_build_object(
+      'tenant_id', v_tenant,
+      'tenant_scope', 'tenant',
+      'action', 'product_produce.create',
+      'action_group', 'movement',
+      'action_kind', 'create',
+      'severity', 'info',
+      'source_name', 'public.product_produce',
+      'status', 'success',
+      'target_type', 'inv_movement',
+      'target_id', v_movement_id::text,
+      'target_label', v_doc_no,
+      'business_date', (v_movement_at at time zone 'Asia/Tokyo')::date::text,
+      'parent_type', 'mes_batch',
+      'parent_id', v_batch_id::text,
+      'related_objects', jsonb_build_array(
+        jsonb_build_object('type', 'lot', 'id', v_lot_id::text, 'label', v_lot_no),
+        jsonb_build_object('type', 'site', 'id', v_dest_site_id::text, 'role', 'destination')
+      ),
+      'idempotency_key', v_idempotency_key,
+      'change_summary', jsonb_build_object(
+        'movement_at', v_movement_at,
+        'qty', v_qty,
+        'uom_id', v_uom_id,
+        'batch_id', v_batch_id,
+        'lot_id', v_lot_id,
+        'lot_no', v_lot_no,
+        'destination_site_id', v_dest_site_id
+      )
+    ));
+  exception
+    when others then null;
+  end;
+
   return v_movement_id;
 
 exception
@@ -255,4 +290,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_produce(jsonb) is '{"version":2}';
+comment on function public.product_produce(jsonb) is '{"version":3}';

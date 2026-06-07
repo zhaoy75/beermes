@@ -1181,10 +1181,41 @@ begin
 
   get diagnostics v_ref_count = row_count;
 
+  begin
+    perform audit_internal.record_business_event(jsonb_build_object(
+      'tenant_id', v_tenant,
+      'tenant_scope', 'tenant',
+      'action', case when v_existing.id is null then 'tax_report.create' else 'tax_report.modify' end,
+      'action_group', 'tax_report',
+      'action_kind', case when v_existing.id is null then 'create' else 'update' end,
+      'severity', 'info',
+      'source_name', 'public.tax_report_generate',
+      'status', 'success',
+      'target_type', 'tax_report',
+      'target_id', v_report_id::text,
+      'target_label', format('%s-%s %s', v_tax_year, lpad(v_tax_month::text, 2, '0'), v_report.status),
+      'business_period', format('%s-%s', v_tax_year, lpad(v_tax_month::text, 2, '0')),
+      'change_summary', jsonb_build_object(
+        'tax_type', v_tax_type,
+        'tax_year', v_tax_year,
+        'tax_month', v_tax_month,
+        'status', v_report.status,
+        'declaration_type', v_declaration_type,
+        'amendment_no', v_amendment_no,
+        'ref_count', v_ref_count,
+        'breakdown_count', v_breakdown_count,
+        'total_tax_amount', v_total_tax_amount,
+        'prior_cumulative_tax_amount_source', v_prior_cumulative_tax_amount_source
+      )
+    ));
+  exception
+    when others then null;
+  end;
+
   return jsonb_build_object(
     'report', to_jsonb(v_report),
     'ref_count', v_ref_count
   );
 end;
 $$;
-comment on function public.tax_report_generate(jsonb) is '{"version":13}';
+comment on function public.tax_report_generate(jsonb) is '{"version":14}';

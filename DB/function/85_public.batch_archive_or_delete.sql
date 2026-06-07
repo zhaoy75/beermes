@@ -167,6 +167,33 @@ begin
   where b.tenant_id = v_tenant
     and b.id = p_batch_id;
 
+  begin
+    perform audit_internal.record_business_event(jsonb_build_object(
+      'tenant_id', v_tenant,
+      'tenant_scope', 'tenant',
+      'action', 'batch.delete',
+      'action_group', 'batch',
+      'action_kind', 'delete',
+      'severity', 'warning',
+      'source_name', 'public.batch_archive_or_delete',
+      'status', 'success',
+      'target_type', 'mes_batch',
+      'target_id', p_batch_id::text,
+      'target_label', v_batch.batch_code,
+      'business_date', coalesce(v_batch.actual_start::date::text, v_batch.planned_start::date::text),
+      'change_summary', jsonb_build_object(
+        'reason', p_reason,
+        'movement_ref_count', v_movement_ref_count,
+        'lot_ref_count', v_lot_ref_count,
+        'tax_ref_count', v_tax_ref_count,
+        'correction_count', v_correction_count,
+        'mes_history_count', v_mes_history_count
+      )
+    ));
+  exception
+    when others then null;
+  end;
+
   return jsonb_build_object(
     'action', 'deleted',
     'batch_id', p_batch_id,
@@ -178,4 +205,4 @@ begin
   );
 end;
 $$;
-comment on function public.batch_archive_or_delete(uuid, text) is '{"version":3}';
+comment on function public.batch_archive_or_delete(uuid, text) is '{"version":4}';

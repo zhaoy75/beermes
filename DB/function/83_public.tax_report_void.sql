@@ -87,7 +87,32 @@ begin
        and c.used_report_id = p_tax_report_id;
   end if;
 
+  begin
+    perform audit_internal.record_business_event(jsonb_build_object(
+      'tenant_id', v_tenant,
+      'tenant_scope', 'tenant',
+      'action', 'tax_report.void',
+      'action_group', 'tax_report',
+      'action_kind', 'void',
+      'severity', 'warning',
+      'source_name', 'public.tax_report_void',
+      'status', 'success',
+      'target_type', 'tax_report',
+      'target_id', p_tax_report_id::text,
+      'target_label', format('%s-%s voided', v_current.tax_year, lpad(v_current.tax_month::text, 2, '0')),
+      'business_period', format('%s-%s', v_current.tax_year, lpad(v_current.tax_month::text, 2, '0')),
+      'change_summary', jsonb_build_object(
+        'previous_status', v_current.status,
+        'new_status', 'voided',
+        'reason', v_reason,
+        'declaration_type', v_current.declaration_type
+      )
+    ));
+  exception
+    when others then null;
+  end;
+
   return p_tax_report_id;
 end;
 $$;
-comment on function public.tax_report_void(uuid, text) is '{"version":1}';
+comment on function public.tax_report_void(uuid, text) is '{"version":2}';

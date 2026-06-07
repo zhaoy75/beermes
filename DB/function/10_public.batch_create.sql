@@ -36,7 +36,32 @@ begin
     nullif(p_doc ->> 'actual_yield_uom', '')::uuid
   ) returning id into v_batch_id;
 
+  begin
+    perform audit_internal.record_business_event(jsonb_build_object(
+      'tenant_id', v_tenant,
+      'tenant_scope', 'tenant',
+      'action', 'batch.create',
+      'action_group', 'batch',
+      'action_kind', 'create',
+      'severity', 'info',
+      'source_name', 'public.batch_create',
+      'status', 'success',
+      'target_type', 'mes_batch',
+      'target_id', v_batch_id::text,
+      'target_label', p_doc ->> 'batch_code',
+      'business_date', coalesce(p_doc ->> 'planned_start', p_doc ->> 'actual_start'),
+      'change_summary', jsonb_build_object(
+        'batch_code', p_doc ->> 'batch_code',
+        'batch_label', p_doc ->> 'batch_label',
+        'status', coalesce(p_doc ->> 'status', 'planned'),
+        'product_name', p_doc ->> 'product_name'
+      )
+    ));
+  exception
+    when others then null;
+  end;
+
   return v_batch_id;
 end;
 $$;
-comment on function public.batch_create(jsonb) is '{"version":1}';
+comment on function public.batch_create(jsonb) is '{"version":2}';

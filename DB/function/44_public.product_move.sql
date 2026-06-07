@@ -897,6 +897,49 @@ begin
 
   perform public._assert_non_negative_lot_qty(v_src_lot_id);
 
+  begin
+    perform audit_internal.record_business_event(jsonb_build_object(
+      'tenant_id', v_tenant,
+      'tenant_scope', 'tenant',
+      'action', 'product_move.create',
+      'action_group', 'movement',
+      'action_kind', 'create',
+      'severity', case when v_tax_event in ('TAXABLE_REMOVAL', 'EXPORT_EXEMPT', 'RETURN_TO_FACTORY') then 'warning' else 'info' end,
+      'source_name', 'public.product_move',
+      'status', 'success',
+      'target_type', 'inv_movement',
+      'target_id', v_movement_id::text,
+      'target_label', v_doc_no,
+      'business_date', v_movement_business_date::text,
+      'parent_type', 'mes_batch',
+      'parent_id', v_source_batch_id::text,
+      'related_objects', jsonb_build_array(
+        jsonb_build_object('type', 'lot', 'id', v_src_lot_id::text, 'role', 'source'),
+        jsonb_build_object('type', 'lot', 'id', v_to_lot_id::text, 'role', 'destination'),
+        jsonb_build_object('type', 'site', 'id', v_src_site_id::text, 'role', 'source'),
+        jsonb_build_object('type', 'site', 'id', v_dst_site_id::text, 'role', 'destination')
+      ),
+      'idempotency_key', v_idempotency_key,
+      'change_summary', jsonb_build_object(
+        'movement_at', v_movement_at,
+        'movement_intent', v_movement_intent,
+        'tax_decision_code', v_tax_decision_code,
+        'tax_event', v_tax_event,
+        'edge_type', v_edge_type,
+        'qty', v_qty,
+        'unit', v_unit,
+        'uom_id', v_uom_id,
+        'source_batch_id', v_source_batch_id,
+        'source_lot_id', v_src_lot_id,
+        'destination_lot_id', v_to_lot_id,
+        'source_site_id', v_src_site_id,
+        'destination_site_id', v_dst_site_id
+      )
+    ));
+  exception
+    when others then null;
+  end;
+
   return v_movement_id;
 
 exception
@@ -908,4 +951,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_move(jsonb) is '{"version":6}';
+comment on function public.product_move(jsonb) is '{"version":7}';

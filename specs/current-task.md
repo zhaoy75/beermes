@@ -1,9 +1,9 @@
 # Current Task
 
 ## Goal
-- Implement the first audit log feature slice.
+- Implement the Business RPC audit log slice.
 - Keep the implementation direction small and explicit.
-- Add the durable audit table and controlled database functions from the grand design.
+- Use the durable audit foundation and controlled database functions from the grand design.
 - Do not use table-wired triggers in v1.
 - Do not use frontend audit logging.
 
@@ -12,6 +12,7 @@
 - Add controlled audit write/list/purge SQL functions.
 - Add a non-PostgREST-exposed internal audit schema for DB RPC audit wrappers.
 - Record initial audit rows from backend-owned system-admin and tenant user-admin Edge Function actions.
+- Record audit rows from main backend-owned Business RPC actions.
 - Add a basic system-admin audit list UI wired to the list function.
 - Keep external/frontend code from creating audit rows directly.
 
@@ -20,7 +21,9 @@
 - Do not add frontend audit logging.
 - Do not replace existing domain history or tax report snapshot records.
 - Do not log secrets, passwords, tokens, invite links, recovery links, or service-role data.
-- Do not instrument every business/auth action in this first slice; add the safe foundation and listing path first.
+- Do not add frontend audit logging.
+- Do not add table-wired triggers.
+- Do not instrument rollback helper RPCs outside the required `batch_delete_rollback_execute` command path in this slice.
 
 ## Affected Files
 - `specs/current-task.md`
@@ -29,6 +32,18 @@
 - `DB/function/90_public.audit_log_write.sql`
 - `DB/function/91_public.audit_log_list.sql`
 - `DB/function/92_public.audit_log_purge_expired.sql`
+- `DB/function/93_audit_internal.record_business_event.sql`
+- `DB/function/10_public.batch_create.sql`
+- `DB/function/11_public.batch_save.sql`
+- `DB/function/42_public.product_produce.sql`
+- `DB/function/43_public.product_filling.sql`
+- `DB/function/44_public.product_move.sql`
+- `DB/function/74_public.tax_report_generate.sql`
+- `DB/function/75_public.tax_report_set_status.sql`
+- `DB/function/83_public.tax_report_void.sql`
+- `DB/function/84_public.tax_report_delete_draft.sql`
+- `DB/function/85_public.batch_archive_or_delete.sql`
+- `DB/function/88_public.batch_delete_rollback_execute.sql`
 - `supabase/supabase/functions/system-admin-action/index.ts`
 - `supabase/supabase/functions/user-admin-action/index.ts`
 - `beeradmin_tail/src/modules/system-admin/services/systemAdminService.ts`
@@ -45,6 +60,8 @@
 - Keep `audit_log_write` and purge execution unavailable to `public`, `anon`, and `authenticated`.
 - Allow listing through backend authorization only.
 - Edge Function audit calls use service-role backend context and ignore audit write failures.
+- Business RPC audit calls use `audit_internal.record_business_event(jsonb)` so `public.audit_log_write(jsonb)` remains unavailable to normal authenticated clients.
+- Business RPC audit failures are ignored and must not affect the business mutation result.
 
 ## Validation Plan
 - Confirm SQL functions follow `docs/db/stored-function-versioning.md`.
@@ -56,6 +73,19 @@
 ## Planned File Changes
 - Update this spec from design-only to implementation scope.
 - Add SQL DDL/functions for the audit foundation.
+- Add `audit_internal.record_business_event(jsonb)` for non-PostgREST-exposed Business RPC audit writes.
+- Add best-effort audit writes to main Business RPC functions:
+  - `product_produce`
+  - `product_filling`
+  - `product_move`
+  - `batch_create`
+  - `batch_save`
+  - `batch_archive_or_delete`
+  - `batch_delete_rollback_execute`
+  - `tax_report_generate`
+  - `tax_report_set_status`
+  - `tax_report_void`
+  - `tax_report_delete_draft`
 - Add best-effort audit writes to `system-admin-action` and `user-admin-action`.
 - Replace the system-admin audit placeholder with a functional list view.
 - Add system-admin service and locale entries for audit list display.
@@ -74,23 +104,35 @@
 - Require recursive, case-insensitive sensitive-key checks in `audit_log_write`.
 - Wire first audit producers from `system-admin-action` and `user-admin-action`.
 - Wire the existing system-admin audit page to `public.audit_log_list(jsonb)`.
+- Add `audit_internal.record_business_event(jsonb)` as the internal Business RPC audit wrapper.
+- Make Business RPC audit recording fully fail-open: audit exceptions are swallowed and never returned to the RPC caller.
+- Record Business RPC audit rows only after successful mutations; validation failures, blocked plans, plan changes, and idempotent existing-result returns do not create success audit rows.
+- Use compact, explicit Business RPC payloads instead of raw request JSON.
+- Record product produce/filling/move actions with JST business dates and movement targets.
+- Record batch create/update/delete and delete-rollback execution at the command boundary.
+- Record tax report create/modify/status/delete/void actions with tax-report business periods.
 - Do not use table-wired triggers in v1.
 - Do not use frontend audit logging.
 - Use operational `timestamptz` audit timestamps and JST-aware UI/date-range filtering.
 - Retain audit logs for 400 days by default unless compliance later requires another value.
 
 ## Validation Results
+- Business RPC SQL functions include stored-function version comments.
+- Changed Business RPC SQL files were parsed by PostgreSQL through a rollback-only local `psql` transaction: passed.
 - SQL functions include stored-function version comments.
 - SQL grants keep `audit_log_write` and `audit_log_purge_expired` unavailable to `public`, `anon`, and `authenticated`.
 - `audit_log_list` is executable by authenticated users but enforces system-admin or tenant owner/admin access.
 - Tenant-admin visibility is limited to `tenant_scope = 'tenant'` and first-class matching `tenant_id`.
 - Edge Function audit recording is fail-open and does not expose audit writing to frontend code.
-- Current implementation files do not reference the deleted old operation-log DB files/functions.
+- Business RPC audit recording is fail-open and does not expose `public.audit_log_write(jsonb)` to normal authenticated clients.
+- Current task spec, audit grand design, and touched implementation files do not reference the deleted old operation-log DB files/functions.
 - `npm run type-check` in `beeradmin_tail`: passed.
+- Read-only `npx eslint .` in `beeradmin_tail`: failed on existing unrelated frontend lint errors outside this SQL-only change.
 - Targeted ESLint for changed system-admin frontend files: passed.
 - Locale JSON parse for `en.json` and `ja.json`: passed.
 - `npm run build-only -- --mode test` in `beeradmin_tail`: passed.
 - `git diff --check`: passed.
+- `supabase db lint --local --schema public,audit_internal`: completed against the running local DB and reported existing unrelated DB issues.
 - `deno check` for Edge Functions was not run because `deno` is not installed in this environment.
 - Edge Function TypeScript transpile check with the local TypeScript compiler: passed.
-- SQL was not executed against a live database because no local PostgreSQL server binary is available in PATH.
+- Changed SQL was not persisted to the local DB; the SQL validation transaction was rolled back.

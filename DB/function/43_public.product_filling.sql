@@ -430,6 +430,46 @@ begin
     raise exception 'PF005: source lot insufficient quantity after update';
   end if;
 
+  begin
+    perform audit_internal.record_business_event(jsonb_build_object(
+      'tenant_id', v_tenant,
+      'tenant_scope', 'tenant',
+      'action', 'product_filling.create',
+      'action_group', 'movement',
+      'action_kind', 'create',
+      'severity', 'info',
+      'source_name', 'public.product_filling',
+      'status', 'success',
+      'target_type', 'inv_movement',
+      'target_id', v_movement_id::text,
+      'target_label', v_doc_no,
+      'business_date', (v_movement_at at time zone 'Asia/Tokyo')::date::text,
+      'parent_type', 'mes_batch',
+      'parent_id', v_batch_id::text,
+      'related_objects', jsonb_build_array(
+        jsonb_build_object('type', 'lot', 'id', v_from_lot_id::text, 'role', 'source'),
+        jsonb_build_object('type', 'site', 'id', v_src_site_id::text, 'role', 'source'),
+        jsonb_build_object('type', 'site', 'id', v_dest_site_id::text, 'role', 'destination')
+      ),
+      'idempotency_key', v_idempotency_key,
+      'change_summary', jsonb_build_object(
+        'movement_at', v_movement_at,
+        'line_count', jsonb_array_length(v_lines),
+        'total_qty', v_total_qty,
+        'loss_qty', v_loss_qty,
+        'total_deduct_qty', v_total_deduct_qty,
+        'uom_id', v_uom_id,
+        'batch_id', v_batch_id,
+        'source_batch_id', v_source_batch_id,
+        'source_lot_id', v_from_lot_id,
+        'source_site_id', v_src_site_id,
+        'destination_site_id', v_dest_site_id
+      )
+    ));
+  exception
+    when others then null;
+  end;
+
   return v_movement_id;
 
 exception
@@ -441,4 +481,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_filling(jsonb) is '{"version":2}';
+comment on function public.product_filling(jsonb) is '{"version":3}';

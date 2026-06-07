@@ -39,7 +39,30 @@ begin
   where r.tenant_id = v_tenant
     and r.id = p_tax_report_id;
 
+  begin
+    perform audit_internal.record_business_event(jsonb_build_object(
+      'tenant_id', v_tenant,
+      'tenant_scope', 'tenant',
+      'action', 'tax_report.delete',
+      'action_group', 'tax_report',
+      'action_kind', 'delete',
+      'severity', 'warning',
+      'source_name', 'public.tax_report_delete_draft',
+      'status', 'success',
+      'target_type', 'tax_report',
+      'target_id', p_tax_report_id::text,
+      'target_label', format('%s-%s %s', v_current.tax_year, lpad(v_current.tax_month::text, 2, '0'), v_current.status),
+      'business_period', format('%s-%s', v_current.tax_year, lpad(v_current.tax_month::text, 2, '0')),
+      'change_summary', jsonb_build_object(
+        'previous_status', v_current.status,
+        'declaration_type', v_current.declaration_type
+      )
+    ));
+  exception
+    when others then null;
+  end;
+
   return p_tax_report_id;
 end;
 $$;
-comment on function public.tax_report_delete_draft(uuid) is '{"version":1}';
+comment on function public.tax_report_delete_draft(uuid) is '{"version":2}';

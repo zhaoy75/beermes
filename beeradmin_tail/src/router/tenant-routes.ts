@@ -92,7 +92,7 @@ export const tenantRoutes: RouteRecordRaw[] = [
     name: 'batchLotDag',
     component: () => import('@/views/Pages/BatchLotDag.vue'),
     meta: {
-      title: 'Batch Lot DAG',
+      title: 'lot movement diagram for the batch',
       requiresAuth: true,
     },
   },

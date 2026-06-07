@@ -92,22 +92,25 @@
               @pointerdown.stop="beginNodeDrag(node.id, $event)"
             >
               <rect
-                :x="node.x - 85"
-                :y="node.y - 32"
-                width="170"
-                height="64"
-                rx="8"
-                :fill="node.id === lotDag.sourceLotId ? '#dcfce7' : (node.virtual ? '#f8fafc' : '#eff6ff')"
+                :x="node.x - 95"
+                :y="node.y - 42"
+                width="190"
+                height="84"
+                rx="3"
+                :fill="node.fill"
                 stroke="#64748b"
               />
-              <text :x="node.x" :y="node.y - 12" text-anchor="middle" font-size="12" fill="#0f172a">
+              <text :x="node.x" :y="node.y - 23" text-anchor="middle" font-size="12" fill="#0f172a">
                 {{ node.label }}
               </text>
-              <text v-if="node.subLabel" :x="node.x" :y="node.y + 4" text-anchor="middle" font-size="10" fill="#475569">
+              <text v-if="node.subLabel" :x="node.x" :y="node.y - 7" text-anchor="middle" font-size="10" fill="#475569">
                 {{ node.subLabel }}
               </text>
-              <text v-if="node.metaLabel" :x="node.x" :y="node.y + 20" text-anchor="middle" font-size="10" fill="#475569">
+              <text v-if="node.metaLabel" :x="node.x" :y="node.y + 9" text-anchor="middle" font-size="10" fill="#475569">
                 {{ node.metaLabel }}
+              </text>
+              <text v-if="node.createdLabel" :x="node.x" :y="node.y + 25" text-anchor="middle" font-size="9" fill="#64748b">
+                {{ node.createdLabel }}
               </text>
             </g>
           </g>
@@ -123,6 +126,8 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
+import { useRuleengineLabels } from '@/composables/useRuleengineLabels'
+import { formatJstDateTime } from '@/lib/jstDateTime'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import { toast } from 'vue3-toastify'
@@ -135,6 +140,7 @@ type LotDagNode = {
   lot_tax_type: string | null
   qty: number | null
   status: string | null
+  created_movement_at: string | null
 }
 
 type LotDagEdge = {
@@ -151,6 +157,8 @@ type LotDagRenderNode = {
   label: string
   subLabel: string
   metaLabel: string
+  createdLabel: string
+  fill: string
   x: number
   y: number
   virtual: boolean
@@ -169,10 +177,11 @@ type LotDagRenderEdge = {
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+const { loadRuleengineLabels, ruleLabel } = useRuleengineLabels()
 
 const batchId = computed(() => route.params.batchId as string | undefined)
 const fromPage = computed(() => (typeof route.query.from === 'string' ? route.query.from : 'edit'))
-const pageTitle = computed(() => t('batch.edit.lotDagButton'))
+const pageTitle = computed(() => t('batch.edit.lotDagDialogTitle'))
 const loadingBatch = ref(false)
 const batch = ref<Record<string, unknown> | null>(null)
 const graphSvg = ref<SVGSVGElement | null>(null)
@@ -223,7 +232,13 @@ async function fetchBatchAndDag() {
   if (!batchId.value) return
   loadingBatch.value = true
   try {
-    const { data, error } = await supabase.rpc('batch_get_detail', { p_batch_id: batchId.value })
+    const [{ data, error }] = await Promise.all([
+      supabase.rpc('batch_get_detail', { p_batch_id: batchId.value }),
+      loadRuleengineLabels({ force: true }).catch((err) => {
+        console.warn('ruleengine label cache load failed', err)
+        return null
+      }),
+    ])
     if (error) throw error
     const detail = toRecord(data)
     batch.value = toRecord(detail?.batch)
@@ -266,6 +281,7 @@ async function loadLotDag() {
           lot_tax_type: toDisplayString(row.lot_tax_type),
           qty: toNumber(row.qty),
           status: toDisplayString(row.status),
+          created_movement_at: toDisplayString(row.created_movement_at),
         }
       }).filter((row): row is LotDagNode => Boolean(row?.id))
       : []
@@ -427,9 +443,9 @@ function buildLotDagLayout() {
   }
 
   const xSpacing = 250
-  const ySpacing = 100
+  const ySpacing = 125
   const baseX = 130
-  const baseY = 70
+  const baseY = 80
   const renderNodeMap = new Map<string, LotDagRenderNode>()
 
   levelKeys.forEach((level) => {
@@ -439,14 +455,16 @@ function buildLotDagLayout() {
       const x = baseX + level * xSpacing
       const y = baseY + index * ySpacing
       const qtyLabel = row?.qty != null ? row.qty.toLocaleString(undefined, { maximumFractionDigits: 3 }) : '—'
-      const statusLabel = row?.status ?? '—'
+      const statusLabel = lotStatusLabel(row?.status)
       const siteLabel = row?.site_name ?? '—'
-      const taxLabel = row?.lot_tax_type ?? '—'
+      const taxLabel = lotTaxTypeLabel(row?.lot_tax_type)
       renderNodeMap.set(id, {
         id,
         label: row?.lot_no ?? id,
         subLabel: `${qtyLabel} / ${statusLabel}`,
         metaLabel: `${siteLabel} / ${taxLabel}`,
+        createdLabel: `${t('batch.edit.lotDagCreatedAt')}: ${formatJstDateTime(row?.created_movement_at)}`,
+        fill: lotNodeFill(row),
         x,
         y,
         virtual: false,
@@ -463,16 +481,16 @@ function buildLotDagLayout() {
     const to = renderNodeMap.get(edge.target)
     if (!from || !to) return
     const qtyLabel = edge.qty != null ? edge.qty.toLocaleString(undefined, { maximumFractionDigits: 3 }) : ''
-    const typeLabel = edge.edge_type ?? ''
-    const movementTaxTypeLabel = edge.movement_tax_type ?? ''
+    const typeLabel = edgeTypeLabel(edge.edge_type)
+    const movementTaxLabel = movementTaxTypeLabel(edge.movement_tax_type)
     renderEdges.push({
       id: edge.id,
-      x1: from.x + 85,
+      x1: from.x + 95,
       y1: from.y,
-      x2: to.x - 85,
+      x2: to.x - 95,
       y2: to.y,
       label: [typeLabel, qtyLabel].filter(Boolean).join(' / '),
-      subLabel: movementTaxTypeLabel,
+      subLabel: movementTaxLabel,
     })
   })
 
@@ -492,16 +510,16 @@ function recalculateRenderEdges() {
     const to = renderNodeMap.get(edge.target)
     if (!from || !to) return []
     const qtyLabel = edge.qty != null ? edge.qty.toLocaleString(undefined, { maximumFractionDigits: 3 }) : ''
-    const typeLabel = edge.edge_type ?? ''
-    const movementTaxTypeLabel = edge.movement_tax_type ?? ''
+    const typeLabel = edgeTypeLabel(edge.edge_type)
+    const movementTaxLabel = movementTaxTypeLabel(edge.movement_tax_type)
     return [{
       id: edge.id,
-      x1: from.x + 85,
+      x1: from.x + 95,
       y1: from.y,
-      x2: to.x - 85,
+      x2: to.x - 95,
       y2: to.y,
       label: [typeLabel, qtyLabel].filter(Boolean).join(' / '),
-      subLabel: movementTaxTypeLabel,
+      subLabel: movementTaxLabel,
     }]
   })
 }
@@ -545,6 +563,37 @@ function endNodeDrag(event: PointerEvent) {
   }
   dragState.pointerId = null
   dragState.nodeId = null
+}
+
+function lotStatusLabel(status: string | null | undefined) {
+  const normalized = (status ?? '').trim()
+  if (!normalized) return '—'
+  const key = `batch.edit.lotDagStatus.${normalized}`
+  const translated = t(key)
+  return translated === key ? normalized : translated
+}
+
+function lotTaxTypeLabel(code: string | null | undefined) {
+  return ruleLabel('lot_tax_type', code)
+}
+
+function edgeTypeLabel(code: string | null | undefined) {
+  return ruleLabel('edge_type', code)
+}
+
+function movementTaxTypeLabel(code: string | null | undefined) {
+  const normalized = (code ?? '').trim()
+  if (!normalized) return ''
+  const taxEventLabel = ruleLabel('tax_event', normalized)
+  if (taxEventLabel !== normalized) return taxEventLabel
+  return ruleLabel('lot_tax_type', normalized)
+}
+
+function lotNodeFill(row: LotDagNode | undefined) {
+  const status = (row?.status ?? '').trim()
+  if (status === 'consumed' || status === 'void') return '#e5e7eb'
+  if (row?.id === lotDag.sourceLotId) return '#dcfce7'
+  return '#eff6ff'
 }
 
 function toNumber(value: unknown): number | null {

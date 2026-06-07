@@ -26,7 +26,8 @@ begin
       l.uom_id,
       l.status,
       l.produced_at,
-      l.created_at
+      l.created_at,
+      public.lot_effective_created_at(l.id) as created_movement_at
     from public.lot l
     left join public.mst_sites s
       on s.id = l.site_id
@@ -95,4 +96,4 @@ begin
   return v_result;
 end;
 $$;
-comment on function public.lot_dag_get_by_batch(uuid) is '{"version":1}';
+comment on function public.lot_dag_get_by_batch(uuid) is '{"version":2}';

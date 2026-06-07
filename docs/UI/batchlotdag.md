@@ -14,7 +14,9 @@
 
 ## Page Layout
 - Header:
-  - Title: Lot DAG
+  - Title:
+    - English: `lot movement diagram for the batch`
+    - Japanese: `バッチのロット移動図`
   - Subtitle: show lot DAG related to current batch
   - Back button: return to previous batch page (Batch Edit or Batch Packing)
 - Body:
@@ -26,18 +28,43 @@
 ## Rendering Rules
 - Node:
   - label: `lot_no` (fallback: `id`)
-  - sub label: `qty / status`
-  - meta label: `site_name / lot_tax_type`
+  - sub label: `qty / localized lot status`
+  - meta label: `site_name / localized lot tax status`
+  - creation label: localized/JST lot creation movement timestamp
   - source lot highlighted
+  - `consumed` and `void` lots use a gray background color
+  - lot block corners/edges should be small/sharp, not strongly rounded
 - Edge:
   - line between source and target
-  - primary label on the line: `edge_type / qty`
-  - secondary label under the line: `movement_tax_type`
+  - primary label on the line: localized `edge_type` / `qty`
+  - secondary label under the line: localized `movement_tax_type`
   - arrow head shows direction from source lot to target lot
 - Interaction:
   - on first render, nodes should be auto-arranged to reduce obvious edge crossings
   - user can drag individual DAG nodes to rearrange the diagram
   - edge lines and arrow heads must follow the moved node positions immediately
+
+## Label Rules
+- Do not show raw table/status codes to users when a Japanese or English label is available.
+- Lot status:
+  - source field: `lot.status`
+  - known values: `active`, `consumed`, `void`
+  - label source: app locale keys, because this is table state and not rule-engine data
+- Lot tax status:
+  - source field: `lot.lot_tax_type`
+  - label source: rule engine `lot_tax_type_labels`
+- Edge movement type:
+  - source field: `lot_edge.edge_type`
+  - label source: rule engine `edge_type_labels`
+  - Japanese `MOVE` label: `移入出`
+- Edge tax movement/status:
+  - source field: RPC `movement_tax_type`
+  - primary label source: rule engine `tax_event_labels`
+  - fallback label source: rule engine `lot_tax_type_labels`, because the RPC may derive the value from movement `meta.tax_type`
+- Lot create date:
+  - source field: RPC node `created_movement_at`
+  - backend source: `public.lot_effective_created_at(lot.id)`, which follows lot chronology rules and uses the earliest non-void inbound movement timestamp when available
+  - display as a timestamp in the application business timezone, JST (`Asia/Tokyo`)
 
 ## Error Handling
 - If RPC fails, show localized load error message.

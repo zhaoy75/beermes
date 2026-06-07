@@ -45,8 +45,14 @@ Returned node fields:
 - `status`
 - `produced_at`
 - `created_at`
+- `created_movement_at`
 
 Site data is resolved by left-joining `public.mst_sites` on `lot.site_id`.
+
+`created_movement_at` is resolved with `public.lot_effective_created_at(lot.id)`.
+It represents the lot creation/effective movement timestamp according to lot
+chronology rules. For lots created or reused as movement destinations, this is
+the earliest non-void inbound movement timestamp when available.
 
 Node order in the JSON array:
 - `produced_at desc nulls last`
@@ -115,7 +121,8 @@ Return JSON object:
       "uom_id": "uuid",
       "status": "active",
       "produced_at": "timestamp",
-      "created_at": "timestamp"
+      "created_at": "timestamp",
+      "created_movement_at": "timestamp"
     }
   ],
   "edges": [

@@ -178,7 +178,7 @@ VALUES (
       "en": "Produce"
     },
     "MOVE": {
-      "ja": "移動",
+      "ja": "移入出",
       "en": "Move"
     },
     "CONSUME": {

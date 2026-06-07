@@ -504,11 +504,17 @@
       "fillingTitle": "詰口",
       "fillingSubtitle": "移出・詰口情報のサマリーです。",
       "lotDagButton": "移出履歴",
-      "lotDagDialogTitle": "Lot DAG",
+      "lotDagDialogTitle": "バッチのロット移入出図",
       "lotDagDialogSubtitle": "このバッチに関連するロットDAGを表示します。",
       "lotDagBackButton": "戻る",
       "lotDagNoData": "このバッチのロットDAGデータがありません。",
       "lotDagLoadFailed": "ロットDAGの取得に失敗しました。",
+      "lotDagCreatedAt": "作成日付",
+      "lotDagStatus": {
+        "active": "有効",
+        "consumed": "消費済み",
+        "void": "取消"
+      },
       "releasedRecipeTitle": "リリース済みレシピ",
       "releasedRecipeSubtitle": "このバッチに紐づくレシピへ移動できます。",
       "releasedRecipeEmpty": "ベースレシピが設定されていません。",

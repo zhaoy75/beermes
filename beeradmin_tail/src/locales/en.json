@@ -501,11 +501,17 @@
       "fillingTitle": "Filling",
       "fillingSubtitle": "Summary of move and filling information.",
       "lotDagButton": "移動履歴",
-      "lotDagDialogTitle": "Lot DAG",
+      "lotDagDialogTitle": "lot movement diagram for the batch",
       "lotDagDialogSubtitle": "Lot DAG diagram related to this batch.",
       "lotDagBackButton": "Back",
       "lotDagNoData": "No lot DAG data found for this batch.",
       "lotDagLoadFailed": "Failed to load lot DAG.",
+      "lotDagCreatedAt": "Created date",
+      "lotDagStatus": {
+        "active": "Active",
+        "consumed": "Consumed",
+        "void": "Void"
+      },
       "releasedRecipeTitle": "Released Recipe",
       "releasedRecipeSubtitle": "Jump to the recipe attached to this batch.",
       "releasedRecipeEmpty": "No base recipe is attached.",

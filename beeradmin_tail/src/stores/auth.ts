@@ -61,6 +61,17 @@ function applySession(target: AuthState, session: {
   )
 }
 
+async function recordLoginAudit() {
+  try {
+    const { error } = await supabase.functions.invoke('auth-audit', {
+      body: { event: 'login' },
+    })
+    if (error) console.warn('auth-audit failed during sign-in', error)
+  } catch (err) {
+    console.warn('auth-audit failed during sign-in', err)
+  }
+}
+
 export const useAuthStore = defineStore('auth', {
   state: (): AuthState => ({
     accessToken: null,
@@ -171,6 +182,7 @@ export const useAuthStore = defineStore('auth', {
       const session = refreshed.data.session ?? data.session
       applySession(this, session)
       await this.validateSelectedTenantContext()
+      await recordLoginAudit()
       await this.loadRuleengineLabelsIfAuthed(true)
       return data
     },

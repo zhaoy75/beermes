@@ -24,6 +24,7 @@ declare
   v_recipe_body jsonb := '{}'::jsonb;
   v_resolved_reference jsonb := '{}'::jsonb;
   v_batch_note text;
+  v_planned_start timestamptz;
   v_product_name text;
   v_batch_step_id uuid;
   v_step jsonb;
@@ -120,6 +121,7 @@ begin
     nullif(trim(coalesce(v_recipe_body -> 'outputs' -> 'primary' -> 0 ->> 'output_name', '')), ''),
     nullif(trim(v_recipe_name), '')
   );
+  v_planned_start := coalesce(_planned_start, now());
 
   insert into public.mes_batches (
     tenant_id,
@@ -141,7 +143,7 @@ begin
     v_mes_recipe_id,
     v_recipe_version_id,
     case when v_mes_recipe_id is null then null else v_recipe_body end,
-    coalesce(_planned_start, now()),
+    v_planned_start,
     'planned',
     v_batch_note,
     v_product_name,
@@ -180,6 +182,31 @@ begin
   on conflict (tenant_id, entity_type, entity_id, attr_set_id) do nothing;
 
   if v_mes_recipe_id is null then
+    begin
+      perform audit_internal.record_business_event(jsonb_build_object(
+        'tenant_id', _tenant_id,
+        'tenant_scope', 'tenant',
+        'action', 'batch.create',
+        'action_group', 'batch',
+        'action_kind', 'create',
+        'severity', 'info',
+        'source_name', 'public.create_batch_from_recipe',
+        'status', 'success',
+        'target_type', 'mes_batch',
+        'target_id', v_batch_id::text,
+        'target_label', trim(_batch_code),
+        'business_date', (v_planned_start at time zone 'Asia/Tokyo')::date::text,
+        'change_summary', jsonb_build_object(
+          'batch_code', trim(_batch_code),
+          'status', 'planned',
+          'product_name', v_product_name,
+          'created_from_recipe', false
+        )
+      ));
+    exception
+      when others then null;
+    end;
+
     return v_batch_id;
   end if;
 
@@ -399,7 +426,51 @@ begin
     );
   end loop;
 
+  begin
+    perform audit_internal.record_business_event(jsonb_build_object(
+      'tenant_id', _tenant_id,
+      'tenant_scope', 'tenant',
+      'action', 'batch.create',
+      'action_group', 'batch',
+      'action_kind', 'create',
+      'severity', 'info',
+      'source_name', 'public.create_batch_from_recipe',
+      'status', 'success',
+      'target_type', 'mes_batch',
+      'target_id', v_batch_id::text,
+      'target_label', trim(_batch_code),
+      'business_date', (v_planned_start at time zone 'Asia/Tokyo')::date::text,
+      'related_objects', jsonb_build_array(
+        jsonb_strip_nulls(jsonb_build_object(
+          'type', 'mes_recipe',
+          'id', v_mes_recipe_id::text,
+          'label', v_recipe_code
+        )),
+        jsonb_strip_nulls(jsonb_build_object(
+          'type', 'mes_recipe_version',
+          'id', v_recipe_version_id::text,
+          'label', v_version_label
+        ))
+      ),
+      'change_summary', jsonb_build_object(
+        'batch_code', trim(_batch_code),
+        'status', 'planned',
+        'product_name', v_product_name,
+        'created_from_recipe', true,
+        'recipe_id', v_mes_recipe_id,
+        'recipe_code', v_recipe_code,
+        'recipe_name', v_recipe_name,
+        'recipe_version_id', v_recipe_version_id,
+        'version_no', v_version_no,
+        'version_label', v_version_label,
+        'planned_start', v_planned_start
+      )
+    ));
+  exception
+    when others then null;
+  end;
+
   return v_batch_id;
 end;
 $$;
-comment on function public.create_batch_from_recipe(uuid, text, text, timestamptz, int, text) is '{"version":1}';
+comment on function public.create_batch_from_recipe(uuid, text, text, timestamptz, int, text) is '{"version":2}';

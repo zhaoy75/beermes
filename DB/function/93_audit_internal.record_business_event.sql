@@ -26,7 +26,7 @@ exception
 end;
 $$;
 
-comment on function audit_internal.record_business_event(jsonb) is '{"version":2}';
+comment on function audit_internal.record_business_event(jsonb) is '{"version":1}';
 
 revoke all on function audit_internal.record_business_event(jsonb) from public;
 revoke execute on function audit_internal.record_business_event(jsonb) from anon;

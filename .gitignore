@@ -4,3 +4,4 @@ backups/
 docker/supabase/.env
 scripts/prod_version
 scripts/test_version
+docker/

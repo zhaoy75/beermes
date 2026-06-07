@@ -13,6 +13,8 @@
 - Add a non-PostgREST-exposed internal audit schema for DB RPC audit wrappers.
 - Record initial audit rows from backend-owned system-admin and tenant user-admin Edge Function actions.
 - Record audit rows from main backend-owned Business RPC actions.
+- Record audit rows for `create_batch_from_recipe`, which is the current UI batch creation RPC.
+- Record successful login audit rows through a backend-verified Edge Function.
 - Add a basic system-admin audit list UI wired to the list function.
 - Keep external/frontend code from creating audit rows directly.
 
@@ -24,6 +26,7 @@
 - Do not add frontend audit logging.
 - Do not add table-wired triggers.
 - Do not instrument rollback helper RPCs outside the required `batch_delete_rollback_execute` command path in this slice.
+- Do not let frontend code call `audit_log_write` or insert audit rows directly.
 
 ## Affected Files
 - `specs/current-task.md`
@@ -34,6 +37,7 @@
 - `DB/function/92_public.audit_log_purge_expired.sql`
 - `DB/function/93_audit_internal.record_business_event.sql`
 - `DB/function/10_public.batch_create.sql`
+- `DB/function/14_public.create_batch_from_recipe.sql`
 - `DB/function/11_public.batch_save.sql`
 - `DB/function/42_public.product_produce.sql`
 - `DB/function/43_public.product_filling.sql`
@@ -46,6 +50,8 @@
 - `DB/function/88_public.batch_delete_rollback_execute.sql`
 - `supabase/supabase/functions/system-admin-action/index.ts`
 - `supabase/supabase/functions/user-admin-action/index.ts`
+- `supabase/supabase/functions/auth-audit/index.ts`
+- `beeradmin_tail/src/stores/auth.ts`
 - `beeradmin_tail/src/modules/system-admin/services/systemAdminService.ts`
 - `beeradmin_tail/src/modules/system-admin/pages/SystemAdminAuditPage.vue`
 - `beeradmin_tail/src/locales/en.json`
@@ -62,6 +68,8 @@
 - Edge Function audit calls use service-role backend context and ignore audit write failures.
 - Business RPC audit calls use `audit_internal.record_business_event(jsonb)` so `public.audit_log_write(jsonb)` remains unavailable to normal authenticated clients.
 - Business RPC audit failures are ignored and must not affect the business mutation result.
+- Login audit calls use a backend Edge Function that verifies the bearer session before writing `auth.login`.
+- Login audit failures are ignored and must not block successful sign-in.
 
 ## Validation Plan
 - Confirm SQL functions follow `docs/db/stored-function-versioning.md`.
@@ -79,6 +87,7 @@
   - `product_filling`
   - `product_move`
   - `batch_create`
+  - `create_batch_from_recipe`
   - `batch_save`
   - `batch_archive_or_delete`
   - `batch_delete_rollback_execute`
@@ -87,6 +96,7 @@
   - `tax_report_void`
   - `tax_report_delete_draft`
 - Add best-effort audit writes to `system-admin-action` and `user-admin-action`.
+- Add a backend-verified `auth-audit` Edge Function and call it after successful sign-in.
 - Replace the system-admin audit placeholder with a functional list view.
 - Add system-admin service and locale entries for audit list display.
 
@@ -110,7 +120,12 @@
 - Use compact, explicit Business RPC payloads instead of raw request JSON.
 - Record product produce/filling/move actions with JST business dates and movement targets.
 - Record batch create/update/delete and delete-rollback execution at the command boundary.
+- Record `create_batch_from_recipe` as a batch create action because the batch UI uses that RPC.
 - Record tax report create/modify/status/delete/void actions with tax-report business periods.
+- Record successful login as `auth.login` through a backend-owned Edge Function after the session is verified.
+- Keep login audit best-effort; a failed audit write must not make login fail.
+- Dedupe login audit rows by verified Supabase session id when the JWT carries one.
+- Keep the login audit Edge Function backend-owned: it verifies the bearer token, derives actor/tenant context server-side, and calls `audit_log_write` with the service role.
 - Do not use table-wired triggers in v1.
 - Do not use frontend audit logging.
 - Use operational `timestamptz` audit timestamps and JST-aware UI/date-range filtering.
@@ -119,6 +134,8 @@
 ## Validation Results
 - Business RPC SQL functions include stored-function version comments.
 - Changed Business RPC SQL files were parsed by PostgreSQL through a rollback-only local `psql` transaction: passed.
+- `create_batch_from_recipe` SQL was parsed by PostgreSQL through a rollback-only local `psql` transaction: passed.
+- `auth-audit` Edge Function TypeScript transpile check with the local TypeScript compiler: passed.
 - SQL functions include stored-function version comments.
 - SQL grants keep `audit_log_write` and `audit_log_purge_expired` unavailable to `public`, `anon`, and `authenticated`.
 - `audit_log_list` is executable by authenticated users but enforces system-admin or tenant owner/admin access.
@@ -127,6 +144,7 @@
 - Business RPC audit recording is fail-open and does not expose `public.audit_log_write(jsonb)` to normal authenticated clients.
 - Current task spec, audit grand design, and touched implementation files do not reference the deleted old operation-log DB files/functions.
 - `npm run type-check` in `beeradmin_tail`: passed.
+- Targeted ESLint for `beeradmin_tail/src/stores/auth.ts`: passed.
 - Read-only `npx eslint .` in `beeradmin_tail`: failed on existing unrelated frontend lint errors outside this SQL-only change.
 - Targeted ESLint for changed system-admin frontend files: passed.
 - Locale JSON parse for `en.json` and `ja.json`: passed.

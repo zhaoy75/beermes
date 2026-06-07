@@ -49,7 +49,7 @@ begin
       'target_type', 'mes_batch',
       'target_id', v_batch_id::text,
       'target_label', p_doc ->> 'batch_code',
-      'business_date', coalesce(p_doc ->> 'planned_start', p_doc ->> 'actual_start'),
+      'business_date', coalesce(nullif(p_doc ->> 'planned_start', ''), nullif(p_doc ->> 'actual_start', '')),
       'change_summary', jsonb_build_object(
         'batch_code', p_doc ->> 'batch_code',
         'batch_label', p_doc ->> 'batch_label',

@@ -31,13 +31,27 @@
       @close="closeTypeDefGraph"
       @select="handleTypeDefGraphSelect"
     />
+
+    <BatchLotDagDialog
+      v-if="isBatchLotDagOpen"
+      ref="batchLotDagDialogRef"
+      :open="true"
+      :batch-id="batchLotDagOptions.batchId"
+      @close="closeBatchLotDag"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import BatchLotDagDialog from '@/components/batch/BatchLotDagDialog.vue'
 import InventorySearchModal from '@/components/inventory/InventorySearchModal.vue'
 import TypeDefGraphModal from '@/components/type-def/TypeDefGraphModal.vue'
+import {
+  closeBatchLotDag as closeBatchLotDagState,
+  openBatchLotDag as openBatchLotDagState,
+  useBatchLotDagDialog,
+} from '@/composables/useBatchLotDagDialog'
 import {
   closeInventorySearch as closeInventorySearchState,
   openInventorySearch as openInventorySearchState,
@@ -64,12 +78,18 @@ type TypeDefGraphModalExposed = {
   focusFirstField: () => Promise<void> | void
 }
 
+type BatchLotDagDialogExposed = {
+  focusFirstField: () => Promise<void> | void
+}
+
 const { isExpanded, isHovered } = useSidebar()
 
 const { isInventorySearchOpen, inventorySearchOptions } = useInventorySearchModal()
 const { isTypeDefGraphOpen, typeDefGraphOptions } = useTypeDefGraphModal()
+const { isBatchLotDagOpen, batchLotDagOptions } = useBatchLotDagDialog()
 const inventorySearchModalRef = ref<InventorySearchModalExposed | null>(null)
 const typeDefGraphModalRef = ref<TypeDefGraphModalExposed | null>(null)
+const batchLotDagDialogRef = ref<BatchLotDagDialogExposed | null>(null)
 const previouslyFocusedElement = ref<HTMLElement | null>(null)
 
 async function focusInventorySearch() {
@@ -82,8 +102,13 @@ async function focusTypeDefGraph() {
   await typeDefGraphModalRef.value?.focusFirstField?.()
 }
 
+async function focusBatchLotDag() {
+  await nextTick()
+  await batchLotDagDialogRef.value?.focusFirstField?.()
+}
+
 async function openInventorySearch() {
-  if (isTypeDefGraphOpen.value) return
+  if (isTypeDefGraphOpen.value || isBatchLotDagOpen.value) return
   if (!isInventorySearchOpen.value) {
     previouslyFocusedElement.value =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -93,13 +118,23 @@ async function openInventorySearch() {
 }
 
 async function openTypeDefGraph() {
-  if (isInventorySearchOpen.value) return
+  if (isInventorySearchOpen.value || isBatchLotDagOpen.value) return
   if (!isTypeDefGraphOpen.value) {
     previouslyFocusedElement.value =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     openTypeDefGraphState()
   }
   await focusTypeDefGraph()
+}
+
+async function openBatchLotDag() {
+  if (isInventorySearchOpen.value || isTypeDefGraphOpen.value) return
+  if (!isBatchLotDagOpen.value) {
+    previouslyFocusedElement.value =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    openBatchLotDagState()
+  }
+  await focusBatchLotDag()
 }
 
 async function closeInventorySearch(focusOverride?: (() => void) | null) {
@@ -126,6 +161,15 @@ async function closeTypeDefGraph(focusOverride?: (() => void) | null) {
     return
   }
   if (previous && previous.isConnected) previous.focus()
+}
+
+async function closeBatchLotDag() {
+  const shouldRestoreFocus = batchLotDagOptions.value.restoreFocusOnClose !== false
+  closeBatchLotDagState()
+  const previous = previouslyFocusedElement.value
+  previouslyFocusedElement.value = null
+  await nextTick()
+  if (shouldRestoreFocus && previous && previous.isConnected) previous.focus()
 }
 
 async function handleInventorySearchSelect(row: InventorySearchSelection) {
@@ -160,6 +204,11 @@ function handleGlobalKeydown(event: KeyboardEvent) {
     (event.ctrlKey || event.metaKey) &&
     !event.altKey &&
     !event.shiftKey
+  const isBatchLotDagShortcut =
+    event.key.toLowerCase() === 'l' &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey
 
   if (isInventoryShortcut) {
     event.preventDefault()
@@ -170,6 +219,18 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   if (isTypeDefShortcut) {
     event.preventDefault()
     openTypeDefGraph().catch?.(() => undefined)
+    return
+  }
+
+  if (isBatchLotDagShortcut) {
+    event.preventDefault()
+    openBatchLotDag().catch?.(() => undefined)
+    return
+  }
+
+  if (event.key === 'Escape' && isBatchLotDagOpen.value) {
+    event.preventDefault()
+    closeBatchLotDag().catch?.(() => undefined)
     return
   }
 

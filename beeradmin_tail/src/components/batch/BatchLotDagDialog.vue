@@ -14,7 +14,30 @@
         </header>
 
         <div class="flex-1 overflow-y-auto px-4 py-4">
-          <div v-if="loadingBatch" class="p-2 text-sm text-gray-500">{{ t('common.loading') }}</div>
+          <form class="mb-2 flex flex-col gap-1 sm:flex-row sm:items-center" @submit.prevent="searchBatch">
+            <label class="shrink-0 text-xs font-medium text-gray-600" for="lotDagBatchSearch">
+              {{ t('batch.edit.lotDagSearchLabel') }}
+            </label>
+            <input
+              id="lotDagBatchSearch"
+              ref="batchSearchInputRef"
+              v-model.trim="batchSearchInput"
+              class="h-8 min-w-0 flex-1 rounded border border-gray-300 bg-white px-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 sm:max-w-[320px]"
+              type="text"
+              :placeholder="t('batch.edit.lotDagSearchPlaceholder')"
+            />
+            <button
+              class="h-8 rounded bg-blue-600 px-3 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              type="submit"
+              :disabled="!canSearchBatch || loadingBatch || lotDag.loading"
+            >
+              {{ t('common.search') }}
+            </button>
+          </form>
+
+          <div v-if="batchSearchError" class="mb-2 text-xs text-red-600">{{ batchSearchError }}</div>
+          <div v-if="!activeBatchId && !loadingBatch && !batchSearchError" class="p-2 text-sm text-gray-500">{{ t('batch.edit.lotDagSearchEmpty') }}</div>
+          <div v-else-if="loadingBatch" class="p-2 text-sm text-gray-500">{{ t('common.loading') }}</div>
           <div v-else-if="!batch" class="p-2 text-sm text-red-600">{{ t('batch.edit.notFound') }}</div>
           <section v-else class="space-y-3">
             <div v-if="lotDag.globalError" class="text-sm text-red-600">{{ lotDag.globalError }}</div>
@@ -125,7 +148,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Modal from '@/components/ui/Modal.vue'
 import { useRuleengineLabels } from '@/composables/useRuleengineLabels'
@@ -191,9 +214,14 @@ const { t } = useI18n()
 const { loadRuleengineLabels, ruleLabel } = useRuleengineLabels()
 
 const batchId = computed(() => props.batchId ?? undefined)
+const activeBatchId = ref<string | null>(null)
+const batchSearchInput = ref('')
+const batchSearchError = ref('')
+const batchSearchInputRef = ref<HTMLInputElement | null>(null)
 const loadingBatch = ref(false)
 const batch = ref<Record<string, unknown> | null>(null)
 const graphSvg = ref<SVGSVGElement | null>(null)
+const loadToken = ref(0)
 
 const dragState = reactive({
   pointerId: null as number | null,
@@ -224,47 +252,127 @@ const batchSummaryText = computed(() => {
   return `${code} / ${name}`
 })
 
+const canSearchBatch = computed(() => batchSearchInput.value.trim().length > 0)
+
 watch([batchId, () => props.open], ([id, open]) => {
   if (!open) return
-  if (!id) {
-    batch.value = null
+  openBatch(id)
+}, { immediate: true })
+
+watch(() => props.open, (open) => {
+  if (open) {
+    window.addEventListener('keydown', handleWindowKeydown, true)
+    void focusFirstField()
     return
   }
-  void fetchBatchAndDag()
+  window.removeEventListener('keydown', handleWindowKeydown, true)
 }, { immediate: true })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleWindowKeydown, true)
+})
+
+defineExpose({
+  focusFirstField,
+})
 
 function closeDialog() {
   emit('close')
 }
 
-async function fetchBatchAndDag() {
-  if (!batchId.value) return
+function openBatch(id: string | null | undefined) {
+  loadToken.value += 1
+  const normalized = normalizeBatchId(id)
+  batchSearchInput.value = ''
+  batchSearchError.value = ''
+  activeBatchId.value = normalized || null
+  batch.value = null
+  resetLotDag()
+  if (!activeBatchId.value) return
+  void fetchBatchAndDag(activeBatchId.value)
+}
+
+async function focusFirstField() {
+  await nextTick()
+  batchSearchInputRef.value?.focus()
+  batchSearchInputRef.value?.select()
+}
+
+async function searchBatch() {
+  const normalized = normalizeBatchCode(batchSearchInput.value)
+  if (!normalized) return
+  batchSearchInput.value = normalized
+  batchSearchError.value = ''
+  activeBatchId.value = null
+  batch.value = null
+  resetLotDag()
+  const currentToken = loadToken.value + 1
+  loadToken.value = currentToken
+  loadingBatch.value = true
+  try {
+    const resolvedBatchId = await resolveBatchIdByCode(normalized)
+    if (currentToken !== loadToken.value) return
+    if (!resolvedBatchId) return
+    activeBatchId.value = resolvedBatchId
+    await fetchBatchAndDag(resolvedBatchId, currentToken)
+  } catch (err) {
+    if (currentToken !== loadToken.value) return
+    console.error(err)
+    batchSearchError.value = formatRpcErrorMessage(err, {
+      fallbackKey: 'batch.edit.lotDagLoadFailed',
+    })
+  } finally {
+    if (currentToken === loadToken.value) {
+      loadingBatch.value = false
+    }
+  }
+}
+
+function handleWindowKeydown(event: KeyboardEvent) {
+  if (!props.open || event.key !== 'Escape') return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  closeDialog()
+}
+
+async function fetchBatchAndDag(id: string, existingToken?: number) {
+  const currentToken = existingToken ?? loadToken.value + 1
+  if (existingToken == null) {
+    loadToken.value = currentToken
+  }
+  batchSearchError.value = ''
   loadingBatch.value = true
   try {
     const [{ data, error }] = await Promise.all([
-      supabase.rpc('batch_get_detail', { p_batch_id: batchId.value }),
+      supabase.rpc('batch_get_detail', { p_batch_id: id }),
       loadRuleengineLabels({ force: true }).catch((err) => {
         console.warn('ruleengine label cache load failed', err)
         return null
       }),
     ])
+    if (currentToken !== loadToken.value) return
     if (error) throw error
     const detail = toRecord(data)
     batch.value = toRecord(detail?.batch)
-    await loadLotDag()
+    if (batch.value) {
+      batchSearchInput.value = toDisplayString(batch.value.batch_code) ?? batchSearchInput.value
+    }
+    await loadLotDag(id, currentToken)
   } catch (err) {
+    if (currentToken !== loadToken.value) return
     console.error(err)
     batch.value = null
     toast.error(formatRpcErrorMessage(err, {
       fallbackKey: 'batch.edit.lotDagLoadFailed',
     }))
   } finally {
-    loadingBatch.value = false
+    if (currentToken === loadToken.value) {
+      loadingBatch.value = false
+    }
   }
 }
 
-async function loadLotDag() {
-  if (!batchId.value) return
+async function loadLotDag(id: string, currentToken: number) {
   lotDag.loading = true
   lotDag.globalError = ''
   lotDag.nodes = []
@@ -273,7 +381,8 @@ async function loadLotDag() {
   lotDag.renderEdges = []
   lotDag.sourceLotId = null
   try {
-    const { data, error } = await supabase.rpc('lot_dag_get_by_batch', { p_batch_id: batchId.value })
+    const { data, error } = await supabase.rpc('lot_dag_get_by_batch', { p_batch_id: id })
+    if (currentToken !== loadToken.value) return
     if (error) throw error
     const payload = Array.isArray(data)
       ? (toRecord(data[0]) ?? {})
@@ -310,14 +419,58 @@ async function loadLotDag() {
       : []
     buildLotDagLayout()
   } catch (err) {
+    if (currentToken !== loadToken.value) return
     console.error(err)
     lotDag.globalError = formatRpcErrorMessage(err, {
       fallbackKey: 'batch.edit.lotDagLoadFailed',
     })
     toast.error(lotDag.globalError)
   } finally {
-    lotDag.loading = false
+    if (currentToken === loadToken.value) {
+      lotDag.loading = false
+    }
   }
+}
+
+async function resolveBatchIdByCode(batchCode: string) {
+  const { data, error } = await supabase
+    .from('mes_batches')
+    .select('id, batch_code')
+    .eq('batch_code', batchCode)
+    .is('archived_at', null)
+    .limit(2)
+
+  if (error) throw error
+
+  const matches = Array.isArray(data)
+    ? data
+      .map((row) => toRecord(row))
+      .filter((row): row is Record<string, unknown> => Boolean(row?.id))
+    : []
+
+  if (matches.length === 0) {
+    batchSearchError.value = t('batch.edit.lotDagSearchNotFound', { code: batchCode })
+    return null
+  }
+
+  if (matches.length > 1) {
+    batchSearchError.value = t('batch.edit.lotDagSearchAmbiguous', { code: batchCode })
+    return null
+  }
+
+  return String(matches[0].id)
+}
+
+function resetLotDag() {
+  lotDag.loading = false
+  lotDag.globalError = ''
+  lotDag.sourceLotId = null
+  lotDag.nodes = []
+  lotDag.edges = []
+  lotDag.renderNodes = []
+  lotDag.renderEdges = []
+  lotDag.canvasWidth = 1200
+  lotDag.canvasHeight = 640
 }
 
 function buildLotDagLayout() {
@@ -626,6 +779,14 @@ function generateLocalId() {
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`
   return `tmp-${rng}`
+}
+
+function normalizeBatchId(value: string | null | undefined) {
+  return (value ?? '').trim()
+}
+
+function normalizeBatchCode(value: string | null | undefined) {
+  return (value ?? '').trim()
 }
 
 </script>

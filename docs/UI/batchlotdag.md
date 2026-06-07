@@ -8,12 +8,17 @@
 - Batch Packing page -> button: `移動履歴`
 - 移入出登録 movement table -> batch-code entry
 - ビール在庫管理 table -> lot-code entry
+- Global keyboard shortcut:
+  - `Ctrl+L` on Windows/Linux
+  - `Cmd+L` on macOS
 - On click, open the Lot DAG modal for the selected/current batch.
+- The keyboard shortcut opens the Lot DAG modal without a selected batch; the user enters a batch code in the search section.
 - Keep the existing Lot DAG route as a direct-link fallback, but primary UI entry points should use the modal instead of navigation.
 
 ## Data Source
 - RPC: `public.lot_dag_get_by_batch`
 - Parameter: `p_batch_id = current batch id`
+- Batch-code search resolves `public.mes_batches.batch_code` to `public.mes_batches.id` before calling the Lot DAG RPC.
 
 ## Dialog Layout
 - Header:
@@ -23,6 +28,12 @@
   - Subtitle: show lot DAG related to current batch
   - Close button: dismiss the dialog and return to the current page/table state
 - Body:
+  - Compact search section above the DAG diagram:
+    - batch code text input
+    - search button
+    - keep vertical height minimal; avoid large helper text or oversized padding
+    - submitting the search reloads batch summary and DAG data for the exact entered batch code
+    - if multiple active batches have the same batch code, show an ambiguity message and do not choose one automatically
   - Error message area
   - Loading state
   - No data message
@@ -43,6 +54,7 @@
   - secondary label under the line: localized `movement_tax_type`
   - arrow head shows direction from source lot to target lot
 - Interaction:
+  - `Escape` closes the dialog.
   - on first render, nodes should be auto-arranged to reduce obvious edge crossings
   - user can drag individual DAG nodes to rearrange the diagram
   - edge lines and arrow heads must follow the moved node positions immediately

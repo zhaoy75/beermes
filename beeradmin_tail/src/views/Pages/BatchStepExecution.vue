@@ -826,6 +826,7 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { checkLotChronology, lotChronologyViolationMessage } from '@/lib/lotChronology'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 
@@ -1373,10 +1374,9 @@ async function openReleasedRecipe() {
 
 async function ensureCurrentUser() {
   if (currentUserId.value || currentUserLabel.value) return
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  currentUserId.value = data.user?.id ?? null
-  currentUserLabel.value = safeText(data.user?.email) || safeText(data.user?.user_metadata?.name)
+  const ctx = await getCurrentTenantContext()
+  currentUserId.value = ctx.userId
+  currentUserLabel.value = safeText(ctx.email) || safeText(ctx.displayName)
 }
 
 async function loadPage() {

@@ -572,6 +572,7 @@ import { useRuleengineLabels } from '@/composables/useRuleengineLabels'
 import { createWorkbookBlob, type WorkbookCell, type WorkbookSheet } from '@/lib/fillingReportExport'
 import { extractErrorMessage, formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { formatAbvPercent } from '@/lib/abvFormat'
 import {
   formatTotalVolumeFromLiters,
@@ -1393,12 +1394,10 @@ function convertToLiters(size: number | null, uomCode: string | null | undefined
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!id) throw new Error('Tenant not resolved in session')
-  tenantId.value = id
-  return id
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved in session')
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 async function loadCategories() {

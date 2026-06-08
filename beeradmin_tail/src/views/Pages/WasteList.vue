@@ -93,6 +93,7 @@ import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 
 const { t } = useI18n()
 const pageTitle = computed(() => t('waste.list.title'))
@@ -125,12 +126,10 @@ const sortDirection = ref<'asc' | 'desc'>('desc')
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!id) throw new Error('Tenant not resolved in session')
-  tenantId.value = id
-  return id
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved in session')
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 async function fetchWaste() {

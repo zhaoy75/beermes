@@ -273,6 +273,7 @@ import {
 import { DEVELOPMENT_MODE_ENABLED } from '@/lib/devMode'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import BatchSummaryDialog from '@/views/Pages/components/BatchSummaryDialog.vue'
 import BatchCreateDialog from '@/views/Pages/components/BatchCreateDialog.vue'
 import ConfirmDeleteDialog from '@/views/Pages/components/BatchDeleteDialog.vue'
@@ -552,28 +553,23 @@ const attrSearchErrors = computed<Record<string, string>>(() => {
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!id) {
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) {
     throw new Error('Tenant not resolved in session')
   }
-  const role = String(data.user?.app_metadata?.role ?? '').toLowerCase()
-  const adminFlag = Boolean(data.user?.app_metadata?.is_admin)
+  const role = String(ctx.appRole ?? '').toLowerCase()
   let membershipAdmin = false
-  if (data.user?.id) {
-    const { data: membership } = await supabase
-      .from('tenant_members')
-      .select('role')
-      .eq('tenant_id', id)
-      .eq('user_id', data.user.id)
-      .maybeSingle()
-    const membershipRole = String(membership?.role ?? '').toLowerCase()
-    membershipAdmin = membershipRole === 'owner' || membershipRole === 'admin'
-  }
-  isAdmin.value = adminFlag || role === 'admin' || role === 'owner' || role === 'tenant_admin' || membershipAdmin
-  tenantId.value = id
-  return id
+  const { data: membership } = await supabase
+    .from('tenant_members')
+    .select('role')
+    .eq('tenant_id', ctx.tenantId)
+    .eq('user_id', ctx.userId)
+    .maybeSingle()
+  const membershipRole = String(membership?.role ?? '').toLowerCase()
+  membershipAdmin = membershipRole === 'owner' || membershipRole === 'admin'
+  isAdmin.value = ctx.isAppAdmin || role === 'admin' || role === 'owner' || role === 'tenant_admin' || membershipAdmin
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 async function loadAttrFields() {

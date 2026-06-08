@@ -278,6 +278,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -472,15 +473,12 @@ const resolveTenantContext = async () => {
     return { tenantId: tenantId.value, userId: currentUserId.value }
   }
 
-  const { data, error } = await supabase.auth.getUser()
-  if (error || !data.user?.id) throw error ?? new Error(t('users.errors.generic'))
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error(t('users.errors.tenantUnknown'))
 
-  const resolvedTenant = data.user.app_metadata?.tenant_id as string | undefined
-  if (!resolvedTenant) throw new Error(t('users.errors.tenantUnknown'))
-
-  tenantId.value = resolvedTenant
-  currentUserId.value = data.user.id
-  return { tenantId: resolvedTenant, userId: data.user.id }
+  tenantId.value = ctx.tenantId
+  currentUserId.value = ctx.userId
+  return { tenantId: ctx.tenantId, userId: ctx.userId }
 }
 
 const mergeUserRows = (memberRows: TenantMemberRow[], invitationRows: TenantInvitationRow[]) => {

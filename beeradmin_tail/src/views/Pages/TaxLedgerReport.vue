@@ -219,6 +219,7 @@ import TableColumnHeader from '@/components/common/TableColumnHeader.vue'
 import { useColumnTableControls, type ColumnSortDirection } from '@/composables/useColumnTableControls'
 import { tableTextColumnMaxWidth, type TableTextColumnKey } from '@/config/tableTextColumnLimits'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { formatAbvPercent } from '@/lib/abvFormat'
 import { japaneseTaxYearMonthOptions } from '@/lib/fiscalMonths'
 import { formatTotalVolumeFromMilliliters } from '@/lib/volumeFormat'
@@ -495,12 +496,10 @@ function clearExportDownload() {
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const resolved = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!resolved) throw new Error('Tenant not resolved in session')
-  tenantId.value = resolved
-  return resolved
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved in session')
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 async function loadReport() {

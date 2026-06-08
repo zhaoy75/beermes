@@ -593,6 +593,7 @@ import {
 import { DEVELOPMENT_MODE_ENABLED } from '@/lib/devMode'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { formatVolume } from '@/lib/volumeFormat'
 
 const route = useRoute()
@@ -1128,12 +1129,10 @@ function isTaxLockedBatchAttr(field: Pick<AttrField, 'code'>) {
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!id) throw new Error('Tenant not resolved')
-  tenantId.value = id
-  return id
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved')
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 watch(batchId, (val) => {

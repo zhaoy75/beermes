@@ -4,8 +4,14 @@ export type TenantRole = 'owner' | 'admin' | 'editor' | 'viewer'
 
 export type TenantContext = {
   userId: string
+  email: string | null
+  displayName: string | null
   tenantId: string | null
   isSystemAdmin: boolean
+  appRole: string | null
+  userRole: string | null
+  isAppAdmin: boolean
+  isUserAdmin: boolean
 }
 
 export type TenantContextValidation = TenantContext & {
@@ -15,7 +21,31 @@ export type TenantContextValidation = TenantContext & {
   reason: 'ok' | 'missing_user' | 'missing_tenant' | 'stale_tenant' | 'tenant_not_found'
 }
 
-export async function getCurrentTenantContext() {
+let tenantContextCache: TenantContext | null = null
+let tenantContextPromise: Promise<TenantContext> | null = null
+
+export function clearCurrentTenantContextCache() {
+  tenantContextCache = null
+  tenantContextPromise = null
+}
+
+export async function getCurrentTenantContext(options: { force?: boolean } = {}) {
+  if (!options.force && tenantContextCache) return tenantContextCache
+  if (!options.force && tenantContextPromise) return tenantContextPromise
+
+  tenantContextPromise = resolveCurrentTenantContext()
+    .then((ctx) => {
+      tenantContextCache = ctx
+      return ctx
+    })
+    .finally(() => {
+      tenantContextPromise = null
+    })
+
+  return tenantContextPromise
+}
+
+async function resolveCurrentTenantContext() {
   const { data, error } = await supabase.auth.getUser()
   if (error || !data.user?.id) {
     throw error ?? new Error('Unable to resolve current user.')
@@ -23,43 +53,63 @@ export async function getCurrentTenantContext() {
 
   return {
     userId: data.user.id,
+    email: data.user.email ?? null,
+    displayName: typeof data.user.user_metadata?.name === 'string'
+      ? data.user.user_metadata.name
+      : null,
     tenantId: typeof data.user.app_metadata?.tenant_id === 'string'
       ? data.user.app_metadata.tenant_id
       : null,
     isSystemAdmin: Boolean(
       data.user.app_metadata?.is_system_admin || data.user.app_metadata?.system_role,
     ),
+    appRole: typeof data.user.app_metadata?.role === 'string'
+      ? data.user.app_metadata.role
+      : null,
+    userRole: typeof data.user.user_metadata?.role === 'string'
+      ? data.user.user_metadata.role
+      : null,
+    isAppAdmin: Boolean(data.user.app_metadata?.is_admin),
+    isUserAdmin: Boolean(data.user.user_metadata?.is_admin),
   }
 }
 
 export async function validateSelectedTenantContext(options: { requireTenant?: boolean } = {}) {
-  const { data, error } = await supabase.auth.getUser()
-  if (error || !data.user?.id) {
+  let ctx: TenantContext
+  try {
+    ctx = await getCurrentTenantContext()
+  } catch {
     return {
       valid: false,
       userId: '',
+      email: null,
+      displayName: null,
       tenantId: null,
       isSystemAdmin: false,
+      appRole: null,
+      userRole: null,
+      isAppAdmin: false,
+      isUserAdmin: false,
       isMember: false,
       isTenantAdmin: false,
       reason: 'missing_user' as const,
     }
   }
 
-  const userId = data.user.id
-  const tenantId = typeof data.user.app_metadata?.tenant_id === 'string'
-    ? data.user.app_metadata.tenant_id
-    : null
-  const isSystemAdmin = Boolean(
-    data.user.app_metadata?.is_system_admin || data.user.app_metadata?.system_role,
-  )
+  const { userId, tenantId, isSystemAdmin } = ctx
 
   if (!tenantId) {
     return {
       valid: !options.requireTenant,
       userId,
+      email: ctx.email,
+      displayName: ctx.displayName,
       tenantId,
       isSystemAdmin,
+      appRole: ctx.appRole,
+      userRole: ctx.userRole,
+      isAppAdmin: ctx.isAppAdmin,
+      isUserAdmin: ctx.isUserAdmin,
       isMember: false,
       isTenantAdmin: false,
       reason: options.requireTenant ? 'missing_tenant' as const : 'ok' as const,
@@ -78,8 +128,14 @@ export async function validateSelectedTenantContext(options: { requireTenant?: b
     return {
       valid: true,
       userId,
+      email: ctx.email,
+      displayName: ctx.displayName,
       tenantId,
       isSystemAdmin,
+      appRole: ctx.appRole,
+      userRole: ctx.userRole,
+      isAppAdmin: ctx.isAppAdmin,
+      isUserAdmin: ctx.isUserAdmin,
       isMember: true,
       isTenantAdmin: role === 'owner' || role === 'admin',
       reason: 'ok' as const,
@@ -90,8 +146,14 @@ export async function validateSelectedTenantContext(options: { requireTenant?: b
     return {
       valid: false,
       userId,
+      email: ctx.email,
+      displayName: ctx.displayName,
       tenantId,
       isSystemAdmin,
+      appRole: ctx.appRole,
+      userRole: ctx.userRole,
+      isAppAdmin: ctx.isAppAdmin,
+      isUserAdmin: ctx.isUserAdmin,
       isMember: false,
       isTenantAdmin: false,
       reason: 'stale_tenant' as const,
@@ -107,8 +169,14 @@ export async function validateSelectedTenantContext(options: { requireTenant?: b
   return {
     valid: !tenantError && Boolean(tenant),
     userId,
+    email: ctx.email,
+    displayName: ctx.displayName,
     tenantId,
     isSystemAdmin,
+    appRole: ctx.appRole,
+    userRole: ctx.userRole,
+    isAppAdmin: ctx.isAppAdmin,
+    isUserAdmin: ctx.isUserAdmin,
     isMember: false,
     isTenantAdmin: true,
     reason: !tenantError && tenant ? 'ok' as const : 'tenant_not_found' as const,

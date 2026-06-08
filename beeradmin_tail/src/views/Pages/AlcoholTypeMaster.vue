@@ -213,6 +213,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { toast } from 'vue3-toastify'
@@ -318,15 +319,12 @@ function normalizeKey(value: string) {
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!id) throw new Error('Tenant not resolved in session')
-  tenantId.value = id
-  const role = String(data.user?.app_metadata?.role ?? data.user?.user_metadata?.role ?? '').toLowerCase()
-  const isAdminFlag = Boolean(data.user?.app_metadata?.is_admin || data.user?.user_metadata?.is_admin)
-  isAdmin.value = isAdminFlag || role === 'admin'
-  return id
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved in session')
+  tenantId.value = ctx.tenantId
+  const role = String(ctx.appRole ?? ctx.userRole ?? '').toLowerCase()
+  isAdmin.value = ctx.isAppAdmin || ctx.isUserAdmin || role === 'admin'
+  return ctx.tenantId
 }
 
 function canEdit(row: AlcoholTypeRow) {

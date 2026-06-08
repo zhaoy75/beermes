@@ -269,6 +269,7 @@ import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { openTypeDefGraph, type TypeDefGraphSelection } from '@/composables/useTypeDefGraphModal'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { normalizeBatchAttrDataType, validateBatchAttrField } from '@/lib/batchAttrValidation'
 import { normalizeDateOnly } from '@/lib/dateOnly'
 
@@ -605,12 +606,10 @@ function messageText(error: unknown) {
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const value = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!value) throw new Error('Tenant not resolved')
-  tenantId.value = value
-  return value
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved')
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 function readLotIdFromMeta(value: unknown) {

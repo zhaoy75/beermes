@@ -474,6 +474,7 @@ import {
 import { checkLotChronology, lotChronologyViolationMessage } from '@/lib/lotChronology'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { formatJstDateTime, jstNowDateTimeInput, parseJstDateTimeInputToIso } from '@/lib/jstDateTime'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
@@ -890,15 +891,12 @@ function focusQtyRow(index: number) {
 
 async function ensureTenant() {
   if (tenantId.value && userId.value) return { tenantId: tenantId.value, userId: userId.value }
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const resolvedTenant = data.user?.app_metadata?.tenant_id as string | undefined
-  const resolvedUser = data.user?.id as string | undefined
-  if (!resolvedTenant || !resolvedUser)
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId)
     throw new Error(t('producedBeer.movementFast.errors.tenantRequired'))
-  tenantId.value = resolvedTenant
-  userId.value = resolvedUser
-  return { tenantId: resolvedTenant, userId: resolvedUser }
+  tenantId.value = ctx.tenantId
+  userId.value = ctx.userId
+  return { tenantId: ctx.tenantId, userId: ctx.userId }
 }
 
 const siteTypeAliasToRuleKey: Record<string, string> = {

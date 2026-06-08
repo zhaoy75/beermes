@@ -1475,6 +1475,7 @@ import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { formatRpcErrorMessage, parseRpcError } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { formatAbvPercent } from '@/lib/abvFormat'
 import {
   createEmptyTaxReportProfile,
@@ -2659,30 +2660,23 @@ async function downloadSavedReportFile(entry: {
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!id) throw new Error('Tenant not resolved in session')
-  tenantId.value = id
-  const metadataRole = String(data.user?.app_metadata?.role ?? data.user?.user_metadata?.role ?? '').toLowerCase()
-  const isAdminFlag = Boolean(
-    data.user?.app_metadata?.is_admin ||
-    data.user?.user_metadata?.is_admin ||
-    data.user?.app_metadata?.is_system_admin ||
-    data.user?.app_metadata?.system_role,
-  )
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved in session')
+  tenantId.value = ctx.tenantId
+  const metadataRole = String(ctx.appRole ?? ctx.userRole ?? '').toLowerCase()
+  const isAdminFlag = ctx.isAppAdmin || ctx.isUserAdmin || ctx.isSystemAdmin
   canOverridePriorCumulative.value = isAdminFlag || metadataRole === 'owner' || metadataRole === 'admin'
-  if (!canOverridePriorCumulative.value && data.user?.id) {
+  if (!canOverridePriorCumulative.value) {
     const { data: member } = await supabase
       .from('tenant_members')
       .select('role')
-      .eq('tenant_id', id)
-      .eq('user_id', data.user.id)
+      .eq('tenant_id', ctx.tenantId)
+      .eq('user_id', ctx.userId)
       .maybeSingle()
     const tenantRole = String(member?.role ?? '').toLowerCase()
     canOverridePriorCumulative.value = tenantRole === 'owner' || tenantRole === 'admin'
   }
-  return id
+  return ctx.tenantId
 }
 
 async function loadTenantTaxReportProfile() {

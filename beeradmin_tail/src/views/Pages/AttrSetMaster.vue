@@ -492,6 +492,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ConfirmActionDialog from '@/components/common/ConfirmActionDialog.vue'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import SystemAdminLayout from '@/layouts/SystemAdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
@@ -748,26 +749,19 @@ async function ensureTenant() {
     await auth.bootstrap()
   }
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id as string | undefined
-  const role = String(data.user?.app_metadata?.role ?? data.user?.user_metadata?.role ?? '').toLowerCase()
-  const isAdminFlag = Boolean(
-    data.user?.app_metadata?.is_admin ||
-    data.user?.user_metadata?.is_admin ||
-    data.user?.app_metadata?.is_system_admin ||
-    data.user?.app_metadata?.system_role,
-  )
+  const ctx = await getCurrentTenantContext()
+  const role = String(ctx.appRole ?? ctx.userRole ?? '').toLowerCase()
+  const isAdminFlag = ctx.isAppAdmin || ctx.isUserAdmin || ctx.isSystemAdmin
   isAdmin.value = isAdminFlag || role === 'admin' || auth.isSystemAdmin
-  if (!id) {
-    if (auth.isSystemAdmin || Boolean(data.user?.app_metadata?.is_system_admin || data.user?.app_metadata?.system_role)) {
+  if (!ctx.tenantId) {
+    if (auth.isSystemAdmin || ctx.isSystemAdmin) {
       tenantId.value = SYSTEM_TENANT_ID
       return tenantId.value
     }
     throw new Error('Tenant not resolved in session')
   }
-  tenantId.value = id
-  return id
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 function canEdit(row: AttrSetRow) {

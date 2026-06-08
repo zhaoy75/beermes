@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue3-toastify'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { formatAbvPercent } from '@/lib/abvFormat'
 import {
   buildAlcoholTypeLabelMap,
@@ -340,12 +341,10 @@ export function useProducedBeerInventory() {
 
   async function ensureTenant() {
     if (tenantId.value) return tenantId.value
-    const { data, error } = await supabase.auth.getUser()
-    if (error) throw error
-    const id = data.user?.app_metadata?.tenant_id as string | undefined
-    if (!id) throw new Error('Tenant not resolved in session')
-    tenantId.value = id
-    return id
+    const ctx = await getCurrentTenantContext()
+    if (!ctx.tenantId) throw new Error('Tenant not resolved in session')
+    tenantId.value = ctx.tenantId
+    return ctx.tenantId
   }
 
   async function loadCategories() {

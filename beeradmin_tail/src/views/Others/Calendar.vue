@@ -222,6 +222,7 @@ import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
 import Modal from '@/components/profile/Modal.vue'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 
 const calendarRef = ref(null)
 const router = useRouter()
@@ -250,12 +251,10 @@ const calendarsEvents = reactive({ Danger: 'danger', Success: 'success', Primary
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id
-  if (!id) throw new Error('Tenant not resolved for calendar view')
-  tenantId.value = id
-  return id
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved for calendar view')
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 function extractIsoDate(value) {

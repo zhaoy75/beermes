@@ -1,14 +1,13 @@
 import type { RouteLocationNormalized } from 'vue-router'
-import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { useAuthStore } from '@/stores/auth'
 
 async function isCurrentUserSystemAdmin() {
-  const { data, error } = await supabase.auth.getUser()
-  if (error || !data.user?.id) return false
-  return Boolean(
-    data.user.app_metadata?.is_system_admin ||
-    data.user.app_metadata?.system_role,
-  )
+  try {
+    return (await getCurrentTenantContext()).isSystemAdmin
+  } catch {
+    return false
+  }
 }
 
 export async function systemAdminGuard(to: RouteLocationNormalized) {

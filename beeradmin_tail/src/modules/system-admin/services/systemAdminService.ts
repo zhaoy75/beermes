@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 
 export type SystemAdminTenantSummary = {
   id: string
@@ -265,8 +266,8 @@ async function invokeSystemAdminAction<T>(
 }
 
 async function resolveUserEmail(userId: string) {
-  const { data } = await supabase.auth.getUser()
-  if (data.user?.id === userId) return data.user.email ?? ''
+  const ctx = await getCurrentTenantContext()
+  if (ctx.userId === userId) return ctx.email ?? ''
   return ''
 }
 

@@ -376,7 +376,7 @@ async function submit() {
       }
     }
 
-    await supabase.auth.refreshSession()
+    await auth.refreshAuthSession()
     await auth.bootstrap()
 
     state.value = 'success'

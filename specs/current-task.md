@@ -27,6 +27,7 @@
   - make `entity_attr` and `entity_attr_set` RLS policy creation idempotent for repeat DDL deploys
   - remove unrelated site-table statements from `inv_movement_lines.sql` so it can run without `mst_site_types`
   - remove unrelated `v_sites` creation from `inv_movements.sql` so it can run without `mst_site_types`
+  - dedupe repeated frontend auth/tenant initialization calls that trigger duplicate `/auth/v1/user`, `/auth/v1/token`, `/rest/v1/tenants`, and `set-tenant` requests
 
 ## Non-Goals
 - Do not implement batch, packing, finished-product movement, rollback, or tax-report transactional hardening in this pass.
@@ -64,6 +65,12 @@
 - `beeradmin_tail/src/views/Pages/BatchPacking.vue`
 - `beeradmin_tail/src/views/Pages/BatchEdit.vue`
 - `beeradmin_tail/src/views/Pages/BatchList.vue`
+- `beeradmin_tail/src/stores/auth.ts`
+- `beeradmin_tail/src/modules/tenant/services/tenantContext.ts`
+- `beeradmin_tail/src/guards/systemAdminGuard.ts`
+- `beeradmin_tail/src/components/layout/AppSidebar.vue`
+- frontend pages and composables that previously called `supabase.auth.getUser()` only to resolve tenant/user context
+- `beeradmin_tail/src/views/Auth/AcceptInvite.vue`
 - `DB/function/95_public.transactional_rpc_security_hardening.sql`
 
 ## Data Model / API Changes
@@ -96,6 +103,9 @@
 - Add `DROP POLICY IF EXISTS` before recreating `entity_attr` and `entity_attr_set` policies.
 - Keep `inv_movement_lines.sql` scoped to movement-line DDL; site defaults/views remain in their owning DDL files.
 - Keep `inv_movements.sql` scoped to movement-header DDL; do not create site views from movement DDL.
+- Add shared cached/in-flight auth and tenant-context resolvers for bootstrap, token refresh, tenant metadata, `set-tenant`, and current-user context.
+- Replace duplicated mount-time `auth.getUser()` calls in guards/layout/workflow pages with the shared tenant context resolver.
+- Convert remaining non-sensitive tenant/user-context `auth.getUser()` page helpers to the shared resolver; keep credential-sensitive password-change lookup direct.
 - Convert `movement_save` to security-definer execution with a fixed search path.
 - Update the underlying function source files for existing transactional RPCs to declare security-definer execution directly.
 - Carry supported `SiteMovement` address/contact JSON through movement create/save RPCs.
@@ -152,7 +162,16 @@
   - made `entity_attr` and `entity_attr_set` RLS policy creation idempotent with `DROP POLICY IF EXISTS`
   - removed duplicated site-table default alters and duplicated `v_sites` creation from `inv_movement_lines.sql`
   - removed duplicated `v_sites` creation from `inv_movements.sql`
+- Fixed duplicate auth/tenant request findings:
+  - `auth.bootstrap()` is now guarded by a shared in-flight promise and a bootstrapped flag, so `App.vue` and router guards no longer race duplicate startup work
+  - `auth.refreshAuthSession()` now dedupes concurrent `/auth/v1/token` refresh calls and is reused by invitation completion
+  - selected tenant metadata loading now shares one in-flight tenant query and avoids repeated `/rest/v1/tenants` calls for the same selected tenant
+  - fallback, selected-tenant, and clear-tenant `set-tenant` calls now share in-flight requests where the request body is equivalent
+  - current tenant/user context now resolves through a shared cached resolver; all non-sensitive direct page/layout/guard `auth.getUser()` callers were converted to use it
+  - `ChangePassword` intentionally keeps its direct `auth.getUser()` call because it needs a fresh current email before password reauthentication
 - Validation results:
+  - `npm run type-check` passed after the auth/tenant dedupe edits
+  - targeted ESLint passed for all auth/tenant dedupe changed frontend files
   - `npm run type-check` passed after the final edits
   - targeted ESLint passed for changed raw-material, `SiteMovement`, and `BatchPacking` Vue files
   - targeted ESLint passed for changed raw-material, `SiteMovement`, `BatchPacking`, `BatchEdit`, and `BatchList` Vue files

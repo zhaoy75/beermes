@@ -137,6 +137,7 @@ import {
   normalizeDateOnly,
 } from '@/lib/dateOnly'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { formatVolumeNumber } from '@/lib/volumeFormat'
 
 const FINISHED_STATUSES = ['complete', 'completed', 'done', 'finished', 'released']
@@ -254,12 +255,10 @@ async function loadUoms() {
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!id) throw new Error('Tenant not resolved in session')
-  tenantId.value = id
-  return id
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved in session')
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 function convertToLiters(size: number | null | undefined, uomCode: string | null | undefined) {

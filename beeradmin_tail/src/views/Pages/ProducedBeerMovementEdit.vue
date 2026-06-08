@@ -390,6 +390,7 @@ import { checkLotChronology, lotChronologyViolationMessage } from '@/lib/lotChro
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { useRuleengineLabels } from '@/composables/useRuleengineLabels'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { jstNowDateTimeInput, parseJstDateTimeInputToIso } from '@/lib/jstDateTime'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
@@ -1556,12 +1557,10 @@ watch(
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!id) throw new Error('Tenant not resolved')
-  tenantId.value = id
-  return id
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved')
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 async function loadMovementIntents() {

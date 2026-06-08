@@ -307,6 +307,7 @@ import { useI18n } from 'vue-i18n'
 import { DEVELOPMENT_MODE_ENABLED } from '@/lib/devMode'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import {
   Beer,
   BookOpenText,
@@ -370,13 +371,8 @@ const { isExpanded, isMobileOpen, isHovered, openSubmenu } = useSidebar();
 
 const loadUserManagementVisibility = async () => {
   try {
-    const { data, error } = await supabase.auth.getUser()
-    if (error || !data.user?.id) {
-      canSeeUsers.value = false
-      return
-    }
-    const tenantId = data.user.app_metadata?.tenant_id
-    if (!tenantId) {
+    const ctx = await getCurrentTenantContext()
+    if (!ctx.tenantId) {
       canSeeUsers.value = false
       return
     }
@@ -388,8 +384,8 @@ const loadUserManagementVisibility = async () => {
     const { data: membership, error: memErr } = await supabase
       .from('tenant_members')
       .select('role')
-      .eq('tenant_id', tenantId)
-      .eq('user_id', data.user.id)
+      .eq('tenant_id', ctx.tenantId)
+      .eq('user_id', ctx.userId)
       .maybeSingle()
     if (memErr || !membership) {
       canSeeUsers.value = false

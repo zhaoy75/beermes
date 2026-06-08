@@ -865,6 +865,7 @@ import {
 } from '@/lib/jstDateTime'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import { VOLUME_DISPLAY_DECIMALS, formatVolume, formatVolumeNumber } from '@/lib/volumeFormat'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
@@ -1623,14 +1624,11 @@ function attrLabel(field: AttrField) {
 
 async function ensureTenant() {
   if (tenantId.value && userId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!id) throw new Error('Tenant not resolved')
-  if (!data.user?.id) throw new Error('User not resolved')
-  tenantId.value = id
-  userId.value = data.user.id
-  return id
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved')
+  tenantId.value = ctx.tenantId
+  userId.value = ctx.userId
+  return ctx.tenantId
 }
 
 function normalizeFavoritePackageShortcut(input: unknown): FavoritePackageShortcut | null {

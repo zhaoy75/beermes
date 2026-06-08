@@ -566,6 +566,7 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 
 type NameI18n = {
   ja?: string | null
@@ -1308,12 +1309,10 @@ function readLotIdFromMeta(value: unknown) {
 
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const value = data.user?.app_metadata?.tenant_id as string | undefined
-  if (!value) throw new Error('Tenant not resolved')
-  tenantId.value = value
-  return value
+  const ctx = await getCurrentTenantContext()
+  if (!ctx.tenantId) throw new Error('Tenant not resolved')
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 async function loadMaterialMovementHistory(materialIdValue: string) {

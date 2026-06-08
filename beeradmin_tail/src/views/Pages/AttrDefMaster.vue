@@ -378,6 +378,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { supabase } from '@/lib/supabase'
+import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 import SystemAdminLayout from '@/layouts/SystemAdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { toast } from 'vue3-toastify'
@@ -404,7 +405,7 @@ type AttrDefRow = {
   description: string | null
   ref_kind: string | null
   ref_domain: string | null
-  meta: Record<string, any>
+  meta: Record<string, unknown>
   scope: string
   owner_id: string | null
 }
@@ -559,7 +560,7 @@ function dataTypeLabel(value: string) {
 function displayNameI18n(row: AttrDefRow) {
   if (!row.name_i18n) return ''
   const entries = Object.entries(row.name_i18n)
-    .filter(([_, value]) => value)
+    .filter(([, value]) => value)
     .map(([key, value]) => `${key}:${value}`)
   return entries.length ? entries.join(' · ') : ''
 }
@@ -609,26 +610,19 @@ async function ensureTenant() {
     await auth.bootstrap()
   }
   if (tenantId.value) return tenantId.value
-  const { data, error } = await supabase.auth.getUser()
-  if (error) throw error
-  const id = data.user?.app_metadata?.tenant_id as string | undefined
-  const role = String(data.user?.app_metadata?.role ?? data.user?.user_metadata?.role ?? '').toLowerCase()
-  const isAdminFlag = Boolean(
-    data.user?.app_metadata?.is_admin ||
-    data.user?.user_metadata?.is_admin ||
-    data.user?.app_metadata?.is_system_admin ||
-    data.user?.app_metadata?.system_role,
-  )
+  const ctx = await getCurrentTenantContext()
+  const role = String(ctx.appRole ?? ctx.userRole ?? '').toLowerCase()
+  const isAdminFlag = ctx.isAppAdmin || ctx.isUserAdmin || ctx.isSystemAdmin
   isAdmin.value = isAdminFlag || role === 'admin' || auth.isSystemAdmin
-  if (!id) {
-    if (auth.isSystemAdmin || Boolean(data.user?.app_metadata?.is_system_admin || data.user?.app_metadata?.system_role)) {
+  if (!ctx.tenantId) {
+    if (auth.isSystemAdmin || ctx.isSystemAdmin) {
       tenantId.value = SYSTEM_TENANT_ID
       return tenantId.value
     }
     throw new Error('Tenant not resolved in session')
   }
-  tenantId.value = id
-  return id
+  tenantId.value = ctx.tenantId
+  return ctx.tenantId
 }
 
 function canEdit(row: AttrDefRow) {
@@ -769,7 +763,7 @@ function openEdit(row: AttrDefRow) {
   form.ref_kind = row.ref_kind ?? ''
   form.ref_domain = row.ref_domain ?? ''
   form.description = row.description ?? ''
-  form.deprecated = Boolean((row.meta as Record<string, any> | null)?.deprecated)
+  form.deprecated = Boolean((row.meta as Record<string, unknown> | null)?.deprecated)
 
   if (Array.isArray(row.allowed_values)) {
     enumValues.value = row.allowed_values.map((value) => String(value))
@@ -808,7 +802,7 @@ function parseJsonInput(value: string, field: string, allowEmpty = true) {
   }
   try {
     return JSON.parse(value)
-  } catch (err) {
+  } catch {
     errors[field] = t('attrDef.errors.jsonInvalid')
     return undefined
   }

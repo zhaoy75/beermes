@@ -5,7 +5,8 @@ create or replace function public.inventory_lot_void(
 )
 returns uuid
 language plpgsql
-security invoker
+security definer
+set search_path = public, mes, audit_internal, pg_temp
 as $$
 declare
   v_tenant uuid;
@@ -218,4 +219,4 @@ begin
   return v_movement_id;
 end;
 $$;
-comment on function public.inventory_lot_void(uuid, text, uuid) is '{"version":1}';
+comment on function public.inventory_lot_void(uuid, text, uuid) is '{"version":2}';

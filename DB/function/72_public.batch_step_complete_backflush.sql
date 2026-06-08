@@ -4,7 +4,8 @@ create or replace function public.batch_step_complete_backflush(
 )
 returns jsonb
 language plpgsql
-security invoker
+security definer
+set search_path = public, mes, audit_internal, pg_temp
 as $$
 declare
   v_tenant uuid;
@@ -635,4 +636,4 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":2}';
+comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":3}';

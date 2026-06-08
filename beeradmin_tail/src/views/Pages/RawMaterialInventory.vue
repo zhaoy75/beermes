@@ -675,6 +675,7 @@ type MaterialLocationSummaryRow = {
 
 type MovementLineHistoryRow = {
   movement_id: string
+  lot_id: string | null
   qty: number
   uom_id: string | null
   meta: unknown
@@ -1305,12 +1306,6 @@ function readLotIdFromMeta(value: unknown) {
   return trimmed.length > 0 ? trimmed : null
 }
 
-function generateDocNo(prefix: string) {
-  const now = new Date()
-  const datePart = now.toISOString().slice(0, 10).replace(/-/g, '')
-  return `${prefix}-${datePart}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
-}
-
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
   const { data, error } = await supabase.auth.getUser()
@@ -1321,99 +1316,18 @@ async function ensureTenant() {
   return value
 }
 
-async function calculateLotQty(lotIdValue: string, siteIdValue: string) {
-  const linesResult = await supabase
-    .from('inv_movement_lines')
-    .select('movement_id, qty, meta')
-    .contains('meta', { lot_id: lotIdValue })
-
-  if (linesResult.error) throw linesResult.error
-
-  const lines = ((linesResult.data ?? []) as Array<{ movement_id: string, qty: number, meta: unknown }>).map((row) => ({
-    movement_id: String(row.movement_id),
-    qty: Number(row.qty ?? 0),
-    meta: row.meta,
-  }))
-  const movementIds = Array.from(new Set(lines.map((row) => row.movement_id)))
-  if (movementIds.length === 0) return 0
-
-  const movementResult = await supabase
-    .from('inv_movements')
-    .select('id, status, src_site_id, dest_site_id')
-    .in('id', movementIds)
-    .eq('status', 'posted')
-
-  if (movementResult.error) throw movementResult.error
-
-  const movementMap = new Map<string, MovementHeaderRow>()
-  ;((movementResult.data ?? []) as MovementHeaderRow[]).forEach((row) => {
-    movementMap.set(String(row.id), {
-      id: String(row.id),
-      status: String(row.status),
-      src_site_id: typeof row.src_site_id === 'string' ? row.src_site_id : null,
-      dest_site_id: typeof row.dest_site_id === 'string' ? row.dest_site_id : null,
-    })
-  })
-
-  let total = 0
-  lines.forEach((line) => {
-    if (readLotIdFromMeta(line.meta) !== lotIdValue) return
-    const movement = movementMap.get(line.movement_id)
-    if (!movement) return
-    if (movement.dest_site_id === siteIdValue) total += line.qty
-    if (movement.src_site_id === siteIdValue) total -= line.qty
-  })
-  return total
-}
-
-async function refreshProjection(tenant: string, lotIdValue: string, siteIdValue: string, uomIdValue: string) {
-  const qty = await calculateLotQty(lotIdValue, siteIdValue)
-  const existingResult = await supabase
-    .from('inv_inventory')
-    .select('id')
-    .eq('tenant_id', tenant)
-    .eq('lot_id', lotIdValue)
-    .eq('site_id', siteIdValue)
-    .maybeSingle()
-
-  if (existingResult.error) throw existingResult.error
-
-  if (qty > 0) {
-    if (existingResult.data?.id) {
-      const { error } = await supabase
-        .from('inv_inventory')
-        .update({ qty, uom_id: uomIdValue })
-        .eq('id', existingResult.data.id)
-      if (error) throw error
-    } else {
-      const { error } = await supabase
-        .from('inv_inventory')
-        .insert({
-          tenant_id: tenant,
-          site_id: siteIdValue,
-          lot_id: lotIdValue,
-          qty,
-          uom_id: uomIdValue,
-        })
-      if (error) throw error
-    }
-  } else if (existingResult.data?.id) {
-    const { error } = await supabase.from('inv_inventory').delete().eq('id', existingResult.data.id)
-    if (error) throw error
-  }
-}
-
 async function loadMaterialMovementHistory(materialIdValue: string) {
   const linesResult = await supabase
     .from('inv_movement_lines')
-    .select('movement_id, qty, uom_id, meta')
+    .select('movement_id, lot_id, qty, uom_id, meta')
     .eq('material_id', materialIdValue)
 
   if (linesResult.error) throw linesResult.error
 
-  const lines = ((linesResult.data ?? []) as Array<{ movement_id: unknown, qty: unknown, uom_id: unknown, meta: unknown }>)
+  const lines = ((linesResult.data ?? []) as Array<{ movement_id: unknown, lot_id: unknown, qty: unknown, uom_id: unknown, meta: unknown }>)
     .map((row) => ({
       movement_id: String(row.movement_id),
+      lot_id: typeof row.lot_id === 'string' ? row.lot_id : null,
       qty: Number(row.qty ?? 0),
       uom_id: typeof row.uom_id === 'string' ? row.uom_id : null,
       meta: row.meta,
@@ -1447,7 +1361,7 @@ async function loadMaterialMovementHistory(materialIdValue: string) {
     .map((line) => {
       const movement = movementMap.get(line.movement_id)
       if (!movement || movement.status !== 'posted') return null
-      const lotId = readLotIdFromMeta(line.meta)
+      const lotId = line.lot_id ?? readLotIdFromMeta(line.meta)
       const lotNo = lotId ? (lotMap.value.get(lotId)?.lot_no ?? lotId) : '—'
       return {
         movementId: movement.id,
@@ -1546,14 +1460,15 @@ async function loadInventory() {
 
     const movementLinesResult = await supabase
       .from('inv_movement_lines')
-      .select('movement_id, qty, meta')
+      .select('movement_id, lot_id, qty, meta')
       .in('material_id', Array.from(rawMaterialIds))
 
     if (movementLinesResult.error) throw movementLinesResult.error
 
-    const movementLines = ((movementLinesResult.data ?? []) as Array<{ movement_id: string, qty: number, meta: unknown }>)
+    const movementLines = ((movementLinesResult.data ?? []) as Array<{ movement_id: string, lot_id: string | null, qty: number, meta: unknown }>)
       .map((row) => ({
         movement_id: String(row.movement_id),
+        lot_id: typeof row.lot_id === 'string' ? row.lot_id : null,
         qty: Number(row.qty ?? 0),
         meta: row.meta,
       }))
@@ -1580,7 +1495,7 @@ async function loadInventory() {
 
     const balanceMap = new Map<string, number>()
     movementLines.forEach((line) => {
-      const lotId = readLotIdFromMeta(line.meta)
+      const lotId = line.lot_id ?? readLotIdFromMeta(line.meta)
       if (!lotId) return
       const movement = movementMap.get(line.movement_id)
       if (!movement) return
@@ -1672,55 +1587,13 @@ async function disposeRow(row: InventoryLotRow) {
 
   try {
     disposingLotId.value = row.lotId
-    const tenant = await ensureTenant()
-
-    const movementResult = await supabase
-      .from('inv_movements')
-      .insert({
-        tenant_id: tenant,
-        doc_no: generateDocNo('RMWST'),
-        doc_type: 'waste',
-        status: 'posted',
-        movement_at: new Date().toISOString(),
-        src_site_id: row.locationId,
-        dest_site_id: null,
-        reason: 'raw_material_inventory_dispose',
-        meta: {
-          source: 'raw_material_inventory_list',
-          lot_id: row.lotId,
-        },
-      })
-      .select('id')
-      .single()
-
-    if (movementResult.error || !movementResult.data) {
-      throw movementResult.error || new Error('Movement insert failed')
-    }
-
-    const lineResult = await supabase.from('inv_movement_lines').insert({
-      tenant_id: tenant,
-      movement_id: movementResult.data.id,
-      line_no: 1,
-      material_id: row.materialId,
-      qty: row.qty,
-      uom_id: row.uomId,
-      meta: {
-        lot_id: row.lotId,
+    const { error } = await supabase.rpc('raw_material_inventory_dispose', {
+      p_lot_id: row.lotId,
+      p_doc: {
+        uom_id: row.uomId,
       },
     })
-    if (lineResult.error) throw lineResult.error
-
-    const lotResult = await supabase
-      .from('lot')
-      .update({
-        qty: 0,
-        status: 'consumed',
-        uom_id: row.uomId,
-      })
-      .eq('id', row.lotId)
-    if (lotResult.error) throw lotResult.error
-
-    await refreshProjection(tenant, row.lotId, row.locationId, row.uomId)
+    if (error) throw error
     toast.success(t('rawMaterialInventory.dispose.done'))
     await loadInventory()
   } catch (error) {

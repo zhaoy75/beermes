@@ -2023,15 +2023,11 @@ async function saveBatchAttributes(batchUuid: string) {
     throw new Error(batchSaveError.value || t('batch.edit.errors.attrInvalid'))
   }
 
-  const tenant = await ensureTenant()
   const toUpsert: Array<Record<string, any>> = []
   const toDelete: number[] = []
 
   for (const field of attrFields.value) {
     const base = {
-      tenant_id: tenant,
-      entity_type: 'batch',
-      entity_id: batchUuid,
       attr_id: field.attr_id,
       uom_id: field.uom_id ?? null,
     }
@@ -2064,23 +2060,12 @@ async function saveBatchAttributes(batchUuid: string) {
     toUpsert.push(row)
   }
 
-  if (toDelete.length) {
-    const { error } = await supabase
-      .from('entity_attr')
-      .delete()
-      .eq('tenant_id', tenant)
-      .eq('entity_type', 'batch')
-      .eq('entity_id', batchUuid)
-      .in('attr_id', toDelete)
-    if (error) throw error
-  }
-
-  if (toUpsert.length) {
-    const { error } = await supabase
-      .from('entity_attr')
-      .upsert(toUpsert, { onConflict: 'tenant_id,entity_type,entity_id,attr_id' })
-    if (error) throw error
-  }
+  const { error } = await supabase.rpc('batch_attr_save', {
+    p_batch_id: batchUuid,
+    p_attr_values: toUpsert,
+    p_delete_attr_ids: toDelete,
+  })
+  if (error) throw error
 }
 
 async function loadBatchOptions() {
@@ -3264,10 +3249,7 @@ async function deletePackingEvent(event: PackingEvent) {
     if (event.packing_type === 'filling') {
       await rollbackFillingPackingEvent(event)
     } else {
-      const { error } = await supabase
-        .from('inv_movements')
-        .update({ status: 'void' })
-        .eq('id', event.id)
+      const { error } = await supabase.rpc('movement_delete', { p_movement_id: event.id })
       if (error) throw error
     }
     await loadPackingEvents()
@@ -3661,41 +3643,6 @@ async function persistPackingEvent(form: PackingFormState, isEditing: boolean) {
     return
   }
 
-  const movementPayload = {
-    doc_no: isEditing ? undefined : docNo,
-    doc_type: mapPackingDocType(form.packing_type),
-    status: 'posted',
-    movement_at: movementAt,
-    src_site_id: null,
-    dest_site_id: isMovementType(form.packing_type) ? (form.movement_site_id || null) : null,
-    reason: form.reason ? form.reason.trim() : null,
-    notes: form.memo ? form.memo.trim() : null,
-    meta: packingMeta,
-  }
-
-  let movementId = form.id ?? ''
-  if (isEditing && form.id) {
-    const { error } = await supabase
-      .from('inv_movements')
-      .update(movementPayload)
-      .eq('id', form.id)
-    if (error) throw error
-    movementId = form.id
-    const { error: deleteError } = await supabase
-      .from('inv_movement_lines')
-      .delete()
-      .eq('movement_id', movementId)
-    if (deleteError) throw deleteError
-  } else {
-    const { data, error } = await supabase
-      .from('inv_movements')
-      .insert(movementPayload)
-      .select('id')
-      .single()
-    if (error) throw error
-    movementId = data.id
-  }
-
   const lines: Array<Record<string, any>> = []
   if (volumeQty != null) {
     const packageId = defaultPackageId()
@@ -3704,7 +3651,6 @@ async function persistPackingEvent(form: PackingFormState, isEditing: boolean) {
     }
     const volumeLiters = convertToLiters(volumeQty, resolveUomCode(volumeUomId))
     lines.push({
-      movement_id: movementId,
       line_no: 1,
       package_id: packageId,
       batch_id: batchId.value,
@@ -3715,9 +3661,25 @@ async function persistPackingEvent(form: PackingFormState, isEditing: boolean) {
     })
   }
 
-  if (lines.length) {
-    const { error: lineError } = await supabase.from('inv_movement_lines').insert(lines)
-    if (lineError) throw lineError
+  const movementPayload = {
+    doc_no: isEditing ? undefined : docNo,
+    doc_type: mapPackingDocType(form.packing_type),
+    status: 'open',
+    movement_at: movementAt,
+    src_site_id: null,
+    dest_site_id: isMovementType(form.packing_type) ? (form.movement_site_id || null) : null,
+    reason: form.reason ? form.reason.trim() : null,
+    notes: form.memo ? form.memo.trim() : null,
+    meta: packingMeta,
+    lines,
+  }
+
+  if (isEditing && form.id) {
+    const { error } = await supabase.rpc('movement_save', { p_movement_id: form.id, p_doc: movementPayload })
+    if (error) throw error
+  } else {
+    const { error } = await supabase.rpc('movement_create', { p_doc: movementPayload })
+    if (error) throw error
   }
 }
 

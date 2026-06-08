@@ -1,0 +1,96 @@
+Not Implemented Features
+
+Generated from the full-system review.
+
+1. Tax report attachment handling is incomplete.
+   - The editor records selected attachment file names only.
+   - The selected files are not uploaded.
+   - XML generation passes attachments: [].
+   - TENPU_SEC is emitted empty.
+   - References:
+     - beeradmin_tail/src/views/Pages/TaxReportEditor.vue:3422
+     - beeradmin_tail/src/lib/taxReport.ts:1418
+     - beeradmin_tail/src/lib/taxreportxml/core/catalog.ts:21
+
+2. Refund-claim declaration flow, 更正の請求, is not implemented.
+   - refund_claim is documented as future-only.
+   - The XML builder supports on_time, late, and amended only.
+   - References:
+     - docs/UI/tax-report-editor.md:660
+     - beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia010.ts:72
+
+3. Full editor UI tabs/previews for LIA230, LIA240, and LIA250 are not implemented.
+   - XML generation exists.
+   - Full editor tabs and previews remain future UI work.
+   - Reference:
+     - docs/UI/tax-report-editor.md:146
+
+4. Some optional LIA010 e-Tax fields are still not emitted.
+   - No source support was found for EFF00010, EFF00020, EFJ00000, or EFK00000.
+   - The current builder emits declaration type, tax amounts, tax-accountant name/tel refs, refund-account ref, reason, and tenant name.
+   - Reference:
+     - beeradmin_tail/src/lib/taxreportxml/RLI0010_232/builders/lia010.ts:51
+
+5. Full LIA130 reduction calculation is still partial.
+   - Category is hardcoded to A.
+   - Rate is hardcoded to 0.8.
+   - The calculation does not yet model all guide-driven category/rate/band cases.
+   - References:
+     - beeradmin_tail/src/lib/taxReport.ts:170
+     - beeradmin_tail/src/lib/taxReport.ts:1237
+
+6. Secure backend write flow for inv_inventory is not implemented.
+   - The hardening spec leaves full inventory-write RPC migration out of scope.
+   - Frontend pages still directly insert/update/delete inv_inventory.
+   - Those direct writes now conflict with read-only app-role policy.
+   - References:
+     - specs/current-task.md:76
+     - beeradmin_tail/src/views/Pages/RawMaterialReceipts.vue:782
+     - beeradmin_tail/src/views/Pages/RawMaterialInventory.vue:1372
+     - beeradmin_tail/src/views/Pages/RawMaterialInventoryEdit.vue:807
+
+7. SQL deploy guard does not parse multi-line SQL statements.
+   - The guard is line-based.
+   - Split statements like DROP newline TABLE public.x are not caught.
+   - Reference:
+     - scripts/sql_deploy_local.sh:47
+
+8. Editing existing packing movement events is not supported.
+   - Filling, transfer, and ship events must be deleted and recreated instead of edited.
+   - Reference:
+     - beeradmin_tail/src/views/Pages/BatchPacking.vue:3487
+
+9. Some packing/unpacking phase-1 limits remain.
+   - Unpacking is not created from Batch Packing.
+   - Unpacking is launched from inventory and consumed as read-only history.
+   - Bulk multi-source merge is phase-1 excluded.
+   - References:
+     - docs/UI/batchpacking.md:79
+     - docs/UI/produced-beer-unpacking.md:59
+
+10. Batch cancellation notification integration is deferred.
+    - Tax-impact notification payload is stored in batch metadata.
+    - Header notification integration waits for a durable notification table/source.
+    - Reference:
+      - specs/batch-delete-rollback-grand-design.md:326
+
+11. Equipment schedule advanced features are non-MVP.
+    - Advanced capacity search is not implemented.
+    - Auto-scheduling is not implemented.
+    - Board-level execution editing is not implemented.
+    - Conflict-resolution workflow is not implemented.
+    - Reference:
+      - specs/equipment-schedule-board-page.md:517
+
+12. Several tenant features are still gated as development-only.
+    - Recipe management/editors are development-only.
+    - Batch step execution is development-only.
+    - Type master is development-only.
+    - Material master is development-only.
+    - Reference:
+      - beeradmin_tail/src/router/tenant-routes.ts:14
+
+Notes
+- Stale todo.txt items were not counted as missing when current source already implements them.
+- LIA230, LIA240, and LIA250 XML generation exists, but full editor UI tabs/previews remain incomplete.
+- LIA010 declaration type support exists for on_time, late, and amended, but refund_claim remains unimplemented.

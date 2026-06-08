@@ -319,6 +319,7 @@ type LotRow = {
 
 type MovementLineResultRow = {
   movement_id: string
+  lot_id: string | null
   qty: number
   meta: unknown
 }
@@ -627,18 +628,6 @@ function readRegistryDefId(value: unknown) {
   return String(defId)
 }
 
-function generateDocNo(prefix: string) {
-  const now = new Date()
-  const datePart = now.toISOString().slice(0, 10).replace(/-/g, '')
-  return `${prefix}-${datePart}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
-}
-
-function generateLotNo() {
-  const now = new Date()
-  const datePart = now.toISOString().slice(0, 10).replace(/-/g, '')
-  return `LOT-RM-${datePart}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
-}
-
 function parseOptionalNumber(value: unknown) {
   if (value == null || value === '') return null
   const parsed = typeof value === 'number' ? value : Number(value)
@@ -759,13 +748,14 @@ async function loadBaseData() {
 async function calculateLotQty(lotIdValue: string, siteIdValue: string) {
   const linesResult = await supabase
     .from('inv_movement_lines')
-    .select('movement_id, qty, meta')
-    .contains('meta', { lot_id: lotIdValue })
+    .select('movement_id, lot_id, qty, meta')
+    .or(`lot_id.eq.${lotIdValue},meta->>lot_id.eq.${lotIdValue}`)
 
   if (linesResult.error) throw linesResult.error
 
   const lines = ((linesResult.data ?? []) as MovementLineResultRow[]).map((row) => ({
     movement_id: String(row.movement_id),
+    lot_id: typeof row.lot_id === 'string' ? row.lot_id : null,
     qty: Number(row.qty ?? 0),
     meta: row.meta,
   }))
@@ -792,7 +782,7 @@ async function calculateLotQty(lotIdValue: string, siteIdValue: string) {
 
   let total = 0
   lines.forEach((line) => {
-    if (readLotIdFromMeta(line.meta) !== lotIdValue) return
+    if ((line.lot_id ?? readLotIdFromMeta(line.meta)) !== lotIdValue) return
     const movement = movementMap.get(line.movement_id)
     if (!movement) return
     if (movement.dest_site_id === siteIdValue) total += line.qty
@@ -801,55 +791,20 @@ async function calculateLotQty(lotIdValue: string, siteIdValue: string) {
   return total
 }
 
-async function refreshProjection(tenant: string, lotIdValue: string, siteIdValue: string, uomIdValue: string) {
-  const qty = await calculateLotQty(lotIdValue, siteIdValue)
-  const existingResult = await supabase
-    .from('inv_inventory')
-    .select('id')
-    .eq('tenant_id', tenant)
-    .eq('lot_id', lotIdValue)
-    .eq('site_id', siteIdValue)
-    .maybeSingle()
-
-  if (existingResult.error) throw existingResult.error
-
-  if (qty > 0) {
-    if (existingResult.data?.id) {
-      const { error } = await supabase
-        .from('inv_inventory')
-        .update({ qty, uom_id: uomIdValue })
-        .eq('id', existingResult.data.id)
-      if (error) throw error
-    } else {
-      const { error } = await supabase
-        .from('inv_inventory')
-        .insert({
-          tenant_id: tenant,
-          site_id: siteIdValue,
-          lot_id: lotIdValue,
-          qty,
-          uom_id: uomIdValue,
-        })
-      if (error) throw error
-    }
-  } else if (existingResult.data?.id) {
-    const { error } = await supabase.from('inv_inventory').delete().eq('id', existingResult.data.id)
-    if (error) throw error
-  }
-}
-
-async function saveAttrValues(tenant: string, lotIdValue: string) {
+async function buildAttrCommandPayload(tenant: string, lotIdValue: string | null) {
   const currentAttrIds = attrFields.value.map((field) => field.attr_id)
-  const existingResult = await supabase
-    .from('entity_attr')
-    .select('attr_id')
-    .eq('tenant_id', tenant)
-    .eq('entity_type', 'lot')
-    .eq('entity_id', lotIdValue)
+  const existingIds = new Set<number>()
+  if (lotIdValue) {
+    const existingResult = await supabase
+      .from('entity_attr')
+      .select('attr_id')
+      .eq('tenant_id', tenant)
+      .eq('entity_type', 'lot')
+      .eq('entity_id', lotIdValue)
 
-  if (existingResult.error) throw existingResult.error
-
-  const existingIds = new Set(((existingResult.data ?? []) as Array<{ attr_id: number }>).map((row) => Number(row.attr_id)))
+    if (existingResult.error) throw existingResult.error
+    ;((existingResult.data ?? []) as Array<{ attr_id: number }>).forEach((row) => existingIds.add(Number(row.attr_id)))
+  }
   const deleteIds = new Set<number>()
   existingIds.forEach((attrId) => {
     if (!currentAttrIds.includes(attrId)) deleteIds.add(attrId)
@@ -863,9 +818,6 @@ async function saveAttrValues(tenant: string, lotIdValue: string) {
       return
     }
     const row: Record<string, unknown> = {
-      tenant_id: tenant,
-      entity_type: 'lot',
-      entity_id: lotIdValue,
       attr_id: field.attr_id,
       uom_id: field.uom_id ?? null,
     }
@@ -882,22 +834,9 @@ async function saveAttrValues(tenant: string, lotIdValue: string) {
     deleteIds.delete(field.attr_id)
   })
 
-  if (deleteIds.size > 0) {
-    const { error } = await supabase
-      .from('entity_attr')
-      .delete()
-      .eq('tenant_id', tenant)
-      .eq('entity_type', 'lot')
-      .eq('entity_id', lotIdValue)
-      .in('attr_id', Array.from(deleteIds))
-    if (error) throw error
-  }
-
-  if (toUpsert.length > 0) {
-    const { error } = await supabase
-      .from('entity_attr')
-      .upsert(toUpsert, { onConflict: 'tenant_id,entity_type,entity_id,attr_id' })
-    if (error) throw error
+  return {
+    attr_values: toUpsert,
+    delete_attr_ids: Array.from(deleteIds),
   }
 }
 
@@ -1205,57 +1144,6 @@ function validateForm() {
   return Object.keys(errors).length === 0 && attrValid
 }
 
-async function createMovement(
-  tenant: string,
-  input: {
-    docType: 'adjustment' | 'transfer'
-    reason: string
-    srcSiteId: string | null
-    destSiteId: string | null
-    materialId: string
-    qty: number
-    uomId: string
-    lotIdValue: string
-  },
-) {
-  const movementResult = await supabase
-    .from('inv_movements')
-    .insert({
-      tenant_id: tenant,
-      doc_no: generateDocNo(input.docType === 'transfer' ? 'RMITR' : 'RMINV'),
-      doc_type: input.docType,
-      status: 'posted',
-      movement_at: new Date().toISOString(),
-      src_site_id: input.srcSiteId,
-      dest_site_id: input.destSiteId,
-      reason: input.reason,
-      meta: {
-        source: 'raw_material_inventory_edit',
-        lot_id: input.lotIdValue,
-      },
-    })
-    .select('id')
-    .single()
-
-  if (movementResult.error || !movementResult.data) {
-    throw movementResult.error || new Error('Movement insert failed')
-  }
-
-  const lineResult = await supabase.from('inv_movement_lines').insert({
-    tenant_id: tenant,
-    movement_id: movementResult.data.id,
-    line_no: 1,
-    material_id: input.materialId,
-    qty: input.qty,
-    uom_id: input.uomId,
-    meta: {
-      lot_id: input.lotIdValue,
-    },
-  })
-
-  if (lineResult.error) throw lineResult.error
-}
-
 async function saveRecord() {
   if (!validateForm()) return
 
@@ -1265,99 +1153,45 @@ async function saveRecord() {
 
     if (mode.value === 'create') {
       const createQty = Number(form.qty)
-      const lotResult = await supabase
-        .from('lot')
-        .insert({
-          tenant_id: tenant,
-          lot_no: generateLotNo(),
+      const attrPayload = await buildAttrCommandPayload(tenant, null)
+      const { error } = await supabase.rpc('raw_material_inventory_create', {
+        p_doc: {
           material_id: form.material_id,
           site_id: form.site_id,
           qty: createQty,
           uom_id: form.uom_id,
-          status: 'active',
-          meta: {
-            source: 'raw_material_inventory_edit',
-          },
-        })
-        .select('id')
-        .single()
-
-      if (lotResult.error || !lotResult.data) {
-        throw lotResult.error || new Error('Lot insert failed')
-      }
-
-      await saveAttrValues(tenant, lotResult.data.id)
-      await createMovement(tenant, {
-        docType: 'adjustment',
-        reason: 'raw_material_inventory_create',
-        srcSiteId: null,
-        destSiteId: form.site_id,
-        materialId: form.material_id,
-        qty: createQty,
-        uomId: form.uom_id,
-        lotIdValue: lotResult.data.id,
+          ...attrPayload,
+        },
       })
-      await refreshProjection(tenant, lotResult.data.id, form.site_id, form.uom_id)
+      if (error) throw error
     } else if (mode.value === 'edit' && originalLot.value?.site_id) {
-      const currentQty = originalQty.value
       const nextQty = Number(form.qty)
-      const delta = Number((nextQty - currentQty).toFixed(6))
       const lotValue = lotId.value
+      const attrPayload = await buildAttrCommandPayload(tenant, lotValue)
 
-      const updateLotResult = await supabase
-        .from('lot')
-        .update({
-          qty: nextQty,
+      const { error } = await supabase.rpc('raw_material_inventory_adjust', {
+        p_lot_id: lotValue,
+        p_doc: {
+          next_qty: nextQty,
           uom_id: form.uom_id,
-        })
-        .eq('id', lotValue)
-      if (updateLotResult.error) throw updateLotResult.error
-
-      await saveAttrValues(tenant, lotValue)
-
-      if (delta !== 0) {
-        await createMovement(tenant, {
-          docType: 'adjustment',
-          reason: 'raw_material_inventory_adjust',
-          srcSiteId: delta < 0 ? originalLot.value.site_id : null,
-          destSiteId: delta > 0 ? originalLot.value.site_id : null,
-          materialId: form.material_id,
-          qty: Math.abs(delta),
-          uomId: form.uom_id,
-          lotIdValue: lotValue,
-        })
-      }
-
-      await refreshProjection(tenant, lotValue, originalLot.value.site_id, form.uom_id)
+          ...attrPayload,
+        },
+      })
+      if (error) throw error
     } else if (mode.value === 'move' && originalLot.value?.site_id) {
       const lotValue = lotId.value
-      const currentQty = originalQty.value
       const destinationSiteId = form.dest_site_id
+      const attrPayload = await buildAttrCommandPayload(tenant, lotValue)
 
-      await saveAttrValues(tenant, lotValue)
-      await createMovement(tenant, {
-        docType: 'transfer',
-        reason: 'raw_material_inventory_move',
-        srcSiteId: originalLot.value.site_id,
-        destSiteId: destinationSiteId,
-        materialId: form.material_id,
-        qty: currentQty,
-        uomId: form.uom_id,
-        lotIdValue: lotValue,
-      })
-
-      const updateLotResult = await supabase
-        .from('lot')
-        .update({
-          site_id: destinationSiteId,
+      const { error } = await supabase.rpc('raw_material_inventory_move', {
+        p_lot_id: lotValue,
+        p_doc: {
+          dest_site_id: destinationSiteId,
           uom_id: form.uom_id,
-          qty: currentQty,
-        })
-        .eq('id', lotValue)
-      if (updateLotResult.error) throw updateLotResult.error
-
-      await refreshProjection(tenant, lotValue, originalLot.value.site_id, form.uom_id)
-      await refreshProjection(tenant, lotValue, destinationSiteId, form.uom_id)
+          ...attrPayload,
+        },
+      })
+      if (error) throw error
     }
 
     toast.success(t('common.saved'))

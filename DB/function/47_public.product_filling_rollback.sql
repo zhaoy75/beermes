@@ -1,7 +1,8 @@
 create or replace function public.product_filling_rollback(p_doc jsonb)
 returns uuid
 language plpgsql
-security invoker
+security definer
+set search_path = public, mes, audit_internal, pg_temp
 as $$
 declare
   v_tenant uuid;
@@ -448,4 +449,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_filling_rollback(jsonb) is '{"version":2}';
+comment on function public.product_filling_rollback(jsonb) is '{"version":3}';

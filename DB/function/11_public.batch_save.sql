@@ -78,3 +78,116 @@ begin
 end;
 $$;
 comment on function public.batch_save(uuid, jsonb) is '{"version":3}';
+
+create or replace function public.batch_attr_save(
+  p_batch_id uuid,
+  p_attr_values jsonb default '[]'::jsonb,
+  p_delete_attr_ids jsonb default '[]'::jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public, mes, audit_internal, pg_temp
+as $$
+declare
+  v_tenant uuid;
+  v_attr jsonb;
+  v_attr_id bigint;
+begin
+  if p_batch_id is null then
+    raise exception 'BAS001: p_batch_id is required';
+  end if;
+  if p_attr_values is null then
+    p_attr_values := '[]'::jsonb;
+  end if;
+  if p_delete_attr_ids is null then
+    p_delete_attr_ids := '[]'::jsonb;
+  end if;
+  if jsonb_typeof(p_attr_values) <> 'array' then
+    raise exception 'BAS002: p_attr_values must be an array';
+  end if;
+  if jsonb_typeof(p_delete_attr_ids) <> 'array' then
+    raise exception 'BAS003: p_delete_attr_ids must be an array';
+  end if;
+
+  v_tenant := public._assert_tenant();
+
+  perform 1
+  from public.mes_batches b
+  where b.tenant_id = v_tenant
+    and b.id = p_batch_id
+  for update;
+
+  if not found then
+    raise exception 'BAS004: batch not found: %', p_batch_id;
+  end if;
+
+  delete from public.entity_attr ea
+  where ea.tenant_id = v_tenant
+    and ea.entity_type = 'batch'
+    and ea.entity_id = p_batch_id
+    and ea.attr_id in (
+      select value::bigint
+      from jsonb_array_elements_text(p_delete_attr_ids)
+      where nullif(value, '') is not null
+    );
+
+  for v_attr in select value from jsonb_array_elements(p_attr_values)
+  loop
+    v_attr_id := nullif(v_attr ->> 'attr_id', '')::bigint;
+    if v_attr_id is null then
+      raise exception 'BAS005: attr_id is required';
+    end if;
+
+    insert into public.entity_attr (
+      tenant_id,
+      entity_type,
+      entity_id,
+      attr_id,
+      value_text,
+      value_num,
+      value_bool,
+      value_date,
+      value_ts,
+      value_json,
+      value_ref_type_id,
+      uom_id,
+      updated_at,
+      updated_by
+    ) values (
+      v_tenant,
+      'batch',
+      p_batch_id,
+      v_attr_id,
+      nullif(v_attr ->> 'value_text', ''),
+      nullif(v_attr ->> 'value_num', '')::numeric,
+      nullif(v_attr ->> 'value_bool', '')::boolean,
+      nullif(v_attr ->> 'value_date', '')::date,
+      nullif(v_attr ->> 'value_ts', '')::timestamptz,
+      case when v_attr ? 'value_json' then v_attr -> 'value_json' else null end,
+      nullif(v_attr ->> 'value_ref_type_id', '')::uuid,
+      nullif(v_attr ->> 'uom_id', '')::uuid,
+      now(),
+      auth.uid()
+    )
+    on conflict (tenant_id, entity_type, entity_id, attr_id)
+    do update set
+      value_text = excluded.value_text,
+      value_num = excluded.value_num,
+      value_bool = excluded.value_bool,
+      value_date = excluded.value_date,
+      value_ts = excluded.value_ts,
+      value_json = excluded.value_json,
+      value_ref_type_id = excluded.value_ref_type_id,
+      uom_id = excluded.uom_id,
+      updated_at = now(),
+      updated_by = auth.uid();
+  end loop;
+
+  return p_batch_id;
+end;
+$$;
+comment on function public.batch_attr_save(uuid, jsonb, jsonb) is '{"version":1}';
+
+revoke execute on function public.batch_attr_save(uuid, jsonb, jsonb) from public, anon;
+grant execute on function public.batch_attr_save(uuid, jsonb, jsonb) to authenticated, service_role;

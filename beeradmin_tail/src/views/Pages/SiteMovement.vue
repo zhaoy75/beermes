@@ -85,8 +85,8 @@
               <td class="px-3 py-2 text-gray-700">{{ statusLabel(row.status) }}</td>
               <td class="px-3 py-2 text-xs text-gray-500">{{ formatTimestamp(row.created_at) }}</td>
               <td class="px-3 py-2 space-x-2">
-                <button class="px-2 py-1 text-xs rounded border hover:bg-gray-100" @click="openEdit(row)">{{ t('common.edit') }}</button>
-                <button class="px-2 py-1 text-xs rounded bg-red-600 text-white hover:bg-red-700" @click="confirmDelete(row)">{{ t('common.delete') }}</button>
+                <button class="px-2 py-1 text-xs rounded border hover:bg-gray-100 disabled:opacity-50" :disabled="row.status !== 'open'" @click="openEdit(row)">{{ t('common.edit') }}</button>
+                <button class="px-2 py-1 text-xs rounded bg-red-600 text-white hover:bg-red-700 disabled:opacity-50" :disabled="row.status !== 'open'" @click="confirmDelete(row)">{{ t('common.delete') }}</button>
               </td>
             </tr>
             <tr v-if="!loading && sortedRows.length === 0">
@@ -103,7 +103,7 @@
               <p class="text-xs uppercase text-gray-400">{{ row.doc_no }}</p>
               <h2 class="text-base font-semibold text-gray-900">{{ docTypeLabel(row.doc_type) }}</h2>
             </div>
-            <button class="px-2 py-1 text-xs rounded border hover:bg-gray-100" @click="openEdit(row)">{{ t('common.edit') }}</button>
+            <button class="px-2 py-1 text-xs rounded border hover:bg-gray-100 disabled:opacity-50" :disabled="row.status !== 'open'" @click="openEdit(row)">{{ t('common.edit') }}</button>
           </header>
           <dl class="text-sm text-gray-600 space-y-1">
             <div class="flex justify-between"><dt>{{ t('siteMovement.table.movementDate') }}</dt><dd class="text-xs text-gray-500">{{ formatTimestamp(row.movement_at) }}</dd></div>
@@ -112,8 +112,8 @@
             <div class="flex justify-between"><dt>{{ t('siteMovement.table.status') }}</dt><dd>{{ statusLabel(row.status) }}</dd></div>
           </dl>
           <footer class="flex gap-2">
-            <button class="px-3 py-2 text-sm rounded border hover:bg-gray-100" @click="openEdit(row)">{{ t('common.edit') }}</button>
-            <button class="px-3 py-2 text-sm rounded bg-red-600 text-white hover:bg-red-700" @click="confirmDelete(row)">{{ t('common.delete') }}</button>
+            <button class="px-3 py-2 text-sm rounded border hover:bg-gray-100 disabled:opacity-50" :disabled="row.status !== 'open'" @click="openEdit(row)">{{ t('common.edit') }}</button>
+            <button class="px-3 py-2 text-sm rounded bg-red-600 text-white hover:bg-red-700 disabled:opacity-50" :disabled="row.status !== 'open'" @click="confirmDelete(row)">{{ t('common.delete') }}</button>
           </footer>
         </article>
         <p v-if="!loading && sortedRows.length === 0" class="text-center text-sm text-gray-500">{{ t('common.noData') }}</p>
@@ -264,7 +264,7 @@ import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 
 const DOC_TYPES = ['transfer', 'tax_transfer', 'production_issue', 'production_receipt'] as const
-const STATUSES = ['open', 'posted', 'void'] as const
+const STATUSES = ['open'] as const
 const statusOptions = STATUSES
 const docTypeOptions = DOC_TYPES
 
@@ -455,6 +455,10 @@ function openCreate() {
 }
 
 async function openEdit(row: MovementRow) {
+  if (row.status !== 'open') {
+    toast.warning('Only open movements can be edited.')
+    return
+  }
   editing.value = true
   resetForm()
   form.id = row.id
@@ -478,6 +482,10 @@ function closeModal() {
 }
 
 function confirmDelete(row: MovementRow) {
+  if (row.status !== 'open') {
+    toast.warning('Only open movements can be deleted.')
+    return
+  }
   toDelete.value = row
   showDelete.value = true
 }
@@ -655,7 +663,6 @@ async function saveRecord() {
   if (!validateForm()) return
   try {
     saving.value = true
-    const tenant = await ensureTenant()
     const movementAt = parseJstDateTimeInputToIso(form.movement_at)
     if (!movementAt) {
       errors.movement_at = t('siteMovement.errors.movementDateRequired')
@@ -671,8 +678,15 @@ async function saveRecord() {
       saving.value = false
       return
     }
+    const linesPayload = form.lines.map((line, index) => ({
+      line_no: index + 1,
+      material_id: line.material_id || null,
+      qty: line.qty,
+      uom_id: line.uom_id,
+      notes: line.notes.trim() || null,
+    }))
+
     const payload = {
-      tenant_id: tenant,
       doc_no: form.doc_no.trim(),
       doc_type: form.doc_type,
       movement_at: movementAt,
@@ -682,36 +696,17 @@ async function saveRecord() {
       address: addressPayload,
       contact: contactPayload,
       notes: form.notes.trim() || null,
+      lines: linesPayload,
     }
 
     let movementId = form.id
     if (editing.value && movementId) {
-      const { error } = await supabase.from('inv_movements').update(payload).eq('id', movementId)
+      const { error } = await supabase.rpc('movement_save', { p_movement_id: movementId, p_doc: payload })
       if (error) throw error
-      await supabase.from('inv_movement_lines').delete().eq('movement_id', movementId)
     } else {
-      const { data, error } = await supabase
-        .from('inv_movements')
-        .insert(payload)
-        .select('id')
-        .single()
+      const { data, error } = await supabase.rpc('movement_create', { p_doc: payload })
       if (error || !data) throw error || new Error('Insert failed')
-      movementId = data.id
-    }
-
-    const linesPayload = form.lines.map((line, index) => ({
-      tenant_id: tenant,
-      movement_id: movementId,
-      line_no: index + 1,
-      material_id: line.material_id || null,
-      qty: line.qty,
-      uom_id: line.uom_id,
-      notes: line.notes.trim() || null,
-    }))
-
-    if (linesPayload.length > 0) {
-      const { error: lineError } = await supabase.from('inv_movement_lines').insert(linesPayload)
-      if (lineError) throw lineError
+      movementId = data
     }
 
     closeModal()
@@ -727,7 +722,7 @@ async function saveRecord() {
 async function deleteRecord() {
   if (!toDelete.value) return
   try {
-    const { error } = await supabase.from('inv_movements').delete().eq('id', toDelete.value.id)
+    const { error } = await supabase.rpc('movement_delete', { p_movement_id: toDelete.value.id })
     if (error) throw error
     showDelete.value = false
     toDelete.value = null

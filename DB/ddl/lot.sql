@@ -48,6 +48,10 @@ for all
 using (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid)
 with check (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid);
 
+revoke all on table public.lot from anon;
+revoke all on table public.lot from authenticated;
+grant select on table public.lot to authenticated;
+
 
 -- -----------------------------------------------------
 -- Defaults

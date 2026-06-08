@@ -30,6 +30,30 @@ UPDATE public.inv_inventory
    SET qty = 0
  WHERE qty IS NULL;
 
+do $$
+declare
+  v_duplicate record;
+begin
+  select tenant_id, lot_id, site_id, count(*) as row_count
+    into v_duplicate
+  from public.inv_inventory
+  group by tenant_id, lot_id, site_id
+  having count(*) > 1
+  limit 1;
+
+  if found then
+    raise exception
+      'INVINV001: duplicate inv_inventory projection rows exist for tenant %, lot %, site % (% rows)',
+      v_duplicate.tenant_id,
+      v_duplicate.lot_id,
+      v_duplicate.site_id,
+      v_duplicate.row_count;
+  end if;
+end $$;
+
+create unique index if not exists ux_inv_inventory_tenant_lot_site
+  on public.inv_inventory (tenant_id, lot_id, site_id);
+
 
 
 -- Permissions

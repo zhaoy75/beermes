@@ -684,45 +684,29 @@ async function saveRecord() {
   try {
     saving.value = true
     const payload: Record<string, any> = {
+      movement_id: editing.value && form.id ? form.id : null,
       doc_no: form.doc_no.trim(),
-      doc_type: DOC_TYPE,
       movement_at: parseJstDateTimeInputToIso(form.movement_at),
-      status: 'open',
       src_site_id: form.src_site_id || null,
       dest_site_id: form.dest_site_id || null,
       notes: form.notes.trim() || null,
       meta: { site_id: form.dest_site_id || null },
+      lines: form.lines
+        .filter((line) => line.material_id && line.qty && line.qty > 0)
+        .map((line, index) => ({
+          line_no: index + 1,
+          material_id: line.material_id,
+          qty: line.qty,
+          uom_id: line.uom_id,
+          notes: line.notes.trim() || null,
+        })),
     }
 
-    let movementId = form.id
-    if (editing.value && movementId) {
-      const { error } = await supabase.from('inv_movements').update(payload).eq('id', movementId)
-      if (error) throw error
-      const { error: delError } = await supabase.from('inv_movement_lines').delete().eq('movement_id', movementId)
-      if (delError) throw delError
-    } else {
-      const { data, error } = await supabase.from('inv_movements').insert(payload).select('id').single()
-      if (error || !data) throw error || new Error('Insert failed')
-      movementId = data.id
-    }
+    const { data, error } = await supabase.rpc('raw_material_receipt_save_and_post', { p_doc: payload })
+    if (error) throw error
+    const movementId = typeof data?.movement_id === 'string' ? data.movement_id : form.id
+    if (!movementId) throw new Error('Receipt save failed')
 
-    const linesPayload = form.lines
-      .filter((line) => line.material_id && line.qty && line.qty > 0)
-      .map((line, index) => ({
-        movement_id: movementId,
-        line_no: index + 1,
-        material_id: line.material_id,
-        qty: line.qty,
-        uom_id: line.uom_id,
-        notes: line.notes.trim() || null,
-      }))
-
-    if (linesPayload.length > 0) {
-      const { error: lineError } = await supabase.from('inv_movement_lines').insert(linesPayload)
-      if (lineError) throw lineError
-    }
-
-    await postMovementById(movementId, form.dest_site_id)
     closeModal()
     await fetchReceipts()
   } catch (err) {
@@ -736,7 +720,7 @@ async function saveRecord() {
 async function deleteRecord() {
   if (!toDelete.value) return
   try {
-    const { error } = await supabase.from('inv_movements').delete().eq('id', toDelete.value.id).eq('status', 'open')
+    const { error } = await supabase.rpc('raw_material_receipt_delete', { p_movement_id: toDelete.value.id })
     if (error) throw error
     showDelete.value = false
     toDelete.value = null
@@ -756,7 +740,7 @@ async function postMovement(row: MovementRow) {
   }
   try {
     saving.value = true
-    await postMovementById(row.id, warehouseId)
+    await postMovementById(row.id)
     await fetchReceipts()
   } catch (err) {
     console.error(err)
@@ -766,45 +750,9 @@ async function postMovement(row: MovementRow) {
   }
 }
 
-async function postMovementById(movementId: string, warehouseId: string | null) {
-  if (!warehouseId) throw new Error(t('rawMaterialReceipts.errors.warehouseRequired'))
-
-  const { data: lines, error } = await supabase
-    .from('inv_movement_lines')
-    .select('material_id, qty, uom_id')
-    .eq('movement_id', movementId)
+async function postMovementById(movementId: string) {
+  const { error } = await supabase.rpc('raw_material_receipt_post', { p_movement_id: movementId })
   if (error) throw error
-  if (!lines || lines.length === 0) throw new Error(t('rawMaterialReceipts.errors.linesRequired'))
-
-  for (const line of lines) {
-    if (!line.material_id || !line.qty) continue
-    const { data: existing, error: fetchError } = await supabase
-      .from('inv_inventory')
-      .select('id, qty')
-      .eq('site_id', warehouseId)
-      .eq('material_id', line.material_id)
-      .maybeSingle()
-    if (fetchError) throw fetchError
-    if (existing) {
-      const newQty = (existing.qty ?? 0) + line.qty
-      const { error: updateError } = await supabase
-        .from('inv_inventory')
-        .update({ qty: newQty, uom_id: line.uom_id })
-        .eq('id', existing.id)
-      if (updateError) throw updateError
-    } else {
-      const { error: insertError } = await supabase.from('inv_inventory').insert({
-        site_id: warehouseId,
-        material_id: line.material_id,
-        qty: line.qty,
-        uom_id: line.uom_id,
-      })
-      if (insertError) throw insertError
-    }
-  }
-
-  const { error: statusError } = await supabase.from('inv_movements').update({ status: 'posted' }).eq('id', movementId)
-  if (statusError) throw statusError
 }
 
 watch(locale, () => {

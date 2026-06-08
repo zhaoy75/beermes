@@ -5,7 +5,8 @@ create or replace function public.domestic_removal_complete(
 )
 returns uuid
 language plpgsql
-security invoker
+security definer
+set search_path = public, mes, audit_internal, pg_temp
 as $$
 declare
   v_tenant uuid;
@@ -180,4 +181,4 @@ begin
   return v_movement_id;
 end;
 $$;
-comment on function public.domestic_removal_complete(uuid, uuid, text) is '{"version":1}';
+comment on function public.domestic_removal_complete(uuid, uuid, text) is '{"version":2}';

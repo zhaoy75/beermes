@@ -6,7 +6,7 @@
 SSH_USER="ubuntu"
 
 TEST_HOST="ec2-54-65-177-93.ap-northeast-1.compute.amazonaws.com"
-TEST_SSH_KEY="./craftbeer.pem"
+TEST_SSH_KEY="./test.pem"
 
 PROD_HOST="craftbeer.aierp.jp"
 PROD_SSH_KEY="./production.pem"

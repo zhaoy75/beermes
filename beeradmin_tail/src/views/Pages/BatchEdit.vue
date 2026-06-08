@@ -1467,7 +1467,6 @@ async function saveBatchAttributes(batchUuid: string, options: { enforceRequired
     throw new Error(batchSaveError.value || t('batch.edit.errors.attrInvalid'))
   }
 
-  const tenant = await ensureTenant()
   const toUpsert: Array<Record<string, any>> = []
   const toDelete: number[] = []
 
@@ -1475,9 +1474,6 @@ async function saveBatchAttributes(batchUuid: string, options: { enforceRequired
     if (isTaxLockedBatchAttr(field)) continue
 
     const base = {
-      tenant_id: tenant,
-      entity_type: 'batch',
-      entity_id: batchUuid,
       attr_id: field.attr_id,
       uom_id: field.uom_id ?? null,
     }
@@ -1510,23 +1506,12 @@ async function saveBatchAttributes(batchUuid: string, options: { enforceRequired
     toUpsert.push(row)
   }
 
-  if (toDelete.length) {
-    const { error } = await supabase
-      .from('entity_attr')
-      .delete()
-      .eq('tenant_id', tenant)
-      .eq('entity_type', 'batch')
-      .eq('entity_id', batchUuid)
-      .in('attr_id', toDelete)
-    if (error) throw error
-  }
-
-  if (toUpsert.length) {
-    const { error } = await supabase
-      .from('entity_attr')
-      .upsert(toUpsert, { onConflict: 'tenant_id,entity_type,entity_id,attr_id' })
-    if (error) throw error
-  }
+  const { error } = await supabase.rpc('batch_attr_save', {
+    p_batch_id: batchUuid,
+    p_attr_values: toUpsert,
+    p_delete_attr_ids: toDelete,
+  })
+  if (error) throw error
 }
 
 async function loadBatchOptions() {
@@ -2397,10 +2382,7 @@ async function deletePackingEvent(event: PackingEvent) {
     if (event.packing_type === 'filling') {
       await rollbackFillingPackingEvent(event)
     } else {
-      const { error } = await supabase
-        .from('inv_movements')
-        .update({ status: 'void' })
-        .eq('id', event.id)
+      const { error } = await supabase.rpc('movement_delete', { p_movement_id: event.id })
       if (error) throw error
     }
     await loadPackingEvents()

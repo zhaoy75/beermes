@@ -1511,7 +1511,7 @@ async function handleCreate(payload: BatchCreatePayload) {
         .eq('id', data)
       if (updateError) throw updateError
       await assignBatchAttrSets(data, tenant)
-      await saveCreateAttrValues(data, tenant, payload.attrValues)
+      await saveCreateAttrValues(data, payload.attrValues)
     }
     showCreate.value = false
     fetchBatches()
@@ -1546,7 +1546,7 @@ async function assignBatchAttrSets(batchId: string, tenant: string) {
   if (error) throw error
 }
 
-async function saveCreateAttrValues(batchId: string, tenant: string, attrValues: Record<string, unknown>) {
+async function saveCreateAttrValues(batchId: string, attrValues: Record<string, unknown>) {
   if (!attrFields.value.length) return
 
   const rows: Array<Record<string, any>> = []
@@ -1557,9 +1557,6 @@ async function saveCreateAttrValues(batchId: string, tenant: string, attrValues:
     if (isCreateAttrValueEmpty(value, dataType)) continue
 
     const row: Record<string, any> = {
-      tenant_id: tenant,
-      entity_type: 'batch',
-      entity_id: batchId,
       attr_id: field.attr_id,
       uom_id: field.uom_id ?? null,
     }
@@ -1584,9 +1581,11 @@ async function saveCreateAttrValues(batchId: string, tenant: string, attrValues:
 
   if (!rows.length) return
 
-  const { error } = await supabase
-    .from('entity_attr')
-    .upsert(rows, { onConflict: 'tenant_id,entity_type,entity_id,attr_id' })
+  const { error } = await supabase.rpc('batch_attr_save', {
+    p_batch_id: batchId,
+    p_attr_values: rows,
+    p_delete_attr_ids: [],
+  })
   if (error) throw error
 }
 

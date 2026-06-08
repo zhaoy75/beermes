@@ -80,18 +80,21 @@ CREATE INDEX IF NOT EXISTS ix_entity_attr_ref
 
 ALTER TABLE entity_attr ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS entity_attr_select_own_tenant ON entity_attr;
 CREATE POLICY entity_attr_select_own_tenant
 ON entity_attr
 FOR SELECT
 TO authenticated
 USING (tenant_id = app_current_tenant_id());
 
+DROP POLICY IF EXISTS entity_attr_insert_own_tenant ON entity_attr;
 CREATE POLICY entity_attr_insert_own_tenant
 ON entity_attr
 FOR INSERT
 TO authenticated
 WITH CHECK (tenant_id = app_current_tenant_id());
 
+DROP POLICY IF EXISTS entity_attr_update_own_tenant ON entity_attr;
 CREATE POLICY entity_attr_update_own_tenant
 ON entity_attr
 FOR UPDATE
@@ -99,11 +102,16 @@ TO authenticated
 USING (tenant_id = app_current_tenant_id())
 WITH CHECK (tenant_id = app_current_tenant_id());
 
+DROP POLICY IF EXISTS entity_attr_delete_own_tenant ON entity_attr;
 CREATE POLICY entity_attr_delete_own_tenant
 ON entity_attr
 FOR DELETE
 TO authenticated
 USING (tenant_id = app_current_tenant_id());
+
+REVOKE ALL ON TABLE public.entity_attr FROM anon;
+REVOKE ALL ON TABLE public.entity_attr FROM authenticated;
+GRANT SELECT ON TABLE public.entity_attr TO authenticated;
 
 -- ============================================================================
 -- entity_attr_set
@@ -142,18 +150,21 @@ CREATE INDEX IF NOT EXISTS ix_entity_attr_set_lookup
 
 ALTER TABLE entity_attr_set ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS entity_attr_set_select_own_tenant ON entity_attr_set;
 CREATE POLICY entity_attr_set_select_own_tenant
 ON entity_attr_set
 FOR SELECT
 TO authenticated
 USING (tenant_id = app_current_tenant_id());
 
+DROP POLICY IF EXISTS entity_attr_set_insert_own_tenant ON entity_attr_set;
 CREATE POLICY entity_attr_set_insert_own_tenant
 ON entity_attr_set
 FOR INSERT
 TO authenticated
 WITH CHECK (tenant_id = app_current_tenant_id());
 
+DROP POLICY IF EXISTS entity_attr_set_update_own_tenant ON entity_attr_set;
 CREATE POLICY entity_attr_set_update_own_tenant
 ON entity_attr_set
 FOR UPDATE
@@ -161,6 +172,7 @@ TO authenticated
 USING (tenant_id = app_current_tenant_id())
 WITH CHECK (tenant_id = app_current_tenant_id());
 
+DROP POLICY IF EXISTS entity_attr_set_delete_own_tenant ON entity_attr_set;
 CREATE POLICY entity_attr_set_delete_own_tenant
 ON entity_attr_set
 FOR DELETE

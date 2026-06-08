@@ -29,6 +29,8 @@ create table if not exists public.inv_movements (
   movement_at timestamptz not null default now(),
   src_site_id uuid references public.mst_sites(id),
   dest_site_id uuid references public.mst_sites(id),
+  address jsonb,
+  contact jsonb,
   external_ref text,                            -- supplier invoice, PO, SO, etc.
   reason text,
   meta jsonb default '{}'::jsonb,
@@ -37,6 +39,10 @@ create table if not exists public.inv_movements (
   created_at timestamptz default now(),
   unique (tenant_id, doc_no)
 );
+
+alter table public.inv_movements
+  add column if not exists address jsonb,
+  add column if not exists contact jsonb;
 
 create index if not exists idx_inv_mov_tenant_docno
   on public.inv_movements (tenant_id, doc_no);
@@ -56,19 +62,6 @@ for all
 using (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid)
 with check (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid);
 
-
-create or replace view public.v_sites as
-select
-  s.id,
-  s.tenant_id,
-  s.name,
-  t.code as site_type_code,
-  t.name as site_type_name,
-  s.parent_site_id,
-  s.address,
-  s.contact,
-  s.notes,
-  s.active,
-  s.created_at
-from public.mst_sites s
-left join public.mst_site_types t on t.id = s.site_type_id;
+revoke all on table public.inv_movements from anon;
+revoke all on table public.inv_movements from authenticated;
+grant select on table public.inv_movements to authenticated;

@@ -1,156 +1,100 @@
 # Current Task
 
 ## Goal
-- Implement the Business RPC audit log slice.
-- Keep the implementation direction small and explicit.
-- Use the durable audit foundation and controlled database functions from the grand design.
-- Do not use table-wired triggers in v1.
-- Do not use frontend audit logging.
+- Fix the requested hardening items from the full-system review:
+  - deploy guardrails for destructive SQL
+  - targeted RLS/grant tightening
+  - removal of demo Edge Function and weak Supabase auth defaults
 
 ## Scope
-- Add `public.audit_logs` DDL with RLS, indexes, and retention fields.
-- Add controlled audit write/list/purge SQL functions.
-- Add a non-PostgREST-exposed internal audit schema for DB RPC audit wrappers.
-- Record initial audit rows from backend-owned system-admin and tenant user-admin Edge Function actions.
-- Record audit rows from main backend-owned Business RPC actions.
-- Record audit rows for `create_batch_from_recipe`, which is the current UI batch creation RPC.
-- Record successful login audit rows through a backend-verified Edge Function.
-- Add a basic system-admin audit list UI wired to the list function.
-- Keep external/frontend code from creating audit rows directly.
+- Remove destructive `DROP TABLE` statements from checked-in inventory DDL files.
+- Add deploy-script checks that block high-risk SQL before execution or command export.
+- Harden `public.industry` permissions and RLS so app roles can read but not mutate it.
+- Tighten tenant-admin assertion logic to rely on tenant membership, not global/stale metadata.
+- Remove direct client execute access to the risky `_upsert_movement_lines` helper while keeping `movement_save` functional.
+- Disable/remove the unused `hello-world` Edge Function.
+- Harden Supabase auth defaults in local config.
+- Fix review findings from the first hardening pass:
+  - remove direct authenticated writes to `inv_inventory`
+  - make `inv_inventory` DDL tolerate older existing table shapes
+  - make SQL guard matching robust to repeated whitespace
 
 ## Non-Goals
-- Do not add table-wired triggers.
-- Do not add frontend audit logging.
-- Do not replace existing domain history or tax report snapshot records.
-- Do not log secrets, passwords, tokens, invite links, recovery links, or service-role data.
-- Do not add frontend audit logging.
-- Do not add table-wired triggers.
-- Do not instrument rollback helper RPCs outside the required `batch_delete_rollback_execute` command path in this slice.
-- Do not let frontend code call `audit_log_write` or insert audit rows directly.
+- Do not rotate leaked secrets in this pass.
+- Do not redesign all movement/inventory write flows.
+- Do not migrate existing production data.
+- Do not refactor unrelated SQL functions.
+- Do not change frontend UI behavior unless required by the targeted hardening.
 
 ## Affected Files
 - `specs/current-task.md`
-- `specs/audit-log-grand-design.md`
-- `DB/ddl/audit_logs.sql`
-- `DB/function/90_public.audit_log_write.sql`
-- `DB/function/91_public.audit_log_list.sql`
-- `DB/function/92_public.audit_log_purge_expired.sql`
-- `DB/function/93_audit_internal.record_business_event.sql`
-- `DB/function/10_public.batch_create.sql`
-- `DB/function/14_public.create_batch_from_recipe.sql`
-- `DB/function/11_public.batch_save.sql`
-- `DB/function/42_public.product_produce.sql`
-- `DB/function/43_public.product_filling.sql`
-- `DB/function/44_public.product_move.sql`
-- `DB/function/74_public.tax_report_generate.sql`
-- `DB/function/75_public.tax_report_set_status.sql`
-- `DB/function/83_public.tax_report_void.sql`
-- `DB/function/84_public.tax_report_delete_draft.sql`
-- `DB/function/85_public.batch_archive_or_delete.sql`
-- `DB/function/88_public.batch_delete_rollback_execute.sql`
-- `supabase/supabase/functions/system-admin-action/index.ts`
-- `supabase/supabase/functions/user-admin-action/index.ts`
-- `supabase/supabase/functions/auth-audit/index.ts`
-- `beeradmin_tail/src/stores/auth.ts`
-- `beeradmin_tail/src/modules/system-admin/services/systemAdminService.ts`
-- `beeradmin_tail/src/modules/system-admin/pages/SystemAdminAuditPage.vue`
-- `beeradmin_tail/src/locales/en.json`
-- `beeradmin_tail/src/locales/ja.json`
+- `scripts/deploy_remote.sh`
+- `scripts/sql_deploy_local.sh`
+- `scripts/export_sql_deploy_commands.sh`
+- `DB/ddl/lot.sql`
+- `DB/ddl/inv_inventory.sql`
+- `DB/ddl/taxreport.sql`
+- `DB/ddl/industry.sql`
+- `DB/ddl/industory.sql`
+- `DB/function/04_public._assert_tenant_admin.sql`
+- `DB/function/07_public._upsert_movement_lines.sql`
+- `DB/function/31_public.movement_save.sql`
+- `supabase/supabase/config.toml`
+- `supabase/supabase/functions/hello-world/index.ts`
+- `supabase/supabase/functions/hello-world/deno.json`
 
 ## Data Model / API Changes
-- Add a new dedicated audit-log table with durable typed columns, controlled JSON extension fields, and retention controls.
-- Add SQL functions:
-  - `public.audit_log_write(jsonb)`
-  - `public.audit_log_list(jsonb)`
-  - `public.audit_log_purge_expired(integer)`
-- Keep `audit_log_write` and purge execution unavailable to `public`, `anon`, and `authenticated`.
-- Allow listing through backend authorization only.
-- Edge Function audit calls use service-role backend context and ignore audit write failures.
-- Business RPC audit calls use `audit_internal.record_business_event(jsonb)` so `public.audit_log_write(jsonb)` remains unavailable to normal authenticated clients.
-- Business RPC audit failures are ignored and must not affect the business mutation result.
-- Login audit calls use a backend Edge Function that verifies the bearer session before writing `auth.login`.
-- Login audit failures are ignored and must not block successful sign-in.
+- `public.industry` remains readable to `anon` and `authenticated`, but write privileges are revoked from app roles.
+- `public._assert_tenant_admin()` no longer treats global JWT `role` / `is_admin` metadata as tenant-admin authority.
+- `public._upsert_movement_lines(uuid, jsonb)` is no longer executable by `public`, `anon`, or `authenticated`; `public.movement_save(uuid, jsonb)` performs its line replacement internally.
+- Supabase `hello-world` is removed from active function configuration.
 
 ## Validation Plan
-- Confirm SQL functions follow `docs/db/stored-function-versioning.md`.
-- Confirm timestamp/date handling follows `docs/domain/date-and-time.md`.
-- Confirm table-wired triggers and frontend audit logging are still excluded.
-- Run frontend lint/type-check where affected.
+- Run `bash -n` for changed shell scripts.
+- Run deploy-script dry-run/help paths where feasible without remote access.
+- Confirm destructive SQL guard detects blocked patterns.
 - Run `git diff --check`.
+- Run frontend type-check/build if frontend config changes require it.
 
 ## Planned File Changes
-- Update this spec from design-only to implementation scope.
-- Add SQL DDL/functions for the audit foundation.
-- Add `audit_internal.record_business_event(jsonb)` for non-PostgREST-exposed Business RPC audit writes.
-- Add best-effort audit writes to main Business RPC functions:
-  - `product_produce`
-  - `product_filling`
-  - `product_move`
-  - `batch_create`
-  - `create_batch_from_recipe`
-  - `batch_save`
-  - `batch_archive_or_delete`
-  - `batch_delete_rollback_execute`
-  - `tax_report_generate`
-  - `tax_report_set_status`
-  - `tax_report_void`
-  - `tax_report_delete_draft`
-- Add best-effort audit writes to `system-admin-action` and `user-admin-action`.
-- Add a backend-verified `auth-audit` Edge Function and call it after successful sign-in.
-- Replace the system-admin audit placeholder with a functional list view.
-- Add system-admin service and locale entries for audit list display.
+- Replace this spec with the targeted hardening scope.
+- Remove destructive table drops from inventory DDL.
+- Add a shared high-risk SQL pattern check to deploy scripts.
+- Harden `industry` RLS/grants in both current and typo-named DDL files.
+- Patch `_assert_tenant_admin`, `_upsert_movement_lines`, and `movement_save`.
+- Disable/remove `hello-world` and harden auth settings.
+- Tighten `inv_inventory` app-role grants and RLS to read-only for app users.
+- Add `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` compatibility clauses for `inv_inventory`.
+- Normalize SQL guard whitespace before high-risk pattern checks.
 
 ## Final Decisions
-- Implement a new `public.audit_logs` table and keep it independent from older operation-log designs.
-- Use a durable single-table audit schema with event versioning, actor/tenant snapshots, target fields, request fields, before/after/change summaries, and retention fields.
-- Use explicit audit writes only at DB RPC, Edge Function, or system-maintenance boundaries.
-- Make `public.audit_log_write(jsonb)` trusted-backend-only; do not expose it to normal authenticated clients.
-- Do not grant the audit write helper to `authenticated` to support existing `security invoker` RPCs.
-- Create `audit_internal` as the non-PostgREST-exposed schema reserved for future DB RPC audit wrappers.
-- Restrict audit purge execution to scheduled maintenance and trusted backend roles.
-- Require tenant-affecting audit rows to keep `tenant_id`.
-- Make audit recording fail-open in Edge Functions: audit write errors are logged to operational logs and ignored for business success.
-- Make `cross_tenant` and `platform` audit rows system-admin-only; tenant admins see only tenant-scoped rows for their own tenant.
-- Require recursive, case-insensitive sensitive-key checks in `audit_log_write`.
-- Wire first audit producers from `system-admin-action` and `user-admin-action`.
-- Wire the existing system-admin audit page to `public.audit_log_list(jsonb)`.
-- Add `audit_internal.record_business_event(jsonb)` as the internal Business RPC audit wrapper.
-- Make Business RPC audit recording fully fail-open: audit exceptions are swallowed and never returned to the RPC caller.
-- Record Business RPC audit rows only after successful mutations; validation failures, blocked plans, plan changes, and idempotent existing-result returns do not create success audit rows.
-- Use compact, explicit Business RPC payloads instead of raw request JSON.
-- Record product produce/filling/move actions with JST business dates and movement targets.
-- Record batch create/update/delete and delete-rollback execution at the command boundary.
-- Record `create_batch_from_recipe` as a batch create action because the batch UI uses that RPC.
-- Record tax report create/modify/status/delete/void actions with tax-report business periods.
-- Record successful login as `auth.login` through a backend-owned Edge Function after the session is verified.
-- Keep login audit best-effort; a failed audit write must not make login fail.
-- Dedupe login audit rows by verified Supabase session id when the JWT carries one.
-- Keep the login audit Edge Function backend-owned: it verifies the bearer token, derives actor/tenant context server-side, and calls `audit_log_write` with the service role.
-- Do not use table-wired triggers in v1.
-- Do not use frontend audit logging.
-- Use operational `timestamptz` audit timestamps and JST-aware UI/date-range filtering.
-- Retain audit logs for 400 days by default unless compliance later requires another value.
+- Removed destructive `DROP TABLE` statements from `lot` and `inv_inventory` DDL.
+- Made `inv_inventory` DDL idempotent for existing foreign-key constraints.
+- Added SQL deploy guard checks to the remote deploy script, local SQL deploy script, and SQL command exporter.
+- The guard blocks non-temp `DROP TABLE`, `DROP ... CASCADE`, `DISABLE ROW LEVEL SECURITY`, and `GRANT ALL` to `anon` / `authenticated`.
+- Hardened `public.industry` as read-only for app roles with explicit select RLS.
+- Kept `inv_inventory` authenticated write privileges explicit rather than `GRANT ALL`; a full inventory-write RPC migration remains out of scope.
+- Removed authenticated write privileges from `inv_inventory`; app roles now have read-only table access.
+- Updated both `inv_inventory.sql` and the duplicate `taxreport.sql` inventory policy definition to use select-only RLS.
+- Added compatibility columns to `inv_inventory.sql` so an older existing table can gain `lot_id` and other expected columns before constraints are checked.
+- Removed global/stale JWT metadata fallback from `public._assert_tenant_admin()`.
+- Revoked normal client execute access from `public._upsert_movement_lines(uuid, jsonb)`.
+- Inlined movement-line replacement into `public.movement_save(uuid, jsonb)` so that RPC continues to work after helper revoke.
+- Removed active `hello-world` Edge Function configuration and deleted the demo function files.
+- Hardened Supabase auth defaults to minimum password length 8, mixed lower/upper/digit requirements, email confirmations enabled, secure password change enabled, and slower email resend frequency.
+- Removed commented real SMTP credential values from Supabase config.
+- Normalized SQL guard whitespace before matching so repeated spaces and tabs do not bypass the high-risk checks.
 
 ## Validation Results
-- Business RPC SQL functions include stored-function version comments.
-- Changed Business RPC SQL files were parsed by PostgreSQL through a rollback-only local `psql` transaction: passed.
-- `create_batch_from_recipe` SQL was parsed by PostgreSQL through a rollback-only local `psql` transaction: passed.
-- `auth-audit` Edge Function TypeScript transpile check with the local TypeScript compiler: passed.
-- SQL functions include stored-function version comments.
-- SQL grants keep `audit_log_write` and `audit_log_purge_expired` unavailable to `public`, `anon`, and `authenticated`.
-- `audit_log_list` is executable by authenticated users but enforces system-admin or tenant owner/admin access.
-- Tenant-admin visibility is limited to `tenant_scope = 'tenant'` and first-class matching `tenant_id`.
-- Edge Function audit recording is fail-open and does not expose audit writing to frontend code.
-- Business RPC audit recording is fail-open and does not expose `public.audit_log_write(jsonb)` to normal authenticated clients.
-- Current task spec, audit grand design, and touched implementation files do not reference the deleted old operation-log DB files/functions.
+- `bash -n scripts/deploy_remote.sh`: passed.
+- `bash -n scripts/sql_deploy_local.sh`: passed.
+- `bash -n scripts/export_sql_deploy_commands.sh`: passed.
+- `scripts/sql_deploy_local.sh --dry-run HEAD`: passed and listed the changed SQL files without executing them.
+- Manual guard check for `DROP TABLE public.foo;`: returned `blocked`.
+- Manual guard check for `DROP   TABLE public.foo;`: returned `blocked`.
+- `supabase/supabase/config.toml` parsed with Python `tomllib`: passed.
+- Changed SQL files parsed through local PostgreSQL in rollback-only transactions: passed.
 - `npm run type-check` in `beeradmin_tail`: passed.
-- Targeted ESLint for `beeradmin_tail/src/stores/auth.ts`: passed.
-- Read-only `npx eslint .` in `beeradmin_tail`: failed on existing unrelated frontend lint errors outside this SQL-only change.
-- Targeted ESLint for changed system-admin frontend files: passed.
-- Locale JSON parse for `en.json` and `ja.json`: passed.
-- `npm run build-only -- --mode test` in `beeradmin_tail`: passed.
+- `npm run build-only -- --mode test` in `beeradmin_tail`: passed, with existing large chunk warnings.
+- `npx eslint .` in `beeradmin_tail`: failed on existing unrelated lint errors.
 - `git diff --check`: passed.
-- `supabase db lint --local --schema public,audit_internal`: completed against the running local DB and reported existing unrelated DB issues.
-- `deno check` for Edge Functions was not run because `deno` is not installed in this environment.
-- Edge Function TypeScript transpile check with the local TypeScript compiler: passed.
-- Changed SQL was not persisted to the local DB; the SQL validation transaction was rolled back.

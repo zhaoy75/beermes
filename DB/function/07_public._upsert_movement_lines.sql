@@ -59,4 +59,9 @@ begin
   end loop;
 end;
 $$;
-comment on function public._upsert_movement_lines(uuid, jsonb) is '{"version":1}';
+comment on function public._upsert_movement_lines(uuid, jsonb) is '{"version":2}';
+
+revoke all on function public._upsert_movement_lines(uuid, jsonb) from public;
+revoke execute on function public._upsert_movement_lines(uuid, jsonb) from anon;
+revoke execute on function public._upsert_movement_lines(uuid, jsonb) from authenticated;
+grant execute on function public._upsert_movement_lines(uuid, jsonb) to service_role;

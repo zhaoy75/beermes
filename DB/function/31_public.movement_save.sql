@@ -8,6 +8,7 @@ security invoker
 as $$
 declare
   v_tenant uuid;
+  v_line jsonb;
 begin
   if p_movement_id is null then
     raise exception 'p_movement_id is required';
@@ -34,11 +35,40 @@ begin
     raise exception 'Movement not found: %', p_movement_id;
   end if;
 
-  if jsonb_typeof(p_doc -> 'lines') = 'array' then
-    perform public._upsert_movement_lines(p_movement_id, p_doc -> 'lines');
+  if p_doc ? 'lines' then
+    if jsonb_typeof(p_doc -> 'lines') <> 'array' then
+      raise exception 'p_doc.lines must be a JSON array';
+    end if;
+
+    delete from public.inv_movement_lines l
+    where l.tenant_id = v_tenant
+      and l.movement_id = p_movement_id;
+
+    for v_line in select value from jsonb_array_elements(p_doc -> 'lines')
+    loop
+      insert into public.inv_movement_lines (
+        tenant_id, movement_id, line_no,
+        material_id, package_id, batch_id, lot_id,
+        qty, unit, tax_rate, uom_id, notes, meta
+      ) values (
+        v_tenant,
+        p_movement_id,
+        coalesce((v_line ->> 'line_no')::int, 0),
+        nullif(v_line ->> 'material_id', '')::uuid,
+        nullif(v_line ->> 'package_id', '')::uuid,
+        nullif(v_line ->> 'batch_id', '')::uuid,
+        nullif(v_line ->> 'lot_id', '')::uuid,
+        coalesce((v_line ->> 'qty')::numeric, 0),
+        nullif(btrim(coalesce(v_line ->> 'unit', '')), '')::numeric,
+        nullif(btrim(coalesce(v_line ->> 'tax_rate', v_line -> 'meta' ->> 'tax_rate', '')), '')::numeric,
+        (v_line ->> 'uom_id')::uuid,
+        v_line ->> 'notes',
+        coalesce(v_line -> 'meta', '{}'::jsonb)
+      );
+    end loop;
   end if;
 
   return p_movement_id;
 end;
 $$;
-comment on function public.movement_save(uuid, jsonb) is '{"version":1}';
+comment on function public.movement_save(uuid, jsonb) is '{"version":2}';

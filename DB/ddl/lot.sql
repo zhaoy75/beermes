@@ -1,5 +1,3 @@
-drop table if exists public.lot cascade;
-
 create table if not exists public.lot (
   id                uuid primary key default gen_random_uuid(),
   tenant_id         uuid not null,
@@ -23,7 +21,7 @@ create table if not exists public.lot (
   notes             text null,
 
   created_at        timestamptz default now(),
-  updated_at        timestamptz default now(),
+  updated_at        timestamptz default now()
 
 );
 

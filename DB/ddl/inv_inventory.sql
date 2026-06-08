@@ -1,10 +1,6 @@
 -- public.inv_inventory definition
 
--- Drop table
-
-DROP TABLE public.inv_inventory;
-
-CREATE TABLE public.inv_inventory (
+CREATE TABLE IF NOT EXISTS public.inv_inventory (
 	id uuid DEFAULT gen_random_uuid() NOT NULL,
 	tenant_id uuid NOT NULL,
 
@@ -17,6 +13,23 @@ CREATE TABLE public.inv_inventory (
 	CONSTRAINT inv_inventory_pkey PRIMARY KEY (id)
 );
 
+ALTER TABLE public.inv_inventory
+  ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid(),
+  ADD COLUMN IF NOT EXISTS tenant_id uuid,
+  ADD COLUMN IF NOT EXISTS site_id uuid,
+  ADD COLUMN IF NOT EXISTS lot_id uuid,
+  ADD COLUMN IF NOT EXISTS qty numeric DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS uom_id uuid,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
+
+UPDATE public.inv_inventory
+   SET id = gen_random_uuid()
+ WHERE id IS NULL;
+
+UPDATE public.inv_inventory
+   SET qty = 0
+ WHERE qty IS NULL;
+
 
 
 -- Permissions
@@ -25,15 +38,37 @@ alter table inv_inventory
 
 ALTER TABLE public.inv_inventory OWNER TO postgres;
 GRANT ALL ON TABLE public.inv_inventory TO postgres;
-GRANT ALL ON TABLE public.inv_inventory TO anon;
-GRANT ALL ON TABLE public.inv_inventory TO authenticated;
+REVOKE ALL ON TABLE public.inv_inventory FROM anon;
+REVOKE ALL ON TABLE public.inv_inventory FROM authenticated;
+GRANT SELECT ON TABLE public.inv_inventory TO anon;
+GRANT SELECT ON TABLE public.inv_inventory TO authenticated;
 GRANT ALL ON TABLE public.inv_inventory TO service_role;
 
 
 -- public.inv_inventory foreign keys
 
-ALTER TABLE public.inv_inventory ADD CONSTRAINT inv_inventory_lot_id_fkey FOREIGN KEY (lot_id) REFERENCES public.lot(id);
-ALTER TABLE public.inv_inventory ADD CONSTRAINT inv_inventory_uom_id_fkey FOREIGN KEY (uom_id) REFERENCES public.mst_uom(id);
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'inv_inventory_lot_id_fkey'
+      and conrelid = 'public.inv_inventory'::regclass
+  ) then
+    alter table public.inv_inventory
+      add constraint inv_inventory_lot_id_fkey foreign key (lot_id) references public.lot(id);
+  end if;
+
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'inv_inventory_uom_id_fkey'
+      and conrelid = 'public.inv_inventory'::regclass
+  ) then
+    alter table public.inv_inventory
+      add constraint inv_inventory_uom_id_fkey foreign key (uom_id) references public.mst_uom(id);
+  end if;
+end $$;
 
 
 
@@ -46,11 +81,12 @@ alter table inv_inventory   enable row level security;
 -- Inventory
 
 drop policy if exists "inv_inventory_tenant_all" on inv_inventory;
-create policy "inv_inventory_tenant_all"
+drop policy if exists "inv_inventory_tenant_select" on inv_inventory;
+create policy "inv_inventory_tenant_select"
   on inv_inventory
-  for all
-  using (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid)
-  with check (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid);
+  for select
+  to authenticated
+  using (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid);
 
 
 -- Enforce: inv_inventory only stores lots for sites whose site_type inventory_count_flg is true.

@@ -33,6 +33,51 @@ quote() {
   printf "'"
 }
 
+check_sql_file_safety() {
+  local sql_file=$1
+  local blocked=0
+  local line
+  local lower_line
+
+  while IFS= read -r line || [[ -n $line ]]; do
+    lower_line=$(printf "%s" "$line" | tr '[:upper:]' '[:lower:]' | sed 's/[[:space:]][[:space:]]*/ /g')
+    if [[ $lower_line =~ ^[[:space:]]*-- ]]; then
+      continue
+    fi
+    if [[ $lower_line == *"drop table"* && $lower_line != *"pg_temp"* ]]; then
+      printf "error: high-risk SQL blocked in %s: DROP TABLE\n" "$sql_file" >&2
+      blocked=1
+    fi
+    if [[ $lower_line == *"drop "*"cascade"* ]]; then
+      printf "error: high-risk SQL blocked in %s: DROP ... CASCADE\n" "$sql_file" >&2
+      blocked=1
+    fi
+    if [[ $lower_line == *"disable row level security"* ]]; then
+      printf "error: high-risk SQL blocked in %s: DISABLE ROW LEVEL SECURITY\n" "$sql_file" >&2
+      blocked=1
+    fi
+    if [[ $lower_line == *"grant all"* && ($lower_line == *" to anon"* || $lower_line == *" to authenticated"*) ]]; then
+      printf "error: high-risk SQL blocked in %s: GRANT ALL to app role\n" "$sql_file" >&2
+      blocked=1
+    fi
+  done < "$sql_file"
+
+  return "$blocked"
+}
+
+check_sql_files_safety() {
+  local blocked=0
+  local sql_file
+  while IFS= read -r sql_file; do
+    [[ -z $sql_file ]] && continue
+    check_sql_file_safety "$sql_file" || blocked=1
+  done <<< "$sql_files"
+  if [[ $blocked == 1 ]]; then
+    printf "error: SQL deploy blocked. Replace destructive DDL with migrations or run manually after review.\n" >&2
+    exit 1
+  fi
+}
+
 dry_run=${DRY_RUN:-"0"}
 
 while [[ $# -gt 0 ]]; do
@@ -94,6 +139,8 @@ if [[ -z $sql_files ]]; then
   printf "# No changed SQL files found since %s\n" "$base_hash"
   exit 0
 fi
+
+check_sql_files_safety
 
 printf "# SQL files changed since %s\n" "$base_hash"
 printf "%s\n" "$sql_files" | sed 's/^/# - /'

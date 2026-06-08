@@ -50,6 +50,17 @@ EXECUTE FUNCTION set_updated_at();
 
 ALTER TABLE public.industry OWNER TO postgres;
 GRANT ALL ON TABLE public.industry TO postgres;
-GRANT ALL ON TABLE public.industry TO anon;
-GRANT ALL ON TABLE public.industry TO authenticated;
+ALTER TABLE public.industry ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS industry_select_all ON public.industry;
+CREATE POLICY industry_select_all
+ON public.industry
+FOR SELECT
+TO anon, authenticated
+USING (true);
+
+REVOKE ALL ON TABLE public.industry FROM anon;
+REVOKE ALL ON TABLE public.industry FROM authenticated;
+GRANT SELECT ON TABLE public.industry TO anon;
+GRANT SELECT ON TABLE public.industry TO authenticated;
 GRANT ALL ON TABLE public.industry TO service_role;

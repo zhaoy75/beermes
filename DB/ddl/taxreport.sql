@@ -400,8 +400,9 @@ alter table inv_inventory
 alter table inv_inventory   enable row level security;
 
 drop policy if exists "inv_inventory_tenant_all" on inv_inventory;
-create policy "inv_inventory_tenant_all"
+drop policy if exists "inv_inventory_tenant_select" on inv_inventory;
+create policy "inv_inventory_tenant_select"
   on inv_inventory
-  for all
-  using (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid)
-  with check (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid);
+  for select
+  to authenticated
+  using (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid);

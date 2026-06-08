@@ -125,6 +125,52 @@ print_prefixed_list() {
   done
 }
 
+check_sql_file_safety() {
+  local sql_file=$1
+  local path=$2
+  local blocked=0
+  local line
+  local lower_line
+
+  while IFS= read -r line || [[ -n $line ]]; do
+    lower_line=$(printf "%s" "$line" | tr '[:upper:]' '[:lower:]' | sed 's/[[:space:]][[:space:]]*/ /g')
+    if [[ $lower_line =~ ^[[:space:]]*-- ]]; then
+      continue
+    fi
+    if [[ $lower_line == *"drop table"* && $lower_line != *"pg_temp"* ]]; then
+      printf "error: high-risk SQL blocked in %s: DROP TABLE\n" "$sql_file" >&2
+      blocked=1
+    fi
+    if [[ $lower_line == *"drop "*"cascade"* ]]; then
+      printf "error: high-risk SQL blocked in %s: DROP ... CASCADE\n" "$sql_file" >&2
+      blocked=1
+    fi
+    if [[ $lower_line == *"disable row level security"* ]]; then
+      printf "error: high-risk SQL blocked in %s: DISABLE ROW LEVEL SECURITY\n" "$sql_file" >&2
+      blocked=1
+    fi
+    if [[ $lower_line == *"grant all"* && ($lower_line == *" to anon"* || $lower_line == *" to authenticated"*) ]]; then
+      printf "error: high-risk SQL blocked in %s: GRANT ALL to app role\n" "$sql_file" >&2
+      blocked=1
+    fi
+  done < "$path"
+
+  return "$blocked"
+}
+
+check_sql_files_safety() {
+  local sql_file
+  local blocked=0
+  for sql_file in "$@"; do
+    [[ -z $sql_file ]] && continue
+    check_sql_file_safety "$sql_file" "$deploy_source_dir/$sql_file" || blocked=1
+  done
+  if [[ $blocked == 1 ]]; then
+    printf "error: SQL deploy blocked. Replace destructive DDL with migrations or run manually after review.\n" >&2
+    exit 1
+  fi
+}
+
 resolve_remote_current_version() {
   local remote_command
   remote_command="if [ -f $(quote "$remote_version_file") ]; then awk '/\"status\"[[:space:]]*:[[:space:]]*\"success\"/ { line = \$0 } END { if (line != \"\") print line }' $(quote "$remote_version_file") | sed -n 's/.*\"target\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p'; fi"
@@ -274,6 +320,7 @@ db_container=${DB_CONTAINER:-supabase-db}
 db_user=${DB_USER:-postgres}
 db_name=${DB_NAME:-postgres}
 run_npm_ci=${RUN_NPM_CI:-1}
+deploy_source_dir=$repo_root
 
 if [[ -z $host ]]; then
   printf "error: no host configured for env %s\n" "$env_name" >&2
@@ -329,6 +376,10 @@ while IFS= read -r file; do
   sql_files+=("$file")
 done < <(git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- '*.sql' '*.SQL')
 
+if [[ ${#sql_files[@]} -gt 0 ]]; then
+  check_sql_files_safety "${sql_files[@]}"
+fi
+
 edge_function_files=()
 while IFS= read -r file; do
   [[ -z $file ]] && continue
@@ -379,7 +430,6 @@ functions_backup_path=""
 if [[ ${#edge_function_files[@]} -gt 0 ]]; then
   functions_backup_path="${backup_dir}/functions_${current_short}.tgz"
 fi
-deploy_source_dir=$repo_root
 
 printf "# Deploy target\n"
 printf "# - env: %s\n" "$env_name"

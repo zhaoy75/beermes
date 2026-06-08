@@ -129,7 +129,7 @@ export const useAuthStore = defineStore('auth', {
           clearCurrentTenantContextCache()
           applySession(this, data.session)
           await this.loadSelectedTenantMetadata()
-          await this.loadRuleengineLabelsIfAuthed(true)
+          await this.loadRuleengineLabelsIfAuthed()
           return data.session
         })().finally(() => {
           refreshSessionPromise = null
@@ -260,7 +260,7 @@ export const useAuthStore = defineStore('auth', {
       applySession(this, session)
       await this.validateSelectedTenantContext()
       await recordLoginAudit()
-      await this.loadRuleengineLabelsIfAuthed(true)
+      await this.loadRuleengineLabelsIfAuthed()
       return data
     },
 
@@ -281,7 +281,7 @@ export const useAuthStore = defineStore('auth', {
           applySession(this, data.session)
           await this.validateSelectedTenantContext()
           await this.loadSelectedTenantMetadata()
-          await this.loadRuleengineLabelsIfAuthed(true)
+          await this.loadRuleengineLabelsIfAuthed()
 
           // Keep Pinia in sync on auth events (token refresh, sign-in, sign-out)
           if (!authListenerSet) {

@@ -28,6 +28,8 @@
   - remove unrelated site-table statements from `inv_movement_lines.sql` so it can run without `mst_site_types`
   - remove unrelated `v_sites` creation from `inv_movements.sql` so it can run without `mst_site_types`
   - dedupe repeated frontend auth/tenant initialization calls that trigger duplicate `/auth/v1/user`, `/auth/v1/token`, `/rest/v1/tenants`, and `set-tenant` requests
+  - dedupe repeated current-user membership role checks that trigger duplicate `/rest/v1/tenant_members` requests
+  - cache `ruleengine_get_ui_labels` results by selected tenant and dedupe concurrent `/rest/v1/rpc/ruleengine_get_ui_labels` requests
 
 ## Non-Goals
 - Do not implement batch, packing, finished-product movement, rollback, or tax-report transactional hardening in this pass.
@@ -70,6 +72,8 @@
 - `beeradmin_tail/src/guards/systemAdminGuard.ts`
 - `beeradmin_tail/src/components/layout/AppSidebar.vue`
 - frontend pages and composables that previously called `supabase.auth.getUser()` only to resolve tenant/user context
+- frontend role-check callers that query the current user's `tenant_members.role`
+- `beeradmin_tail/src/stores/ruleengineLabels.ts`
 - `beeradmin_tail/src/views/Auth/AcceptInvite.vue`
 - `DB/function/95_public.transactional_rpc_security_hardening.sql`
 
@@ -106,6 +110,8 @@
 - Add shared cached/in-flight auth and tenant-context resolvers for bootstrap, token refresh, tenant metadata, `set-tenant`, and current-user context.
 - Replace duplicated mount-time `auth.getUser()` calls in guards/layout/workflow pages with the shared tenant context resolver.
 - Convert remaining non-sensitive tenant/user-context `auth.getUser()` page helpers to the shared resolver; keep credential-sensitive password-change lookup direct.
+- Add a shared cached/in-flight current-user membership-role resolver and replace duplicate role-check-only `tenant_members` queries with it.
+- Add a tenant-keyed cached/in-flight ruleengine UI-label resolver and stop forcing reloads during normal auth refresh/bootstrap paths.
 - Convert `movement_save` to security-definer execution with a fixed search path.
 - Update the underlying function source files for existing transactional RPCs to declare security-definer execution directly.
 - Carry supported `SiteMovement` address/contact JSON through movement create/save RPCs.
@@ -169,7 +175,19 @@
   - fallback, selected-tenant, and clear-tenant `set-tenant` calls now share in-flight requests where the request body is equivalent
   - current tenant/user context now resolves through a shared cached resolver; all non-sensitive direct page/layout/guard `auth.getUser()` callers were converted to use it
   - `ChangePassword` intentionally keeps its direct `auth.getUser()` call because it needs a fresh current email before password reauthentication
+- Fixed duplicate current-user `tenant_members` role checks:
+  - added a shared cached/in-flight current-user membership resolver in `tenantContext`
+  - route validation, tenant-admin helpers, sidebar user-menu visibility, batch-list admin flags, and tax-report override checks now reuse the same role lookup
+  - remaining direct `tenant_members` queries are feature-data reads: favorites metadata, user-management member lists, and system-admin tenant/member summaries
+- Fixed duplicate `ruleengine_get_ui_labels` RPC calls:
+  - ruleengine UI labels now use a tenant-keyed cache with shared in-flight requests in `ruleengineLabels`
+  - normal auth refresh, sign-in, and bootstrap paths no longer force reload labels when the selected tenant already has cached labels
+  - explicit `force: true` remains available for future manual/admin refresh behavior
 - Validation results:
+  - `npm run type-check` passed after the ruleengine label cache edits
+  - targeted ESLint passed for `src/stores/ruleengineLabels.ts` and `src/stores/auth.ts`
+  - `npm run type-check` passed after the `tenant_members` role-check dedupe edits
+  - targeted ESLint passed for the `tenant_members` role-check dedupe changed files
   - `npm run type-check` passed after the auth/tenant dedupe edits
   - targeted ESLint passed for all auth/tenant dedupe changed frontend files
   - `npm run type-check` passed after the final edits

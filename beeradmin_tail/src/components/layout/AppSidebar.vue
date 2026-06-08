@@ -305,9 +305,11 @@ import type { Component } from 'vue'
 import { useRoute } from "vue-router";
 import { useI18n } from 'vue-i18n'
 import { DEVELOPMENT_MODE_ENABLED } from '@/lib/devMode'
-import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/stores/auth'
-import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
+import {
+  getCurrentTenantContext,
+  getCurrentTenantMembership,
+} from '@/modules/tenant/services/tenantContext'
 import {
   Beer,
   BookOpenText,
@@ -381,17 +383,7 @@ const loadUserManagementVisibility = async () => {
       return
     }
 
-    const { data: membership, error: memErr } = await supabase
-      .from('tenant_members')
-      .select('role')
-      .eq('tenant_id', ctx.tenantId)
-      .eq('user_id', ctx.userId)
-      .maybeSingle()
-    if (memErr || !membership) {
-      canSeeUsers.value = false
-      return
-    }
-    canSeeUsers.value = membership.role === 'owner' || membership.role === 'admin'
+    canSeeUsers.value = (await getCurrentTenantMembership()).isTenantAdmin
   } catch {
     canSeeUsers.value = false
   }

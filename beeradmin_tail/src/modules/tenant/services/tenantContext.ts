@@ -21,12 +21,24 @@ export type TenantContextValidation = TenantContext & {
   reason: 'ok' | 'missing_user' | 'missing_tenant' | 'stale_tenant' | 'tenant_not_found'
 }
 
+export type TenantMembershipContext = {
+  userId: string
+  tenantId: string
+  role: TenantRole | null
+  isMember: boolean
+  isTenantAdmin: boolean
+}
+
 let tenantContextCache: TenantContext | null = null
 let tenantContextPromise: Promise<TenantContext> | null = null
+const tenantMembershipCache = new Map<string, TenantMembershipContext>()
+const tenantMembershipPromises = new Map<string, Promise<TenantMembershipContext>>()
 
 export function clearCurrentTenantContextCache() {
   tenantContextCache = null
   tenantContextPromise = null
+  tenantMembershipCache.clear()
+  tenantMembershipPromises.clear()
 }
 
 export async function getCurrentTenantContext(options: { force?: boolean } = {}) {
@@ -74,6 +86,60 @@ async function resolveCurrentTenantContext() {
   }
 }
 
+export async function getCurrentTenantMembership(options: { force?: boolean } = {}) {
+  const ctx = await getCurrentTenantContext(options)
+  if (!ctx.tenantId) {
+    return {
+      userId: ctx.userId,
+      tenantId: '',
+      role: null,
+      isMember: false,
+      isTenantAdmin: false,
+    }
+  }
+
+  const key = `${ctx.tenantId}:${ctx.userId}`
+  if (!options.force) {
+    const cached = tenantMembershipCache.get(key)
+    if (cached) return cached
+    const pending = tenantMembershipPromises.get(key)
+    if (pending) return pending
+  }
+
+  const request = resolveCurrentTenantMembership(ctx.userId, ctx.tenantId)
+    .then((membership) => {
+      tenantMembershipCache.set(key, membership)
+      return membership
+    })
+    .finally(() => {
+      tenantMembershipPromises.delete(key)
+    })
+
+  tenantMembershipPromises.set(key, request)
+  return request
+}
+
+async function resolveCurrentTenantMembership(userId: string, tenantId: string) {
+  const { data, error } = await supabase
+    .from('tenant_members')
+    .select('role')
+    .eq('tenant_id', tenantId)
+    .eq('user_id', userId)
+    .maybeSingle()
+
+  const role = !error && typeof data?.role === 'string'
+    ? data.role as TenantRole
+    : null
+
+  return {
+    userId,
+    tenantId,
+    role,
+    isMember: Boolean(role),
+    isTenantAdmin: role === 'owner' || role === 'admin',
+  }
+}
+
 export async function validateSelectedTenantContext(options: { requireTenant?: boolean } = {}) {
   let ctx: TenantContext
   try {
@@ -116,15 +182,8 @@ export async function validateSelectedTenantContext(options: { requireTenant?: b
     }
   }
 
-  const { data: membership, error: memberError } = await supabase
-    .from('tenant_members')
-    .select('role')
-    .eq('tenant_id', tenantId)
-    .eq('user_id', userId)
-    .maybeSingle()
-
-  if (!memberError && membership) {
-    const role = membership.role as TenantRole
+  const membership = await getCurrentTenantMembership()
+  if (membership.isMember) {
     return {
       valid: true,
       userId,
@@ -137,7 +196,7 @@ export async function validateSelectedTenantContext(options: { requireTenant?: b
       isAppAdmin: ctx.isAppAdmin,
       isUserAdmin: ctx.isUserAdmin,
       isMember: true,
-      isTenantAdmin: role === 'owner' || role === 'admin',
+      isTenantAdmin: membership.isTenantAdmin,
       reason: 'ok' as const,
     }
   }
@@ -191,13 +250,5 @@ export async function isCurrentUserTenantAdmin() {
     return validation.valid
   }
 
-  const { data, error } = await supabase
-    .from('tenant_members')
-    .select('role')
-    .eq('tenant_id', ctx.tenantId)
-    .eq('user_id', ctx.userId)
-    .maybeSingle()
-
-  if (error || !data) return false
-  return data.role === 'owner' || data.role === 'admin'
+  return (await getCurrentTenantMembership()).isTenantAdmin
 }

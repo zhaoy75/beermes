@@ -273,7 +273,10 @@ import {
 import { DEVELOPMENT_MODE_ENABLED } from '@/lib/devMode'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
-import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
+import {
+  getCurrentTenantContext,
+  getCurrentTenantMembership,
+} from '@/modules/tenant/services/tenantContext'
 import BatchSummaryDialog from '@/views/Pages/components/BatchSummaryDialog.vue'
 import BatchCreateDialog from '@/views/Pages/components/BatchCreateDialog.vue'
 import ConfirmDeleteDialog from '@/views/Pages/components/BatchDeleteDialog.vue'
@@ -558,15 +561,7 @@ async function ensureTenant() {
     throw new Error('Tenant not resolved in session')
   }
   const role = String(ctx.appRole ?? '').toLowerCase()
-  let membershipAdmin = false
-  const { data: membership } = await supabase
-    .from('tenant_members')
-    .select('role')
-    .eq('tenant_id', ctx.tenantId)
-    .eq('user_id', ctx.userId)
-    .maybeSingle()
-  const membershipRole = String(membership?.role ?? '').toLowerCase()
-  membershipAdmin = membershipRole === 'owner' || membershipRole === 'admin'
+  const membershipAdmin = (await getCurrentTenantMembership()).isTenantAdmin
   isAdmin.value = ctx.isAppAdmin || role === 'admin' || role === 'owner' || role === 'tenant_admin' || membershipAdmin
   tenantId.value = ctx.tenantId
   return ctx.tenantId

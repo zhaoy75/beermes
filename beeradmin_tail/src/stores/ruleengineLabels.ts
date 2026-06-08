@@ -30,6 +30,14 @@ type RuleengineLabelsState = {
   lastError: string | null
 }
 
+const NULL_TENANT_CACHE_KEY = '__no_tenant__'
+const labelLoadPromises = new Map<string, Promise<RuleengineUiLabelsPayload>>()
+let activeLabelLoadKey: string | null = null
+
+function labelCacheKey(tenantId: string | null) {
+  return tenantId ?? NULL_TENANT_CACHE_KEY
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -87,29 +95,47 @@ export const useRuleengineLabelsStore = defineStore('ruleengineLabels', {
   actions: {
     async loadLabels(options: { tenantId?: string | null, force?: boolean } = {}) {
       const tenantId = options.tenantId ?? null
+      const cacheKey = labelCacheKey(tenantId)
       if (!options.force && this.payload && this.tenantId === tenantId) return this.payload
+      const pending = labelLoadPromises.get(cacheKey)
+      if (pending) return pending
 
+      activeLabelLoadKey = cacheKey
       this.loading = true
       this.lastError = null
-      try {
+      const request = (async () => {
         const { data, error } = await supabase.rpc('ruleengine_get_ui_labels')
         if (error) throw toRpcUserError(error)
         const payload = normalizePayload(Array.isArray(data) ? data[0] : data)
-        this.payload = payload
-        this.tenantId = tenantId
+        if (activeLabelLoadKey === cacheKey) {
+          this.payload = payload
+          this.tenantId = tenantId
+        }
         return payload
-      } catch (err) {
-        this.lastError = err instanceof Error ? err.message : String(err)
-        throw err
-      } finally {
-        this.loading = false
-      }
+      })()
+
+      labelLoadPromises.set(cacheKey, request)
+      return request
+        .catch((err) => {
+          if (activeLabelLoadKey === cacheKey) {
+            this.lastError = err instanceof Error ? err.message : String(err)
+          }
+          throw err
+        })
+        .finally(() => {
+          labelLoadPromises.delete(cacheKey)
+          if (activeLabelLoadKey === cacheKey) {
+            this.loading = false
+          }
+        })
     },
     clearLabels() {
       this.tenantId = null
       this.payload = null
       this.loading = false
       this.lastError = null
+      activeLabelLoadKey = null
+      labelLoadPromises.clear()
     },
   },
   persist: {

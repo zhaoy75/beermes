@@ -1475,7 +1475,10 @@ import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { formatRpcErrorMessage, parseRpcError } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
-import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
+import {
+  getCurrentTenantContext,
+  getCurrentTenantMembership,
+} from '@/modules/tenant/services/tenantContext'
 import { formatAbvPercent } from '@/lib/abvFormat'
 import {
   createEmptyTaxReportProfile,
@@ -2667,14 +2670,7 @@ async function ensureTenant() {
   const isAdminFlag = ctx.isAppAdmin || ctx.isUserAdmin || ctx.isSystemAdmin
   canOverridePriorCumulative.value = isAdminFlag || metadataRole === 'owner' || metadataRole === 'admin'
   if (!canOverridePriorCumulative.value) {
-    const { data: member } = await supabase
-      .from('tenant_members')
-      .select('role')
-      .eq('tenant_id', ctx.tenantId)
-      .eq('user_id', ctx.userId)
-      .maybeSingle()
-    const tenantRole = String(member?.role ?? '').toLowerCase()
-    canOverridePriorCumulative.value = tenantRole === 'owner' || tenantRole === 'admin'
+    canOverridePriorCumulative.value = (await getCurrentTenantMembership()).isTenantAdmin
   }
   return ctx.tenantId
 }

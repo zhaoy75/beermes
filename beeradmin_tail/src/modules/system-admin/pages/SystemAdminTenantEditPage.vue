@@ -202,7 +202,17 @@ const detail = computed(() => store.currentTenant)
 const pageTitle = computed(() => detail.value?.tenant.name ?? t('systemAdmin.pages.tenantEdit.title'))
 const error = ref('')
 const copiedTenantId = ref(false)
-const form = reactive({
+
+type TenantEditForm = {
+  tenantName: string
+  tenantCode: string
+  billingRank: string
+  status: string
+  rank: string | number | null
+  industryId: string
+}
+
+const form = reactive<TenantEditForm>({
   tenantName: '',
   tenantCode: '',
   billingRank: '',
@@ -260,7 +270,7 @@ function formatStatus(value: string | null) {
 }
 
 function parseRank() {
-  const value = form.rank.trim()
+  const value = String(form.rank ?? '').trim()
   if (!value) return null
   const parsed = Number(value)
   if (!Number.isInteger(parsed)) return Number.NaN

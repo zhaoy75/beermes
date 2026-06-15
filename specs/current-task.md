@@ -1,65 +1,48 @@
 # Current Task
 
 ## Goal
-- Show the active tenant name in the shared application header so users can confirm which tenant context they are operating in.
-- Reuse the tenant metadata already cached in the auth store and avoid adding header-triggered Supabase calls.
-- Place the tenant name immediately to the left of the user menu as contextual text, not as a button-like control.
-- Remove the craft beer icon between the tenant name and signed-in user email in the header.
-- Remove the visible tenant label text and make the tenant name itself visually prominent.
-- Use a neutral tenant-name color instead of the brand accent color.
+- Write a project spec for production Vue frontend debugging without exposing source code.
+- Cover private source-map upload plus structured frontend error logging.
+- Tailor the recommendation to the current Vue/Vite frontend.
+- Clarify that hidden source maps are required only for production builds.
 
 ## Scope
-- Add a compact tenant context label to the header action area.
-- Use the existing auth-store fallback order: tenant name, tenant code, then tenant id.
-- Keep the existing system-admin tenant-context banner as the stronger warning when a system admin is viewing tenant-scoped pages.
-- Hide the compact header label when the existing system-admin tenant-context banner is shown to avoid duplicate tenant labels.
-- Keep the language selector separate from tenant identity display.
-- Keep the user menu dropdown behavior unchanged while simplifying the visible trigger.
-- Keep the localized tenant label only for accessibility metadata.
-- Avoid button-like styling and strong accent colors for the tenant identity text.
+- Document the target production debugging architecture.
+- Document current build risk where production source maps may be generated publicly.
+- Specify recommended source-map, release, logging, privacy, and deployment controls.
+- Make production-only hidden source-map behavior explicit.
+- Keep this as a documentation-only task.
 
 ## Non-Goals
-- Do not add tenant switching in the header.
-- Do not change authentication, tenant context resolution, or API calls.
-- Do not add new tenant metadata queries from `AppHeader.vue`.
-- Do not change the system-admin tenant management workflow.
+- Do not implement Sentry, Rollbar, or any other vendor integration yet.
+- Do not change `vite.config.ts`, deployment scripts, or application code yet.
+- Do not choose final paid vendor contract terms.
 
 ## Affected Files
 - `specs/current-task.md`
-- `beeradmin_tail/src/components/layout/AppHeader.vue`
-- `beeradmin_tail/src/components/layout/header/UserMenu.vue`
-- `beeradmin_tail/src/locales/en.json`
-- `beeradmin_tail/src/locales/ja.json`
+- `specs/frontend-production-diagnostics.md`
 
 ## Data Model / API Changes
 - None.
 
 ## Validation Plan
-- Run frontend type-check.
-- Run lint for the modified header component if the project script supports it.
-- Run JSON parse validation for modified locale files.
+- Review the new document for project-specific accuracy.
 - Run `git diff --check`.
 
 ## Planned File Changes
-- Keep localized header tenant label text for `aria-label`.
-- Move the compact, truncated tenant label directly before the user menu.
-- Restyle the tenant name as plain but more prominent header context text without border/background/button-like treatment.
-- Replace the brand-colored tenant name with a neutral high-contrast text color.
-- Remove the beer icon/avatar from the visible user-menu trigger.
-- Remove the visible `Tenant` / `テナント` label from the header.
-- Add computed visibility so the compact label appears only when a tenant context exists and the system-admin tenant banner is not already visible.
+- Add a new production diagnostics spec.
+- Include recommended phased implementation steps.
+- Include acceptance criteria and security/privacy rules.
+- Clarify production-only hidden map behavior.
 
 ## Final Decisions
-- The shared header now shows a compact tenant label when `auth.tenantId` is present.
-- The label displays tenant name first, then tenant code, then tenant id as a fallback.
-- The compact tenant label is placed immediately before the user menu and uses plain text styling.
-- The visible tenant label text is removed; the tenant name itself is emphasized.
-- The tenant name uses neutral header text color instead of the brand accent.
-- The user-menu trigger no longer shows the craft beer icon before the user email.
-- The compact label is hidden while the existing system-admin tenant-context banner is visible, avoiding duplicate tenant context display.
-- `AppHeader.vue` does not issue tenant metadata requests; it only reads the existing auth store state.
+- Added `specs/frontend-production-diagnostics.md`.
+- Documented the current `sourcemap: true` production risk in `beeradmin_tail/vite.config.ts`.
+- Recommended Sentry as the default service, with Rollbar as an acceptable alternative.
+- Specified hidden source maps, private upload, post-upload `.map` deletion, and static server/CDN `*.map` blocking.
+- Clarified that `sourcemap: 'hidden'` is the production build target, not a requirement for local development.
+- Specified structured frontend error logging with release, route, tenant, user role, action, and API/RPC context.
+- Documented privacy rules for fields that must never be sent to frontend error logging.
 - Validation completed:
-  - `npm run type-check` passed after the tenant-name color update
-  - `npx eslint src/components/layout/AppHeader.vue` passed after the tenant-name color update
-  - locale JSON parse validation passed in the prior header-label change; locale files were not changed for this placement update
-  - `git diff --check` passed after the tenant-name color update
+  - reviewed the production-only hidden source-map clarification
+  - `git diff --check` passed

@@ -1,8 +1,10 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-type SystemAdminAction = "create_tenant" | "invite_tenant_admin";
+type SystemAdminAction = "create_tenant" | "invite_tenant_admin" | "update_tenant";
 type DbRole = "owner" | "admin";
+type BillingRank = "free" | "standard" | "premium" | "enterprise";
+type TenantStatus = "active" | "suspended" | "voided";
 
 type RequestPayload = {
   action?: string;
@@ -12,6 +14,12 @@ type RequestPayload = {
 type TenantRow = {
   id: string;
   name: string;
+  tenant_code?: string | null;
+  billing_rank?: string | null;
+  industry_id?: string | null;
+  status?: string | null;
+  rank?: number | null;
+  updated_at?: string | null;
 };
 
 type InvitationRow = {
@@ -34,6 +42,8 @@ const corsHeaders = {
 const uuidRegex =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const billingRanks = new Set<BillingRank>(["free", "standard", "premium", "enterprise"]);
+const tenantStatuses = new Set<TenantStatus>(["active", "suspended", "voided"]);
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -59,6 +69,11 @@ function normalizeTenantName(value: unknown): string {
   return String(value ?? "").trim().replace(/\s+/g, " ");
 }
 
+function normalizeNullableText(value: unknown): string | null {
+  const text = String(value ?? "").trim();
+  return text || null;
+}
+
 function isSystemAdmin(appMetadata: Record<string, unknown> | null | undefined): boolean {
   return Boolean(appMetadata?.is_system_admin || appMetadata?.system_role);
 }
@@ -77,7 +92,7 @@ async function recordAudit(
 
 function parseAction(input: RequestPayload): SystemAdminAction | null {
   const action = String(input.action ?? "");
-  if (action === "create_tenant" || action === "invite_tenant_admin") return action;
+  if (action === "create_tenant" || action === "invite_tenant_admin" || action === "update_tenant") return action;
   return null;
 }
 
@@ -112,6 +127,56 @@ function parseInviteTenantAdminPayload(payload: Record<string, unknown>) {
   }
 
   return { ok: true as const, tenantId, adminEmail, role: roleRaw as DbRole };
+}
+
+function parseUpdateTenantPayload(payload: Record<string, unknown>) {
+  const tenantId = String(payload.tenant_id ?? "").trim();
+  const tenantName = normalizeTenantName(payload.tenant_name);
+  const tenantCode = normalizeNullableText(payload.tenant_code);
+  const billingRankRaw = normalizeNullableText(payload.billing_rank);
+  const statusRaw = normalizeNullableText(payload.status);
+  const industryId = normalizeNullableText(payload.industry_id);
+  const rankRaw = payload.rank;
+
+  if (!tenantId || !uuidRegex.test(tenantId)) {
+    return { ok: false as const, error: "tenant_id must be a valid UUID." };
+  }
+  if (!tenantName) return { ok: false as const, error: "tenant_name is required." };
+  if (tenantName.length > 120) {
+    return { ok: false as const, error: "tenant_name must be 120 characters or less." };
+  }
+  if (tenantCode && tenantCode.length > 80) {
+    return { ok: false as const, error: "tenant_code must be 80 characters or less." };
+  }
+  if (billingRankRaw && !billingRanks.has(billingRankRaw as BillingRank)) {
+    return { ok: false as const, error: "billing_rank is invalid." };
+  }
+  if (statusRaw && !tenantStatuses.has(statusRaw as TenantStatus)) {
+    return { ok: false as const, error: "status is invalid." };
+  }
+  if (industryId && !uuidRegex.test(industryId)) {
+    return { ok: false as const, error: "industry_id must be a valid UUID." };
+  }
+
+  let rank: number | null = null;
+  if (rankRaw !== undefined && rankRaw !== null && String(rankRaw).trim() !== "") {
+    const parsedRank = Number(rankRaw);
+    if (!Number.isInteger(parsedRank)) {
+      return { ok: false as const, error: "rank must be an integer." };
+    }
+    rank = parsedRank;
+  }
+
+  return {
+    ok: true as const,
+    tenantId,
+    tenantName,
+    tenantCode,
+    billingRank: billingRankRaw as BillingRank | null,
+    status: statusRaw as TenantStatus | null,
+    rank,
+    industryId,
+  };
 }
 
 async function findAuthUserByEmail(admin: ReturnType<typeof createClient>, email: string): Promise<string | null> {
@@ -455,6 +520,110 @@ async function inviteTenantAdmin(
   });
 }
 
+async function updateTenant(
+  admin: ReturnType<typeof createClient>,
+  callerUserId: string,
+  callerEmail: string,
+  callerAppMetadata: Record<string, unknown> | null | undefined,
+  payload: Record<string, unknown>,
+) {
+  const parsed = parseUpdateTenantPayload(payload);
+  if (!parsed.ok) return json({ error: parsed.error }, 400);
+
+  const selectFields = "id, name, tenant_code, billing_rank, industry_id, status, rank, updated_at";
+  const { data: beforeTenant, error: tenantErr } = await admin
+    .from("tenants")
+    .select(selectFields)
+    .eq("id", parsed.tenantId)
+    .maybeSingle();
+  if (tenantErr) return json({ error: tenantErr.message }, 400);
+  if (!beforeTenant) return json({ error: "Tenant not found." }, 404);
+
+  const { data: duplicateName, error: duplicateNameErr } = await admin
+    .from("tenants")
+    .select("id")
+    .ilike("name", parsed.tenantName)
+    .neq("id", parsed.tenantId)
+    .limit(1)
+    .maybeSingle();
+  if (duplicateNameErr) return json({ error: duplicateNameErr.message }, 400);
+  if (duplicateName) return json({ error: "Tenant name already exists." }, 409);
+
+  if (parsed.tenantCode) {
+    const { data: duplicateCode, error: duplicateCodeErr } = await admin
+      .from("tenants")
+      .select("id")
+      .eq("tenant_code", parsed.tenantCode)
+      .neq("id", parsed.tenantId)
+      .limit(1)
+      .maybeSingle();
+    if (duplicateCodeErr) return json({ error: duplicateCodeErr.message }, 400);
+    if (duplicateCode) return json({ error: "Tenant code already exists." }, 409);
+  }
+
+  if (parsed.industryId) {
+    const { data: industry, error: industryErr } = await admin
+      .from("industry")
+      .select("industry_id")
+      .eq("industry_id", parsed.industryId)
+      .maybeSingle();
+    if (industryErr) return json({ error: industryErr.message }, 400);
+    if (!industry) return json({ error: "Industry not found." }, 400);
+  }
+
+  const updatePayload = {
+    name: parsed.tenantName,
+    tenant_code: parsed.tenantCode,
+    billing_rank: parsed.billingRank,
+    status: parsed.status,
+    rank: parsed.rank,
+    industry_id: parsed.industryId,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data: tenant, error: updateErr } = await admin
+    .from("tenants")
+    .update(updatePayload)
+    .eq("id", parsed.tenantId)
+    .select(selectFields)
+    .single();
+  if (updateErr) {
+    if (updateErr.code === "23505") return json({ error: "Tenant name or code already exists." }, 409);
+    return json({ error: updateErr.message }, 400);
+  }
+
+  const tenantRow = tenant as TenantRow;
+  await recordAudit(admin, {
+    tenant_id: tenantRow.id,
+    tenant_scope: "tenant",
+    actor_type: "user",
+    actor_user_id: callerUserId,
+    actor_email: callerEmail,
+    actor_system_role: String(callerAppMetadata?.system_role ?? "system_admin"),
+    actor_is_system_admin: true,
+    action: "tenant.update",
+    action_group: "tenant",
+    action_kind: "update",
+    severity: "security",
+    source: "edge_function",
+    source_name: "system-admin-action",
+    status: "success",
+    target_type: "tenant",
+    target_id: tenantRow.id,
+    target_label: tenantRow.name,
+    before_summary: beforeTenant,
+    after_summary: tenantRow,
+    change_summary: {
+      fields: Object.keys(updatePayload),
+    },
+  });
+
+  return json({
+    ok: true,
+    tenant: tenantRow,
+  });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
@@ -492,6 +661,9 @@ Deno.serve(async (req: Request) => {
     }
     if (action === "invite_tenant_admin") {
       return await inviteTenantAdmin(admin, me.user.id, callerEmail, me.user.app_metadata, payload);
+    }
+    if (action === "update_tenant") {
+      return await updateTenant(admin, me.user.id, callerEmail, me.user.app_metadata, payload);
     }
     return json({ error: "Unsupported system-admin action." }, 400);
   } catch (err) {

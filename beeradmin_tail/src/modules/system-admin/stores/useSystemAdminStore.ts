@@ -3,16 +3,22 @@ import {
   createSystemAdminTenant,
   getSystemAdminTenantDetail,
   inviteSystemAdminTenantAdmin,
+  listSystemAdminIndustries,
   listSystemAdminTenants,
+  updateSystemAdminTenant,
   type SystemAdminCreateTenantResult,
   type SystemAdminInviteTenantAdminResult,
+  type SystemAdminIndustryOption,
   type SystemAdminTenantDetail,
   type SystemAdminTenantSummary,
+  type SystemAdminUpdateTenantInput,
+  type SystemAdminUpdateTenantResult,
 } from '@/modules/system-admin/services/systemAdminService'
 
 type SystemAdminState = {
   tenants: SystemAdminTenantSummary[]
   currentTenant: SystemAdminTenantDetail | null
+  industries: SystemAdminIndustryOption[]
   tenantNotice: SystemAdminTenantNotice | null
   loading: boolean
   saving: boolean
@@ -29,6 +35,7 @@ export const useSystemAdminStore = defineStore('systemAdmin', {
   state: (): SystemAdminState => ({
     tenants: [],
     currentTenant: null,
+    industries: [],
     tenantNotice: null,
     loading: false,
     saving: false,
@@ -44,6 +51,14 @@ export const useSystemAdminStore = defineStore('systemAdmin', {
         this.error = err instanceof Error ? err.message : 'Failed to load tenants.'
       } finally {
         this.loading = false
+      }
+    },
+
+    async loadIndustries() {
+      try {
+        this.industries = await listSystemAdminIndustries()
+      } catch {
+        this.industries = []
       }
     },
 
@@ -98,6 +113,20 @@ export const useSystemAdminStore = defineStore('systemAdmin', {
       try {
         const result = await inviteSystemAdminTenantAdmin(input)
         await this.loadTenantDetail(input.tenantId)
+        return result
+      } catch (err) {
+        throw err
+      } finally {
+        this.saving = false
+      }
+    },
+
+    async updateTenant(input: SystemAdminUpdateTenantInput): Promise<SystemAdminUpdateTenantResult> {
+      this.saving = true
+      this.error = ''
+      try {
+        const result = await updateSystemAdminTenant(input)
+        await Promise.all([this.loadTenants(), this.loadTenantDetail(input.tenantId)])
         return result
       } catch (err) {
         throw err

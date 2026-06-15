@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { clickButton, fillField, selectField, textPattern } from './form-helpers'
+import { clickButton, fillField, textPattern } from './form-helpers'
 
 export type TaxReportCreateInput = {
   taxYear: number
@@ -12,6 +12,13 @@ export type TaxReportCreateInput = {
 export class TaxReportPage {
   constructor(private readonly page: Page) {}
 
+  private createPrompt() {
+    return this.page
+      .locator('.fixed.inset-0')
+      .filter({ has: this.page.getByRole('heading', { name: textPattern(['申告書作成', 'Create']) }) })
+      .last()
+  }
+
   async goto() {
     await this.page.goto('/taxReports')
     await expect(this.page.locator('body')).toContainText(textPattern(['酒税申告', 'Tax Report']))
@@ -19,19 +26,37 @@ export class TaxReportPage {
 
   async createReport(input: TaxReportCreateInput) {
     await clickButton(this.page, ['申告書作成', 'Create'])
-    await selectField(this.page, ['年', 'Year'], String(input.taxYear))
-    await selectField(this.page, ['月', 'Month'], String(input.taxMonth))
+    const prompt = this.createPrompt()
+    await expect(prompt).toBeVisible({ timeout: 30_000 })
+
+    const yearInput = prompt.locator('input[type="number"]').first()
+    await expect(yearInput).toBeVisible({ timeout: 30_000 })
+    await yearInput.fill(String(input.taxYear))
+
+    const monthSelect = prompt.locator('select').nth(1)
+    await expect(monthSelect).toBeVisible({ timeout: 30_000 })
+    await monthSelect.selectOption(String(input.taxMonth))
+
     if (input.declarationType) {
-      await selectField(this.page, ['申告区分', 'Declaration'], input.declarationType)
+      const declarationTypeSelect = prompt.locator('select').nth(2)
+      await expect(declarationTypeSelect).toBeVisible({ timeout: 30_000 })
+      await declarationTypeSelect.selectOption(input.declarationType)
     }
     if (input.amendmentReasonCode) {
-      await selectField(this.page, ['修正理由', 'Amendment reason'], input.amendmentReasonCode)
+      const amendmentReasonSelect = prompt.locator('select').nth(4)
+      await expect(amendmentReasonSelect).toBeVisible({ timeout: 30_000 })
+      await amendmentReasonSelect.selectOption(input.amendmentReasonCode)
     }
     if (input.declarationReason) {
-      await fillField(this.page, ['理由', 'Reason'], input.declarationReason)
+      await fillField(prompt, ['理由', 'Reason'], input.declarationReason)
     }
-    await clickButton(this.page, ['生成', 'Create', 'Next'])
-    await this.page.waitForURL(/\/taxReports\/(new|[^/]+)/, { timeout: 45_000 })
+
+    const primaryButton = prompt.locator('footer').getByRole('button').last()
+    await expect(primaryButton).toBeEnabled({ timeout: 30_000 })
+    await Promise.all([
+      this.page.waitForURL(/\/taxReports\/(new|[^/]+)/, { timeout: 45_000 }),
+      primaryButton.click(),
+    ])
   }
 
   async openReport(periodText: string) {
@@ -39,4 +64,3 @@ export class TaxReportPage {
     await this.page.waitForURL(/\/taxReports\/[^/]+/)
   }
 }
-

@@ -39,6 +39,12 @@
             </p>
           </div>
           <div class="flex flex-wrap items-start justify-end gap-4 text-sm">
+            <router-link
+              :to="`/system-admin/tenants/${tenantId}/edit`"
+              class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+            >
+              {{ t('systemAdmin.actions.editTenant') }}
+            </router-link>
             <button
               type="button"
               :disabled="switchingTenant"
@@ -74,8 +80,27 @@
         >
           <div v-for="item in tenantMetaItems" :key="item.key">
             <dt class="text-xs text-gray-500 dark:text-gray-400">{{ item.label }}</dt>
-            <dd class="mt-1 break-words font-medium text-gray-900 dark:text-white">
-              {{ item.value }}
+            <dd
+              class="mt-1 flex items-center gap-2 break-words font-medium text-gray-900 dark:text-white"
+            >
+              <code
+                v-if="item.copyable"
+                class="min-w-0 break-all font-mono text-xs"
+              >
+                {{ item.value }}
+              </code>
+              <span v-else>{{ item.value }}</span>
+              <button
+                v-if="item.copyable"
+                type="button"
+                class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-gray-300 text-gray-500 hover:bg-gray-50 hover:text-gray-700 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                :title="t('common.copy')"
+                @click="copyTenantId"
+              >
+                <Check v-if="copiedTenantId" class="h-3 w-3" aria-hidden="true" />
+                <Copy v-else class="h-3 w-3" aria-hidden="true" />
+                <span class="sr-only">{{ t('common.copy') }}</span>
+              </button>
             </dd>
           </div>
         </dl>
@@ -188,6 +213,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { Check, Copy } from 'lucide-vue-next'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import SystemAdminLayout from '@/layouts/SystemAdminLayout.vue'
 import { useSystemAdminStore } from '@/modules/system-admin/stores/useSystemAdminStore'
@@ -211,6 +237,7 @@ const inviteError = ref('')
 const inviteSuccess = ref('')
 const switchingTenant = ref(false)
 const createNotice = ref<{ kind: 'success' | 'warning'; message: string } | null>(null)
+const copiedTenantId = ref(false)
 
 const tenantMetaItems = computed(() => {
   const tenant = detail.value?.tenant
@@ -218,39 +245,52 @@ const tenantMetaItems = computed(() => {
 
   return [
     {
+      key: 'tenantId',
+      label: t('systemAdmin.fields.tenantId'),
+      value: tenant.id,
+      copyable: true,
+    },
+    {
       key: 'tenantCode',
       label: t('systemAdmin.fields.tenantCode'),
       value: formatText(tenant.tenantCode),
+      copyable: false,
     },
     {
       key: 'billingRank',
       label: t('systemAdmin.fields.billingRank'),
       value: formatBillingRank(tenant.billingRank),
+      copyable: false,
     },
     {
       key: 'status',
       label: t('systemAdmin.fields.status'),
       value: formatStatus(tenant.status),
+      copyable: false,
     },
     {
       key: 'rank',
       label: t('systemAdmin.fields.rank'),
       value: formatNumber(tenant.rank),
+      copyable: false,
     },
     {
       key: 'industry',
       label: t('systemAdmin.fields.industry'),
       value: formatText(tenant.industryName ?? tenant.industryId),
+      copyable: false,
     },
     {
       key: 'createdAt',
       label: t('systemAdmin.fields.createdAt'),
       value: formatDate(tenant.createdAt),
+      copyable: false,
     },
     {
       key: 'updatedAt',
       label: t('systemAdmin.fields.updatedAt'),
       value: formatDate(tenant.updatedAt),
+      copyable: false,
     },
   ]
 })
@@ -274,6 +314,7 @@ watch(tenantId, () => {
   inviteEmail.value = ''
   inviteError.value = ''
   inviteSuccess.value = ''
+  copiedTenantId.value = false
   consumeCreateNotice()
   load().catch(() => undefined)
 })
@@ -311,6 +352,15 @@ function formatStatus(value: string | null) {
   if (!value) return '-'
   const key = `systemAdmin.status.${value}`
   return te(key) ? t(key) : value
+}
+
+async function copyTenantId() {
+  if (!tenantId.value || !navigator?.clipboard) return
+  await navigator.clipboard.writeText(tenantId.value)
+  copiedTenantId.value = true
+  window.setTimeout(() => {
+    copiedTenantId.value = false
+  }, 1600)
 }
 
 async function submitInvite() {

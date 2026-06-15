@@ -38,6 +38,11 @@ export type SystemAdminTenantDetail = {
   invitations: SystemAdminInvitation[]
 }
 
+export type SystemAdminIndustryOption = {
+  id: string
+  name: string
+}
+
 export type SystemAdminInvitationResult = {
   id: string
   status: string
@@ -59,6 +64,29 @@ export type SystemAdminInviteTenantAdminResult = {
   tenantId: string
   invitation: SystemAdminInvitationResult
   emailWarning: string | null
+}
+
+export type SystemAdminUpdateTenantInput = {
+  tenantId: string
+  tenantName: string
+  tenantCode: string | null
+  billingRank: string | null
+  status: string | null
+  rank: number | null
+  industryId: string | null
+}
+
+export type SystemAdminUpdateTenantResult = {
+  tenant: {
+    id: string
+    name: string
+    tenantCode: string | null
+    billingRank: string | null
+    industryId: string | null
+    status: string | null
+    rank: number | null
+    updatedAt: string | null
+  }
 }
 
 export type SystemAdminAuditLog = {
@@ -231,6 +259,20 @@ async function loadIndustryNameMap(industryIds: Array<string | null | undefined>
   )
 }
 
+export async function listSystemAdminIndustries(): Promise<SystemAdminIndustryOption[]> {
+  const { data, error } = await supabase
+    .from('industry')
+    .select('industry_id, name')
+    .order('name', { ascending: true })
+
+  if (error) throw error
+
+  return ((data ?? []) as IndustryRow[]).map((row) => ({
+    id: row.industry_id,
+    name: row.name ?? row.industry_id,
+  }))
+}
+
 async function readFunctionErrorMessage(err: unknown) {
   if (!err || typeof err !== 'object') return null
   const context = (err as { context?: unknown }).context
@@ -398,6 +440,35 @@ export async function inviteSystemAdminTenantAdmin(input: {
     tenantId: data.tenant_id,
     invitation: data.invitation,
     emailWarning: data.email_warning ?? null,
+  }
+}
+
+export async function updateSystemAdminTenant(
+  input: SystemAdminUpdateTenantInput,
+): Promise<SystemAdminUpdateTenantResult> {
+  const data = await invokeSystemAdminAction<{
+    tenant: TenantRow
+  }>('update_tenant', {
+    tenant_id: input.tenantId,
+    tenant_name: input.tenantName,
+    tenant_code: input.tenantCode,
+    billing_rank: input.billingRank,
+    status: input.status,
+    rank: input.rank,
+    industry_id: input.industryId,
+  })
+
+  return {
+    tenant: {
+      id: data.tenant.id,
+      name: data.tenant.name,
+      tenantCode: data.tenant.tenant_code ?? null,
+      billingRank: data.tenant.billing_rank ?? null,
+      industryId: data.tenant.industry_id ?? null,
+      status: data.tenant.status ?? null,
+      rank: data.tenant.rank ?? null,
+      updatedAt: data.tenant.updated_at ?? null,
+    },
   }
 }
 

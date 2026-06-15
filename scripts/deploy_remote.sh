@@ -125,6 +125,11 @@ print_prefixed_list() {
   done
 }
 
+is_operator_only_sql_file() {
+  local sql_file=$1
+  [[ $sql_file == "scripts/delete_transaction_data_by_tenant.sql" ]]
+}
+
 check_sql_file_safety() {
   local sql_file=$1
   local path=$2
@@ -373,6 +378,7 @@ fi
 sql_files=()
 while IFS= read -r file; do
   [[ -z $file ]] && continue
+  is_operator_only_sql_file "$file" && continue
   sql_files+=("$file")
 done < <(git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- '*.sql' '*.SQL')
 

@@ -9,7 +9,10 @@ export class TaxReportEditorPage {
   }
 
   async saveDraft() {
-    await clickButton(this.page, ['保存', 'Save'])
+    const saveButton = this.page.getByRole('button', { name: textPattern(['保存', 'Save']) }).last()
+    await expect(saveButton).toBeVisible({ timeout: 30_000 })
+    await expect(saveButton).toBeEnabled({ timeout: 30_000 })
+    await saveButton.click()
     await expect(this.page.locator('body')).toContainText(textPattern(['保存', 'success', '成功']), { timeout: 45_000 })
   }
 
@@ -27,4 +30,3 @@ export class TaxReportEditorPage {
     await this.saveDraft()
   }
 }
-

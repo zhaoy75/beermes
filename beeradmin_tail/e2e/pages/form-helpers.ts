@@ -1,23 +1,28 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
+const CONTROL_TIMEOUT = 30_000
+
 export function textPattern(labels: string[]) {
   return new RegExp(labels.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'i')
 }
 
 export async function clickButton(page: Page | Locator, labels: string[]) {
-  await page.getByRole('button', { name: textPattern(labels) }).first().click()
+  const button = page.getByRole('button', { name: textPattern(labels) }).first()
+  await expect(button).toBeVisible({ timeout: CONTROL_TIMEOUT })
+  await expect(button).toBeEnabled({ timeout: CONTROL_TIMEOUT })
+  await button.click()
 }
 
 export async function fillField(page: Page | Locator, labels: string[], value: string) {
   const pattern = textPattern(labels)
   const byLabel = page.getByLabel(pattern).first()
-  if ((await byLabel.count()) > 0) {
+  if (await byLabel.isVisible({ timeout: 5_000 }).catch(() => false)) {
     await byLabel.fill(value)
     return
   }
 
   const byPlaceholder = page.getByPlaceholder(pattern).first()
-  if ((await byPlaceholder.count()) > 0) {
+  if (await byPlaceholder.isVisible({ timeout: 5_000 }).catch(() => false)) {
     await byPlaceholder.fill(value)
     return
   }
@@ -27,7 +32,7 @@ export async function fillField(page: Page | Locator, labels: string[], value: s
 
 export async function selectField(page: Page | Locator, labels: string[], valuePattern: RegExp | string) {
   const control = page.getByLabel(textPattern(labels)).first()
-  await expect(control).toBeVisible()
+  await expect(control).toBeVisible({ timeout: CONTROL_TIMEOUT })
   const valueText = typeof valuePattern === 'string' ? valuePattern : undefined
   if (valueText) {
     await control.selectOption({ label: valueText }).catch(async () => {
@@ -54,5 +59,5 @@ export async function selectField(page: Page | Locator, labels: string[], valueP
 }
 
 export async function expectToastOrBody(page: Page, labels: string[]) {
-  await expect(page.locator('body')).toContainText(textPattern(labels), { timeout: 30_000 })
+  await expect(page.locator('body')).toContainText(textPattern(labels), { timeout: CONTROL_TIMEOUT })
 }

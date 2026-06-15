@@ -31,40 +31,54 @@ const packingTypeLabels: Record<PackingEventInput['type'], string[]> = {
 export class BatchPackingPage {
   constructor(private readonly page: Page) {}
 
+  private activePanel() {
+    return this.page
+      .locator('.fixed.inset-0')
+      .filter({ has: this.page.getByRole('heading', { name: textPattern(['移送詰口管理', 'Packing']) }) })
+      .last()
+  }
+
   async expectLoaded() {
     await expect(this.page.locator('body')).toContainText(textPattern(['Packing', '詰口']))
   }
 
   async createEvent(input: PackingEventInput) {
     await clickButton(this.page, ['新規登録', 'New'])
-    await clickButton(this.page, packingTypeLabels[input.type])
-    await fillField(this.page, ['Event date', '日付', 'Movement Date'], input.eventDate)
+    const panel = this.activePanel()
+    await expect(panel).toBeVisible({ timeout: 30_000 })
 
-    if (input.memo) await fillField(this.page, ['Memo', 'メモ', '摘要'], input.memo)
+    await clickButton(panel, packingTypeLabels[input.type])
+    await fillField(panel, ['Event date', '日付', 'Movement Date'], input.eventDate)
+
+    if (input.memo) await fillField(panel, ['Memo', 'メモ', '摘要'], input.memo)
 
     if (input.type === 'filling') {
       if (input.tankStartVolumeL) {
-        await fillField(this.page, ['タンク詰め前 容量', 'Tank Fill Start Volume'], input.tankStartVolumeL)
+        await fillField(panel, ['タンク詰め前 容量', 'Tank Fill Start Volume'], input.tankStartVolumeL)
       }
       if (input.tankLeftVolumeL) {
-        await fillField(this.page, ['タンク残 容量', 'Tank Fill Left Volume'], input.tankLeftVolumeL)
+        await fillField(panel, ['タンク残 容量', 'Tank Fill Left Volume'], input.tankLeftVolumeL)
       }
       for (const line of input.fillingLines ?? []) {
-        await this.addFillingLine(line)
+        await this.addFillingLine(panel, line)
       }
     } else {
-      if (input.quantityL) await fillField(this.page, ['Quantity', '数量', 'Volume'], input.quantityL)
-      if (input.siteLabel) await selectField(this.page, ['Site', 'サイト', '移動先'], input.siteLabel)
+      if (input.quantityL) await fillField(panel, ['Quantity', '数量', 'Volume'], input.quantityL)
+      if (input.siteLabel) await selectField(panel, ['Site', 'サイト', '移動先'], input.siteLabel)
     }
 
-    await clickButton(this.page, ['保存', 'Save'])
+    await clickButton(panel, ['保存', 'Save'])
     await expect(this.page.locator('body')).toContainText(textPattern(['成功', '保存', 'success']), { timeout: 45_000 })
   }
 
-  private async addFillingLine(line: FillingLineInput) {
-    await clickButton(this.page, ['詰口を追加', 'Add Filling'])
-    const rows = this.page.locator('table tbody tr')
-    const row = rows.last()
+  private async addFillingLine(panel: ReturnType<BatchPackingPage['activePanel']>, line: FillingLineInput) {
+    const packageSelects = panel.locator('table tbody tr select')
+    const before = await packageSelects.count()
+
+    await clickButton(panel, ['詰口を追加', 'Add Filling'])
+    await expect(packageSelects).toHaveCount(before + 1, { timeout: 30_000 })
+
+    const row = packageSelects.nth(before).locator('xpath=ancestor::tr')
     await selectField(row, ['Package type', '詰口種別', 'Package'], line.packageLabel)
     await fillField(row, ['lot_code', 'Lot Code', 'ロット'], line.lotCode)
     if (line.containerCount) await fillField(row, ['容器数', 'Container count', 'Unit'], line.containerCount)
@@ -75,4 +89,3 @@ export class BatchPackingPage {
     }
   }
 }
-

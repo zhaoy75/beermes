@@ -2837,6 +2837,9 @@
       "backToTenants": "Back to tenants",
       "inviteAdmin": "Invite admin",
       "invitingAdmin": "Inviting...",
+      "editTenant": "Edit",
+      "updateTenant": "Save tenant",
+      "updatingTenant": "Saving...",
       "openTenant": "Open",
       "viewAsTenant": "View as tenant",
       "switchingTenant": "Switching...",
@@ -2846,11 +2849,17 @@
     "filters": {
       "allStatuses": "All statuses"
     },
+    "options": {
+      "noBillingRank": "No billing rank",
+      "noStatus": "No status",
+      "noIndustry": "No industry"
+    },
     "fields": {
       "users": "Users",
       "owners": "Owners",
       "createdAt": "Created at",
       "updatedAt": "Updated at",
+      "tenantId": "Tenant ID",
       "tenantName": "Tenant name",
       "tenantCode": "Tenant code",
       "billingRank": "Billing rank",
@@ -2887,7 +2896,8 @@
       "tenantCreatedWithEmailWarning": "Tenant created, but invitation email failed: {warning}",
       "invitationCreated": "Tenant admin invitation prepared.",
       "invitationCreatedWithEmailWarning": "Invitation was saved, but email failed: {warning}",
-      "invitationAlreadyExists": "An active invitation already exists for this email."
+      "invitationAlreadyExists": "An active invitation already exists for this email.",
+      "tenantUpdated": "Tenant information updated."
     },
     "context": {
       "viewingTenant": "System admin viewing tenant: {tenant}"
@@ -2898,6 +2908,8 @@
       "invalidEmail": "Enter a valid email address.",
       "createTenantFailed": "Failed to create tenant.",
       "inviteAdminFailed": "Failed to invite tenant admin.",
+      "updateTenantFailed": "Failed to update tenant.",
+      "rankInvalid": "Rank must be an integer.",
       "switchTenantFailed": "Failed to switch tenant context."
     },
     "pages": {
@@ -2919,6 +2931,10 @@
       "tenantCreate": {
         "title": "Create tenant",
         "subtitle": "Create a tenant and prepare the initial owner invitation."
+      },
+      "tenantEdit": {
+        "title": "Edit tenant",
+        "subtitle": "Update basic tenant information from the system scope."
       },
       "tenantDetail": {
         "title": "Tenant Detail",

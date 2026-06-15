@@ -39,6 +39,7 @@ export async function expectReportExists(
     .select('id, tax_year, tax_month, status, declaration_type, total_tax_amount')
     .eq('tax_year', options.taxYear)
     .eq('tax_month', options.taxMonth)
+    .order('created_at', { ascending: false })
     .limit(1)
 
   if (options.status) query = query.eq('status', options.status)
@@ -62,6 +63,7 @@ export async function expectAmendedReportExists(
     .eq('tax_year', options.taxYear)
     .eq('tax_month', options.taxMonth)
     .eq('declaration_type', 'amended')
+    .order('created_at', { ascending: false })
     .limit(1)
 
   if (options.reasonCode) query = query.eq('amendment_reason_code', options.reasonCode)
@@ -73,4 +75,3 @@ export async function expectAmendedReportExists(
   }
   return data
 }
-

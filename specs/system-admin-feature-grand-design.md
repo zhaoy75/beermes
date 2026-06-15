@@ -4,6 +4,8 @@
 - Define a very small v1 system-admin feature set:
   - create tenant
   - add tenant admin user
+  - edit tenant information
+  - expose tenant ids in tenant-management pages
 - Keep the design intentionally narrow because many other product features also need development capacity.
 
 ## Existing Context
@@ -31,6 +33,8 @@
 ### In Scope
 - Create a tenant with a name and initial tenant admin email.
 - Add another tenant admin user to an existing tenant.
+- Edit basic tenant information from System Admin.
+- Show tenant ids on tenant list/detail/edit pages.
 
 ### Release Constraint
 - V1 is limited/internal only.
@@ -50,6 +54,8 @@
 - Separate `system_user_roles` table.
 - Billing/subscription/contract management.
 - Password handling by system admin.
+- Tenant deletion.
+- Tenant transaction-data purge.
 
 ## V1 Design Principles
 - Prefer one simple backend Edge Function over many new APIs.
@@ -167,6 +173,51 @@ Request shape:
 Supported actions:
 - `create_tenant`
 - `invite_tenant_admin`
+- `update_tenant`
+
+### Update Tenant
+
+Request:
+```json
+{
+  "action": "update_tenant",
+  "payload": {
+    "tenant_id": "uuid",
+    "tenant_name": "string",
+    "tenant_code": "string|null",
+    "billing_rank": "free|standard|premium|enterprise|null",
+    "status": "active|suspended|voided|null",
+    "rank": "integer|null",
+    "industry_id": "uuid|null"
+  }
+}
+```
+
+Behavior:
+1. Validate caller is system admin.
+2. Validate tenant exists.
+3. Normalize and validate editable fields.
+4. Reject duplicate tenant name or duplicate tenant code with `409`.
+5. Validate `industry_id` exists when present.
+6. Update only the allowed tenant columns and set `updated_at = now()`.
+7. Write an audit event with `action = tenant.update`.
+
+V1 editable fields:
+- `name`
+- `tenant_code`
+- `billing_rank`
+- `status`
+- `rank`
+- `industry_id`
+
+V1 read-only fields:
+- `id`
+- `created_at`
+- `updated_at`
+- user/member counts
+
+Note:
+- Tenant `status` remains metadata unless a separate access-control task wires status into `set-tenant`, route guards, or RLS behavior.
 
 ### Error Behavior
 - `401`: missing/invalid JWT
@@ -188,8 +239,10 @@ Use existing route:
 
 V1 behavior:
 - show tenant list
+- show tenant id for each tenant in a compact copyable form
 - add "Create tenant" button
 - open tenant detail
+- open tenant edit
 
 ### Tenant Create
 Recommended route:
@@ -205,8 +258,28 @@ Use existing route:
 
 V1 sections:
 - tenant summary
+- tenant id in the summary metadata
 - tenant admins and `invited` admin invitations
 - invite tenant admin form
+- edit tenant action
+
+### Tenant Edit
+Recommended route:
+- `/system-admin/tenants/:tenantId/edit`
+
+Fields:
+- tenant name
+- tenant code
+- billing rank
+- status
+- rank
+- industry
+
+Behavior:
+- show tenant id as read-only with copy action
+- save through `system-admin-action.update_tenant`
+- cancel returns to tenant detail
+- successful save refreshes tenant data and returns to tenant detail
 
 ## Data Model Changes
 
@@ -234,6 +307,8 @@ No v1 tables for:
 - Wire tenant list create button.
 - Add tenant create form.
 - Add tenant admin invite form on tenant detail.
+- Add tenant id display to list/detail/edit pages.
+- Add tenant edit route, page, service, and store action.
 
 ### Phase 3: Hardening
 - Add focused Edge Function tests.
@@ -246,6 +321,8 @@ No v1 tables for:
 - Create tenant success.
 - Create tenant duplicate name failure.
 - Invite tenant admin success.
+- Update tenant success.
+- Update tenant duplicate name/code failure.
 - Duplicate `invited` admin invitation returns existing invitation or controlled conflict.
 - Non-system-admin caller receives `403`.
 
@@ -255,6 +332,8 @@ No v1 tables for:
 - Manual check:
   - create tenant form
   - tenant admin invite form
+  - tenant edit form
+  - tenant id visible and copyable on list/detail/edit
 
 ## Risks
 
@@ -278,6 +357,8 @@ No v1 tables for:
 - System-admin mutations use `system-admin-action`.
 - Initial tenant admin invitation uses role `owner`.
 - Additional tenant admin invitations default to role `admin`.
+- Tenant information edits use `system-admin-action.update_tenant`.
+- Tenant ids are shown in tenant-management list, detail, and edit pages.
 - No tenant suspension/reactivation.
 - No tenant page access or tenant context switching in v1.
 - No separate read-only tenant page wrappers.

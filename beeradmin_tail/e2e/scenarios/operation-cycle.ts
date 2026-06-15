@@ -50,11 +50,13 @@ export type OperationScenario = {
   errorCycles?: ErrorCycle
 }
 
+const defaultRunId = getOptionalEnv('E2E_RUN_ID') ?? `run-${Date.now()}`
+
 const defaultScenario: OperationScenario = {
   normalCycles: [
     {
       batch: {
-        name: 'E2E-2026-06-normal',
+        name: `E2E-2026-06-normal-${defaultRunId}`,
         plannedStart: '2026-06-01',
         plannedEnd: '2026-06-05',
       },
@@ -73,7 +75,7 @@ const defaultScenario: OperationScenario = {
           fillingLines: [
             {
               packageLabel: /瓶|Bottle|330/i,
-              lotCode: 'E2E-2026-06-BTL',
+              lotCode: `E2E-2026-06-BTL-${defaultRunId}`,
               containerCount: '100',
             },
           ],
@@ -111,7 +113,7 @@ const defaultScenario: OperationScenario = {
     },
     {
       batch: {
-        name: 'E2E-2026-07-normal',
+        name: `E2E-2026-07-normal-${defaultRunId}`,
         plannedStart: '2026-07-01',
         plannedEnd: '2026-07-05',
       },
@@ -130,7 +132,7 @@ const defaultScenario: OperationScenario = {
           fillingLines: [
             {
               packageLabel: /樽|Keg|瓶|Bottle/i,
-              lotCode: 'E2E-2026-07-PKG',
+              lotCode: `E2E-2026-07-PKG-${defaultRunId}`,
               containerCount: '20',
               volumeL: '200',
             },
@@ -152,7 +154,7 @@ const defaultScenario: OperationScenario = {
     },
     {
       batch: {
-        name: 'E2E-2027-03-year-end',
+        name: `E2E-2027-03-year-end-${defaultRunId}`,
         plannedStart: '2027-03-01',
         plannedEnd: '2027-03-05',
       },
@@ -171,7 +173,7 @@ const defaultScenario: OperationScenario = {
           fillingLines: [
             {
               packageLabel: /瓶|Bottle|缶|Can/i,
-              lotCode: 'E2E-2027-03-PKG',
+              lotCode: `E2E-2027-03-PKG-${defaultRunId}`,
               containerCount: '50',
               volumeL: '100',
             },
@@ -228,4 +230,3 @@ export function loadOperationScenario() {
   const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8')) as unknown
   return revivePatterns(parsed) as OperationScenario
 }
-

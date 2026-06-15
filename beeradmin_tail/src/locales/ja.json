@@ -2832,6 +2832,9 @@
       "backToTenants": "テナント一覧へ戻る",
       "inviteAdmin": "管理者を招待",
       "invitingAdmin": "招待中...",
+      "editTenant": "編集",
+      "updateTenant": "テナントを保存",
+      "updatingTenant": "保存中...",
       "openTenant": "開く",
       "viewAsTenant": "テナントとして表示",
       "switchingTenant": "切替中...",
@@ -2841,11 +2844,17 @@
     "filters": {
       "allStatuses": "すべての状態"
     },
+    "options": {
+      "noBillingRank": "課金ランクなし",
+      "noStatus": "状態なし",
+      "noIndustry": "業界なし"
+    },
     "fields": {
       "users": "ユーザー数",
       "owners": "オーナー数",
       "createdAt": "作成日時",
       "updatedAt": "更新日時",
+      "tenantId": "テナント ID",
       "tenantName": "テナント名",
       "tenantCode": "テナントコード",
       "billingRank": "課金ランク",
@@ -2882,7 +2891,8 @@
       "tenantCreatedWithEmailWarning": "テナントを作成しましたが、招待メール送信に失敗しました: {warning}",
       "invitationCreated": "テナント管理者の招待を準備しました。",
       "invitationCreatedWithEmailWarning": "招待を保存しましたが、メール送信に失敗しました: {warning}",
-      "invitationAlreadyExists": "このメールには有効な招待が既にあります。"
+      "invitationAlreadyExists": "このメールには有効な招待が既にあります。",
+      "tenantUpdated": "テナント情報を更新しました。"
     },
     "context": {
       "viewingTenant": "System Admin としてテナントを表示中: {tenant}"
@@ -2893,6 +2903,8 @@
       "invalidEmail": "正しいメールアドレスを入力してください。",
       "createTenantFailed": "テナント作成に失敗しました。",
       "inviteAdminFailed": "テナント管理者の招待に失敗しました。",
+      "updateTenantFailed": "テナント更新に失敗しました。",
+      "rankInvalid": "ランクは整数で入力してください。",
       "switchTenantFailed": "テナントコンテキストの切替に失敗しました。"
     },
     "pages": {
@@ -2914,6 +2926,10 @@
       "tenantCreate": {
         "title": "テナント作成",
         "subtitle": "テナントを作成し、初期オーナー招待を準備します。"
+      },
+      "tenantEdit": {
+        "title": "テナント編集",
+        "subtitle": "システムスコープからテナントの基本情報を更新します。"
       },
       "tenantDetail": {
         "title": "テナント詳細",

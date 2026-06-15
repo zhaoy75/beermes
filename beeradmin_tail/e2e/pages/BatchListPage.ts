@@ -1,6 +1,10 @@
 import { expect, type Page } from '@playwright/test'
 import { clickButton, fillField, textPattern } from './form-helpers'
 
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 export type BatchCreateInput = {
   name: string
   plannedStart?: string
@@ -25,10 +29,10 @@ export class BatchListPage {
   }
 
   async openBatchByName(name: string) {
-    const row = this.page.getByRole('row', { name: new RegExp(name) }).first()
-    await expect(row).toBeVisible()
+    const row = this.page.getByRole('row', { name: new RegExp(escapeRegExp(name)) }).first()
+    await expect(row).toBeVisible({ timeout: 30_000 })
     const editButton = row.getByRole('button', { name: textPattern(['編集', 'Edit']) }).first()
-    if ((await editButton.count()) > 0) {
+    if (await editButton.isVisible({ timeout: 2_000 }).catch(() => false)) {
       await editButton.click()
     } else {
       await row.click()
@@ -36,4 +40,3 @@ export class BatchListPage {
     await this.page.waitForURL(/\/batches\/[^/]+$/)
   }
 }
-

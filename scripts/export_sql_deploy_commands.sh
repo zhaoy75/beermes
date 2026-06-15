@@ -69,11 +69,17 @@ check_sql_file_safety() {
   return "$blocked"
 }
 
+is_operator_only_sql_file() {
+  local sql_file=$1
+  [[ $sql_file == "scripts/delete_transaction_data_by_tenant.sql" ]]
+}
+
 check_sql_files_safety() {
   local blocked=0
   local sql_file
   while IFS= read -r sql_file; do
     [[ -z $sql_file ]] && continue
+    is_operator_only_sql_file "$sql_file" && continue
     check_sql_file_safety "$sql_file" || blocked=1
   done <<< "$sql_files"
   if [[ $blocked == 1 ]]; then
@@ -142,7 +148,10 @@ if ! git rev-parse --verify --quiet "${base_hash}^{commit}" >/dev/null; then
   exit 1
 fi
 
-sql_files=$(git diff --name-only --diff-filter=ACMR "$base_hash" -- '*.sql' '*.SQL')
+sql_files=$(git diff --name-only --diff-filter=ACMR "$base_hash" -- '*.sql' '*.SQL' | while IFS= read -r sql_file; do
+  is_operator_only_sql_file "$sql_file" && continue
+  printf "%s\n" "$sql_file"
+done)
 
 if [[ -z $sql_files ]]; then
   printf "# No changed SQL files found since %s\n" "$base_hash"

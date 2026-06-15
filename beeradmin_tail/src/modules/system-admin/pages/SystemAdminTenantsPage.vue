@@ -88,8 +88,27 @@
               :key="tenant.id"
               class="text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.03]"
             >
-              <td class="whitespace-nowrap px-4 py-3 font-medium text-gray-900 dark:text-white">
-                {{ tenant.name }}
+              <td class="whitespace-nowrap px-4 py-3">
+                <div class="font-medium text-gray-900 dark:text-white">{{ tenant.name }}</div>
+                <div
+                  class="mt-1 flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400"
+                >
+                  <code class="max-w-[230px] truncate font-mono">{{ tenant.id }}</code>
+                  <button
+                    type="button"
+                    class="inline-flex h-6 w-6 items-center justify-center rounded-md border border-gray-300 text-gray-500 hover:bg-gray-50 hover:text-gray-700 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                    :title="t('common.copy')"
+                    @click="copyTenantId(tenant.id)"
+                  >
+                    <Check
+                      v-if="copiedTenantId === tenant.id"
+                      class="h-3 w-3"
+                      aria-hidden="true"
+                    />
+                    <Copy v-else class="h-3 w-3" aria-hidden="true" />
+                    <span class="sr-only">{{ t('common.copy') }}</span>
+                  </button>
+                </div>
               </td>
               <td class="whitespace-nowrap px-4 py-3">{{ formatText(tenant.tenantCode) }}</td>
               <td class="whitespace-nowrap px-4 py-3">
@@ -117,12 +136,18 @@
                         : t('systemAdmin.actions.viewAsTenant')
                     }}
                   </button>
-                <router-link
-                  :to="`/system-admin/tenants/${tenant.id}`"
-                  class="font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
-                >
-                  {{ t('systemAdmin.actions.openTenant') }}
-                </router-link>
+                  <router-link
+                    :to="`/system-admin/tenants/${tenant.id}`"
+                    class="font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
+                  >
+                    {{ t('systemAdmin.actions.openTenant') }}
+                  </router-link>
+                  <router-link
+                    :to="`/system-admin/tenants/${tenant.id}/edit`"
+                    class="font-medium text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white"
+                  >
+                    {{ t('systemAdmin.actions.editTenant') }}
+                  </router-link>
                 </div>
               </td>
             </tr>
@@ -144,6 +169,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { Check, Copy } from 'lucide-vue-next'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import SystemAdminLayout from '@/layouts/SystemAdminLayout.vue'
 import { useSystemAdminStore } from '@/modules/system-admin/stores/useSystemAdminStore'
@@ -155,6 +181,7 @@ const auth = useAuthStore()
 const router = useRouter()
 const keyword = ref('')
 const switchingTenantId = ref<string | null>(null)
+const copiedTenantId = ref<string | null>(null)
 
 const filteredTenants = computed(() => {
   const word = keyword.value.trim().toLowerCase()
@@ -162,6 +189,7 @@ const filteredTenants = computed(() => {
     if (!word) return true
     return [
       tenant.name,
+      tenant.id,
       tenant.tenantCode,
       tenant.billingRank,
       tenant.status,
@@ -202,6 +230,15 @@ function formatStatus(value: string | null) {
   if (!value) return '-'
   const key = `systemAdmin.status.${value}`
   return te(key) ? t(key) : value
+}
+
+async function copyTenantId(tenantId: string) {
+  if (!navigator?.clipboard) return
+  await navigator.clipboard.writeText(tenantId)
+  copiedTenantId.value = tenantId
+  window.setTimeout(() => {
+    if (copiedTenantId.value === tenantId) copiedTenantId.value = null
+  }, 1600)
 }
 
 async function viewAsTenant(tenantId: string) {

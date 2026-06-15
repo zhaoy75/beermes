@@ -1,55 +1,57 @@
 # Current Task
 
 ## Goal
-- Keep the tenant transaction-data delete SQL operator-only.
-- Move it out of deploy-picked `DB/dml` paths so `scripts/deploy_remote.sh` does not apply it during normal SQL deploy.
-- Update the desktop-callable wrapper to use the new script location.
+- Show the active tenant name in the shared application header so users can confirm which tenant context they are operating in.
+- Reuse the tenant metadata already cached in the auth store and avoid adding header-triggered Supabase calls.
+- Place the tenant name immediately to the left of the user menu as contextual text, not as a button-like control.
+- Remove the craft beer icon between the tenant name and signed-in user email in the header.
 
 ## Scope
-- Treat `scripts/delete_transaction_data_by_tenant.sql` as the canonical operator SQL file.
-- Update references from `DB/dml/delete_transaction_data_by_tenant.sql` to `scripts/delete_transaction_data_by_tenant.sql`.
-- Keep `scripts/delete_transaction_data_remote.sh` as the only intended wrapper for remote execution.
-- Explicitly exclude `scripts/delete_transaction_data_by_tenant.sql` from normal deploy SQL discovery.
+- Add a compact tenant context label to the header action area.
+- Use the existing auth-store fallback order: tenant name, tenant code, then tenant id.
+- Keep the existing system-admin tenant-context banner as the stronger warning when a system admin is viewing tenant-scoped pages.
+- Hide the compact header label when the existing system-admin tenant-context banner is shown to avoid duplicate tenant labels.
+- Keep the language selector separate from tenant identity display.
+- Keep the user menu dropdown behavior unchanged while simplifying the visible trigger.
 
 ## Non-Goals
-- Do not change tenant deletion semantics.
-- Do not expose the delete operation through Supabase REST/RPC or frontend code.
-- Do not execute the destructive SQL.
-- Do not change unrelated deploy behavior.
+- Do not add tenant switching in the header.
+- Do not change authentication, tenant context resolution, or API calls.
+- Do not add new tenant metadata queries from `AppHeader.vue`.
+- Do not change the system-admin tenant management workflow.
 
 ## Affected Files
 - `specs/current-task.md`
-- `scripts/delete_transaction_data_by_tenant.sql`
-- `scripts/delete_transaction_data_remote.sh`
-- `scripts/deploy_remote.sh`
-- `scripts/export_sql_deploy_commands.sh`
-- `DB/dml/delete_transaction_data_by_tenant.sql` removed from the deploy SQL tree
+- `beeradmin_tail/src/components/layout/AppHeader.vue`
+- `beeradmin_tail/src/components/layout/header/UserMenu.vue`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
 
 ## Data Model / API Changes
 - None.
 
 ## Validation Plan
-- Run `bash -n scripts/delete_transaction_data_remote.sh`.
-- Run wrapper dry-run with a sample UUID.
+- Run frontend type-check.
+- Run lint for the modified header component if the project script supports it.
+- Run JSON parse validation for modified locale files.
 - Run `git diff --check`.
-- Confirm deploy SQL discovery skips the operator-only script.
 
 ## Planned File Changes
-- Update wrapper `sql_file` path.
-- Update SQL usage comment.
-- Add deploy-script exclusion for `scripts/delete_transaction_data_by_tenant.sql`.
-- Update documentation/spec references.
+- Keep localized header tenant label text.
+- Move the compact, truncated tenant label directly before the user menu.
+- Restyle the tenant label as plain header context text without border/background/button-like treatment.
+- Remove the beer icon/avatar from the visible user-menu trigger.
+- Add computed visibility so the compact label appears only when a tenant context exists and the system-admin tenant banner is not already visible.
 
 ## Final Decisions
-- `scripts/delete_transaction_data_by_tenant.sql` is the canonical operator-only SQL location.
-- `scripts/delete_transaction_data_remote.sh` now uploads and executes `scripts/delete_transaction_data_by_tenant.sql`.
-- `scripts/deploy_remote.sh` explicitly excludes `scripts/delete_transaction_data_by_tenant.sql` from normal deploy SQL discovery.
-- `scripts/export_sql_deploy_commands.sh` also excludes `scripts/delete_transaction_data_by_tenant.sql` from SQL command preview/export.
-- The old `DB/dml/delete_transaction_data_by_tenant.sql` path is removed from the deploy SQL tree.
+- The shared header now shows a compact tenant label when `auth.tenantId` is present.
+- The label displays tenant name first, then tenant code, then tenant id as a fallback.
+- The compact tenant label is placed immediately before the user menu and uses plain text styling.
+- The user-menu trigger no longer shows the craft beer icon before the user email.
+- The compact label is hidden while the existing system-admin tenant-context banner is visible, avoiding duplicate tenant context display.
+- `AppHeader.vue` does not issue tenant metadata requests; it only reads the existing auth store state.
 - Validation completed:
-  - `bash -n scripts/deploy_remote.sh` passed
-  - `bash -n scripts/export_sql_deploy_commands.sh` passed
-  - `bash -n scripts/delete_transaction_data_remote.sh` passed
-  - wrapper dry-run passed with sample tenant id
-  - `git diff --check` passed
-- The delete SQL was not executed.
+  - `npm run type-check` passed after the user-menu icon removal
+  - `npx eslint src/components/layout/AppHeader.vue src/components/layout/header/UserMenu.vue` passed
+  - locale JSON parse validation passed in the prior header-label change; locale files were not changed for this placement update
+  - `git diff --check` passed after the user-menu icon removal

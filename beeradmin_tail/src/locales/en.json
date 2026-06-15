@@ -3108,6 +3108,7 @@
     }
   },
   "header": {
+    "tenantLabel": "Tenant",
     "searchBar": {
       "placeholder": "Search or type command..."
     },

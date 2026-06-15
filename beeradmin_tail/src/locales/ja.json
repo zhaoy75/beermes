@@ -3103,6 +3103,7 @@
     }
   },
   "header": {
+    "tenantLabel": "テナント",
     "searchBar": {
       "placeholder": "検索またはコマンドを入力..."
     },

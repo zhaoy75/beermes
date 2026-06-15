@@ -106,7 +106,20 @@
             <option value="ja">日本語</option>
           </select>
         </div>
-        <UserMenu />
+        <div class="flex min-w-0 items-center gap-3">
+          <div
+            v-if="showTenantHeaderLabel"
+            class="hidden min-w-0 max-w-[240px] items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 sm:flex"
+            :title="selectedTenantLabel"
+            :aria-label="t('header.tenantLabel')"
+          >
+            <span class="shrink-0">{{ t('header.tenantLabel') }}</span>
+            <span class="truncate font-medium text-gray-800 dark:text-white">
+              {{ selectedTenantLabel }}
+            </span>
+          </div>
+          <UserMenu />
+        </div>
       </div>
     </div>
   </header>
@@ -153,6 +166,9 @@ const showSystemAdminTenantContext = computed(() =>
 )
 const selectedTenantLabel = computed(() =>
   auth.tenantName || auth.tenantCode || auth.tenantId || '-',
+)
+const showTenantHeaderLabel = computed(() =>
+  Boolean(auth.tenantId) && !showSystemAdminTenantContext.value,
 )
 
 async function backToSystemAdmin() {

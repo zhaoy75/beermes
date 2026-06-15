@@ -1,44 +1,37 @@
 # Current Task
 
 ## Goal
-- Remove TailAdmin branding from the 404 page.
-- Replace the template-style 404 design with an app-specific not-found page.
+- Remove unused image files from `beeradmin_tail/public/images`.
+- Keep image assets that are referenced by app source or shared components.
 
 ## Scope
-- Modify `beeradmin_tail/src/views/Errors/FourZeroFour.vue`.
-- Remove TailAdmin footer text.
-- Remove TailAdmin decorative grid / generic template 404 image treatment.
-- Keep a clear navigation path back to the app home page.
+- Delete only files that were found unused anywhere in `beeradmin_tail/src` and `beeradmin_tail/index.html`.
+- Remove unused TailAdmin/template error illustrations, file icons, and task sample images.
+- Keep assets used by layout/common/demo components even if not directly used by page components.
 
 ## Non-Goals
-- Do not change 404 routing.
-- Do not change guards or authentication behavior.
-- Do not add new assets.
-- Do not change other TailAdmin sample pages in this task.
+- Do not remove referenced images.
+- Do not remove missing-image references in sample components in this task.
+- Do not change routes, components, or image usage.
+- Do not remove non-image public assets.
 
 ## Affected Files
 - `specs/current-task.md`
-- `beeradmin_tail/src/views/Errors/FourZeroFour.vue`
+- `beeradmin_tail/public/images/error/*.svg`
+- `beeradmin_tail/public/images/icons/*.svg`
+- `beeradmin_tail/public/images/task/*`
 
 ## Data Model / API Changes
 - None.
 
 ## Validation Plan
-- Run targeted ESLint for `FourZeroFour.vue`.
-- Run frontend type-check.
+- Re-run an exact image-reference scan for deleted files.
 - Run `git diff --check`.
 
 ## Planned File Changes
-- Replace the TailAdmin template layout with a restrained app-specific layout.
-- Use existing app logo/brand asset.
-- Keep home navigation as the primary recovery action.
+- Delete unused error illustration SVGs.
+- Delete unused file-type icon SVGs.
+- Delete unused task sample images.
 
 ## Final Decisions
-- `FourZeroFour.vue` no longer uses the TailAdmin footer label.
-- Removed the TailAdmin decorative grid and generic 404 image treatment.
-- Added an app-specific not-found page using the existing Craft Beer Admin logo asset.
-- Kept a primary home navigation action and added a secondary browser-history back action.
-- Validation completed:
-  - `npx eslint src/views/Errors/FourZeroFour.vue` passed
-  - `npm run type-check` passed
-  - `git diff --check` passed
+- Pending implementation.

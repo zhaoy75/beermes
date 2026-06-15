@@ -109,12 +109,11 @@
         <div class="flex min-w-0 items-center gap-3">
           <div
             v-if="showTenantHeaderLabel"
-            class="hidden min-w-0 max-w-[240px] items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 sm:flex"
+            class="hidden min-w-0 max-w-[260px] items-center sm:flex"
             :title="selectedTenantLabel"
             :aria-label="t('header.tenantLabel')"
           >
-            <span class="shrink-0">{{ t('header.tenantLabel') }}</span>
-            <span class="truncate font-medium text-gray-800 dark:text-white">
+            <span class="truncate text-theme-sm font-semibold text-gray-900 dark:text-white/90">
               {{ selectedTenantLabel }}
             </span>
           </div>

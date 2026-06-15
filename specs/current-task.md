@@ -1,48 +1,55 @@
 # Current Task
 
 ## Goal
-- Write a project spec for production Vue frontend debugging without exposing source code.
-- Cover private source-map upload plus structured frontend error logging.
-- Tailor the recommendation to the current Vue/Vite frontend.
-- Clarify that hidden source maps are required only for production builds.
+- Prevent production remote deploys from transferring Vue source-map files to the server.
+- Keep non-production deploy behavior unchanged.
+- Preserve production hidden source-map build behavior.
 
 ## Scope
-- Document the target production debugging architecture.
-- Document current build risk where production source maps may be generated publicly.
-- Specify recommended source-map, release, logging, privacy, and deployment controls.
-- Make production-only hidden source-map behavior explicit.
-- Keep this as a documentation-only task.
+- Modify `scripts/deploy_remote.sh`.
+- Apply the `.map` removal only when `--env prod`.
+- Remove source maps from the local `beeradmin_tail/dist` deploy artifact before the existing `scp` app transfer.
+- Remove any existing `.map` files from the remote production app root after the app transfer.
+- Keep test deploys able to transfer source maps for debugging.
+- Update the production diagnostics spec to record the deploy behavior.
 
 ## Non-Goals
-- Do not implement Sentry, Rollbar, or any other vendor integration yet.
-- Do not change `vite.config.ts`, deployment scripts, or application code yet.
-- Do not choose final paid vendor contract terms.
+- Do not add Sentry, Rollbar, or private source-map upload yet.
+- Do not change Vite source-map generation.
+- Do not change SQL or Edge Function deploy behavior.
+- Do not change remote app backup/version logic.
+- Do not delete source maps in non-production deploys.
 
 ## Affected Files
 - `specs/current-task.md`
 - `specs/frontend-production-diagnostics.md`
+- `scripts/deploy_remote.sh`
 
 ## Data Model / API Changes
 - None.
 
 ## Validation Plan
-- Review the new document for project-specific accuracy.
+- Run `bash -n scripts/deploy_remote.sh`.
+- Run a production dry-run deploy command and confirm it prints the production source-map removal step.
+- Run a test dry-run deploy command and confirm it does not print the production source-map removal step.
 - Run `git diff --check`.
 
 ## Planned File Changes
-- Add a new production diagnostics spec.
-- Include recommended phased implementation steps.
-- Include acceptance criteria and security/privacy rules.
-- Clarify production-only hidden map behavior.
+- Add a production-only source-map removal step before app transfer.
+- Add a production-only remote cleanup step for previously deployed `.map` files.
+- Keep existing `scp` transfer behavior after maps are removed from the prod artifact.
+- Update diagnostics spec with the implemented deploy exclusion.
 
 ## Final Decisions
-- Added `specs/frontend-production-diagnostics.md`.
-- Documented the current `sourcemap: true` production risk in `beeradmin_tail/vite.config.ts`.
-- Recommended Sentry as the default service, with Rollbar as an acceptable alternative.
-- Specified hidden source maps, private upload, post-upload `.map` deletion, and static server/CDN `*.map` blocking.
-- Clarified that `sourcemap: 'hidden'` is the production build target, not a requirement for local development.
-- Specified structured frontend error logging with release, route, tenant, user role, action, and API/RPC context.
-- Documented privacy rules for fields that must never be sent to frontend error logging.
+- `scripts/deploy_remote.sh --env prod` now removes local `beeradmin_tail/dist/**/*.map` files before the existing Vue app transfer.
+- `scripts/deploy_remote.sh --env prod` now removes any existing remote `*.map` files under `REMOTE_APP_ROOT` after the app transfer.
+- `scripts/deploy_remote.sh --env test` keeps the existing behavior and does not remove source maps.
+- Existing `scp` app transfer remains in place after production maps are removed from the local deploy artifact.
+- `specs/frontend-production-diagnostics.md` now records the production deploy map removal and remote cleanup behavior.
 - Validation completed:
-  - reviewed the production-only hidden source-map clarification
+  - `bash -n scripts/deploy_remote.sh` passed
+  - production dry-run printed local `.map` removal before transfer
+  - production dry-run printed remote `.map` cleanup after transfer
+  - test dry-run did not print either production source-map removal step
   - `git diff --check` passed
+- No real deploy was run.

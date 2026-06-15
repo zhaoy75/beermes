@@ -15,23 +15,26 @@ The recommended approach is:
 
 The frontend is a Vue/Vite application under `beeradmin_tail`.
 
-Current build config in `beeradmin_tail/vite.config.ts` includes:
+Current build config in `beeradmin_tail/vite.config.ts` detects production build modes:
 
 ```ts
-build: {
-  minify: true,
-  cssMinify: true,
-  sourcemap: true,
-  chunkSizeWarningLimit: 1200,
-}
+const isProductionBuild = command === 'build' && (mode === 'production' || mode === 'prod')
 ```
 
-Risk:
+Implemented behavior:
 
-- `sourcemap: true` creates production `.map` files.
-- If `.map` files are deployed, users can download readable source maps.
-- If bundled files include `sourceMappingURL` comments, browser devtools can discover the map path.
-- This is useful for debugging but not acceptable for production if source code must remain private.
+- Vite default production builds use hidden source maps.
+- This repo's `npm run build:prod` uses `--mode prod`, and also uses hidden source maps.
+- Non-production build modes keep normal source maps.
+- JavaScript minification uses Terser.
+- `scripts/deploy_remote.sh --env prod` removes `.map` files from `beeradmin_tail/dist` before transferring the Vue app to the server.
+- `scripts/deploy_remote.sh --env prod` removes existing `.map` files from the remote app root after transfer.
+
+Remaining production risk:
+
+- Private source-map upload is still a separate deploy task.
+- Server/CDN `*.map` blocking is still recommended as defense in depth even though the deploy script removes maps.
+- If another deploy path bypasses `scripts/deploy_remote.sh`, it must also prevent `.map` deployment.
 
 ## Target Architecture
 
@@ -287,10 +290,11 @@ Rules:
 
 Tasks:
 
-- Change only production Vite source maps from `true` to `hidden`.
+- Change only production Vite source maps from `true` to `hidden`. Done.
 - Do not require hidden source maps for local development builds.
+- Use Terser for JavaScript minification. Done.
 - Add CI source-map upload step.
-- Delete `.map` files after upload.
+- Delete `.map` files after upload. Production deploy currently deletes them before transfer; when private upload is added, upload must run before this deletion step.
 - Add deploy verification that fails if `.map` files remain.
 - Add server/CDN `*.map` deny rule.
 
@@ -357,7 +361,7 @@ Use Sentry for the first implementation.
 
 Initial implementation should:
 
-- use `build.sourcemap: 'hidden'` for production builds only
+- use `build.sourcemap: 'hidden'` for production builds only. Done.
 - upload source maps in CI with Sentry Vite plugin or Sentry CLI
 - delete `.map` files before deploy
 - initialize Sentry in the Vue app with release/environment

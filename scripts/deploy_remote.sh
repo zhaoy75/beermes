@@ -564,6 +564,14 @@ fi
 
 printf "\n# Deploy Vue app\n"
 dist_dir="$deploy_source_dir/beeradmin_tail/dist"
+if [[ $env_name == "prod" ]]; then
+  printf "# Remove production source maps before transfer\n"
+  if [[ $dry_run == 1 ]]; then
+    printf "+ find %s -name '*.map' -type f -delete\n" "$(quote "$dist_dir")"
+  else
+    find "$dist_dir" -name '*.map' -type f -delete
+  fi
+fi
 if [[ $dry_run == 1 ]]; then
   printf "+ scp -i %s -r %s/* %s\n" \
     "$(quote "$pem_file")" \
@@ -578,6 +586,10 @@ else
     exit 1
   fi
   run_scp -r "${dist_items[@]}" "${remote_target}:${remote_app_root%/}/"
+fi
+if [[ $env_name == "prod" ]]; then
+  printf "# Remove production source maps from remote app root\n"
+  run_ssh "find $(quote "$remote_app_root") -name '*.map' -type f -delete"
 fi
 
 version_row=$(json_deploy_row)

@@ -4,7 +4,7 @@
 
 -- DROP TABLE public.mst_sites;
 
-CREATE TABLE public.mst_sites (
+CREATE TABLE if not exists public.mst_sites (
 	id uuid DEFAULT gen_random_uuid() NOT NULL,
 	tenant_id uuid DEFAULT ((auth.jwt() -> 'app_metadata'::text) ->> 'tenant_id'::text)::uuid NOT NULL,
 	"name" text NOT NULL,
@@ -22,7 +22,7 @@ CREATE TABLE public.mst_sites (
 	CONSTRAINT mst_sites_pkey PRIMARY KEY (id),
 	CONSTRAINT mst_sites_parent_site_id_fkey FOREIGN KEY (parent_site_id) REFERENCES public.mst_sites(id)
 );
-CREATE INDEX idx_mst_sites_tenant_type ON public.mst_sites USING btree (tenant_id, site_type_id);
+CREATE INDEX if not exists idx_mst_sites_tenant_type ON public.mst_sites USING btree (tenant_id, site_type_id);
 
 alter table public.mst_sites
   add column if not exists deactivated_at timestamptz,
@@ -56,12 +56,12 @@ create index if not exists idx_mst_sites_tenant_active_parent_sort
 
 -- Table Triggers
 
-create trigger trg_sites_same_tenant_type before
-insert
-    or
-update
-    on
-    public.mst_sites for each row execute function trg_sites_same_tenant_type();
+-- create trigger if not exists trg_sites_same_tenant_type before
+-- insert
+--     or
+-- update
+--     on
+--     public.mst_sites for each row execute function trg_sites_same_tenant_type();
 
 -- Permissions
 
@@ -75,6 +75,7 @@ GRANT SELECT, INSERT, UPDATE ON TABLE public.mst_sites TO authenticated;
 alter table public.mst_sites enable row level security;
 
 drop policy if exists mst_sites on public.mst_sites;
+drop policy if exists mst_sites_rls on public.mst_sites;
 create policy mst_sites_rls on public.mst_sites
 for all
 using (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid)

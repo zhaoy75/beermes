@@ -74,7 +74,7 @@
       - If no `LOCATION` ancestor exists, create top-level node (`parent_site_id = null`).
     - For create mode defaults:  
        - `node_kind = 'LOCATION'`
-       - `site_type_id = uuid 0'`
+       - `site_type_id = '00000000-0000-0000-0000-000000000000'` because the current column is `NOT NULL`; the database trigger must skip site-type registry validation for `LOCATION` rows.
        - `sort_order = 0`
 
 ### Add Site

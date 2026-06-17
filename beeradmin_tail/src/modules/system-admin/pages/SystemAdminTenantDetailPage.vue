@@ -113,13 +113,25 @@
           <h4 class="text-base font-semibold text-gray-900 dark:text-white">
             {{ t('systemAdmin.pages.tenantDetail.membersTitle') }}
           </h4>
+          <div
+            v-if="roleUpdateError"
+            class="mt-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300"
+          >
+            {{ roleUpdateError }}
+          </div>
+          <div
+            v-if="roleUpdateSuccess"
+            class="mt-4 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300"
+          >
+            {{ roleUpdateSuccess }}
+          </div>
           <div class="mt-4 space-y-3">
             <div
               v-for="member in detail.members"
               :key="member.userId"
-              class="flex items-center justify-between gap-4 rounded-xl border border-gray-200 px-4 py-3 dark:border-gray-800"
+              class="grid gap-4 rounded-xl border border-gray-200 px-4 py-3 dark:border-gray-800 md:grid-cols-[minmax(0,1fr)_240px_auto]"
             >
-              <div>
+              <div class="min-w-0">
                 <div class="font-medium text-gray-900 dark:text-white">
                   {{ member.displayName }}
                 </div>
@@ -127,7 +139,32 @@
                   {{ member.email || member.userId }}
                 </div>
               </div>
-              <div class="text-sm text-gray-600 dark:text-gray-300">{{ member.role }}</div>
+              <label class="text-xs font-medium text-gray-600 dark:text-gray-300">
+                {{ t('systemAdmin.fields.role') }}
+                <select
+                  v-model="roleDrafts[member.userId]"
+                  class="mt-1 h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                  :disabled="savingRoleUserId === member.userId"
+                >
+                  <option v-for="option in roleOptions" :key="option.value" :value="option.value">
+                    {{ option.label }}
+                  </option>
+                </select>
+              </label>
+              <div class="flex items-end justify-end">
+                <button
+                  type="button"
+                  class="inline-flex h-10 items-center justify-center rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-brand-300"
+                  :disabled="!isRoleChanged(member) || savingRoleUserId === member.userId || store.saving"
+                  @click="submitRoleChange(member)"
+                >
+                  {{
+                    savingRoleUserId === member.userId
+                      ? t('systemAdmin.actions.savingRole')
+                      : t('systemAdmin.actions.saveRole')
+                  }}
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -218,6 +255,10 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import SystemAdminLayout from '@/layouts/SystemAdminLayout.vue'
 import { useSystemAdminStore } from '@/modules/system-admin/stores/useSystemAdminStore'
 import { useAuthStore } from '@/stores/auth'
+import type {
+  SystemAdminTenantMember,
+  SystemAdminTenantMemberRole,
+} from '@/modules/system-admin/services/systemAdminService'
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -238,6 +279,17 @@ const inviteSuccess = ref('')
 const switchingTenant = ref(false)
 const createNotice = ref<{ kind: 'success' | 'warning'; message: string } | null>(null)
 const copiedTenantId = ref(false)
+const savingRoleUserId = ref<string | null>(null)
+const roleUpdateError = ref('')
+const roleUpdateSuccess = ref('')
+const roleDrafts = ref<Record<string, SystemAdminTenantMemberRole>>({})
+
+const roleOptions = computed<Array<{ value: SystemAdminTenantMemberRole; label: string }>>(() => [
+  { value: 'owner', label: t('systemAdmin.roles.owner') },
+  { value: 'admin', label: t('systemAdmin.roles.admin') },
+  { value: 'editor', label: t('systemAdmin.roles.editor') },
+  { value: 'viewer', label: t('systemAdmin.roles.viewer') },
+])
 
 const tenantMetaItems = computed(() => {
   const tenant = detail.value?.tenant
@@ -314,10 +366,25 @@ watch(tenantId, () => {
   inviteEmail.value = ''
   inviteError.value = ''
   inviteSuccess.value = ''
+  roleUpdateError.value = ''
+  roleUpdateSuccess.value = ''
+  roleDrafts.value = {}
   copiedTenantId.value = false
   consumeCreateNotice()
   load().catch(() => undefined)
 })
+
+watch(
+  detail,
+  (value) => {
+    const next: Record<string, SystemAdminTenantMemberRole> = {}
+    value?.members.forEach((member) => {
+      next[member.userId] = member.role
+    })
+    roleDrafts.value = next
+  },
+  { immediate: true },
+)
 
 function validateInvite() {
   const email = inviteEmail.value.trim().toLowerCase()
@@ -404,6 +471,32 @@ async function viewAsTenant() {
       err instanceof Error ? err.message : t('systemAdmin.errors.switchTenantFailed')
   } finally {
     switchingTenant.value = false
+  }
+}
+
+function isRoleChanged(member: SystemAdminTenantMember) {
+  return (roleDrafts.value[member.userId] ?? member.role) !== member.role
+}
+
+async function submitRoleChange(member: SystemAdminTenantMember) {
+  const nextRole = roleDrafts.value[member.userId] ?? member.role
+  if (nextRole === member.role) return
+  roleUpdateError.value = ''
+  roleUpdateSuccess.value = ''
+  savingRoleUserId.value = member.userId
+  try {
+    await store.updateTenantMemberRole({
+      tenantId: tenantId.value,
+      userId: member.userId,
+      role: nextRole,
+    })
+    roleUpdateSuccess.value = t('systemAdmin.feedback.memberRoleUpdated')
+  } catch (err) {
+    roleUpdateError.value =
+      err instanceof Error ? err.message : t('systemAdmin.errors.updateMemberRoleFailed')
+    roleDrafts.value[member.userId] = member.role
+  } finally {
+    savingRoleUserId.value = null
   }
 }
 </script>

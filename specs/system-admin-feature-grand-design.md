@@ -136,7 +136,7 @@
 7. Return invitation id/status.
 
 ### V1 Constraints
-- Do not implement role editing for all tenant users.
+- Role editing for active tenant users is allowed only from the limited internal tenant detail page and must use the `system-admin-action` backend path.
 - Do not implement member deletion.
 - Do not implement password reset.
 - Promote-existing-user behavior can be added later if needed; v1 can rely on the invitation acceptance flow.
@@ -174,6 +174,30 @@ Supported actions:
 - `create_tenant`
 - `invite_tenant_admin`
 - `update_tenant`
+- `update_tenant_member_role`
+
+### Update Tenant Member Role
+
+Request:
+```json
+{
+  "action": "update_tenant_member_role",
+  "payload": {
+    "tenant_id": "uuid",
+    "user_id": "uuid",
+    "role": "owner|admin|editor|viewer"
+  }
+}
+```
+
+Behavior:
+1. Validate caller is system admin.
+2. Validate tenant and member exist.
+3. Validate role is one of `owner`, `admin`, `editor`, or `viewer`.
+4. Prevent changing the only owner to a non-owner role.
+5. Update `tenant_members.role`.
+6. Write audit event `user.role_update` with before/after role summaries.
+7. Return updated member row.
 
 ### Update Tenant
 

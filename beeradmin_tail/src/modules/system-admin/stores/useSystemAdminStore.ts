@@ -5,12 +5,16 @@ import {
   inviteSystemAdminTenantAdmin,
   listSystemAdminIndustries,
   listSystemAdminTenants,
+  updateSystemAdminTenantMemberRole,
   updateSystemAdminTenant,
   type SystemAdminCreateTenantResult,
   type SystemAdminInviteTenantAdminResult,
   type SystemAdminIndustryOption,
   type SystemAdminTenantDetail,
+  type SystemAdminTenantMemberRole,
   type SystemAdminTenantSummary,
+  type SystemAdminUpdateTenantMemberRoleInput,
+  type SystemAdminUpdateTenantMemberRoleResult,
   type SystemAdminUpdateTenantInput,
   type SystemAdminUpdateTenantResult,
 } from '@/modules/system-admin/services/systemAdminService'
@@ -134,5 +138,23 @@ export const useSystemAdminStore = defineStore('systemAdmin', {
         this.saving = false
       }
     },
+
+    async updateTenantMemberRole(
+      input: SystemAdminUpdateTenantMemberRoleInput,
+    ): Promise<SystemAdminUpdateTenantMemberRoleResult> {
+      this.saving = true
+      this.error = ''
+      try {
+        const result = await updateSystemAdminTenantMemberRole(input)
+        await Promise.all([this.loadTenants(), this.loadTenantDetail(input.tenantId)])
+        return result
+      } catch (err) {
+        throw err
+      } finally {
+        this.saving = false
+      }
+    },
   },
 })
+
+export type { SystemAdminTenantMemberRole }

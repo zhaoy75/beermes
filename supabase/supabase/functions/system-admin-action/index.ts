@@ -1,8 +1,9 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-type SystemAdminAction = "create_tenant" | "invite_tenant_admin" | "update_tenant";
+type SystemAdminAction = "create_tenant" | "invite_tenant_admin" | "update_tenant" | "update_tenant_member_role";
 type DbRole = "owner" | "admin";
+type TenantMemberRole = "owner" | "admin" | "editor" | "viewer";
 type BillingRank = "free" | "standard" | "premium" | "enterprise";
 type TenantStatus = "active" | "suspended" | "voided";
 
@@ -28,6 +29,13 @@ type InvitationRow = {
   role: DbRole;
 };
 
+type TenantMemberRow = {
+  tenant_id: string;
+  user_id: string;
+  role: TenantMemberRole;
+  created_at: string | null;
+};
+
 const url = Deno.env.get("SUPABASE_URL")!;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -44,6 +52,7 @@ const uuidRegex =
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const billingRanks = new Set<BillingRank>(["free", "standard", "premium", "enterprise"]);
 const tenantStatuses = new Set<TenantStatus>(["active", "suspended", "voided"]);
+const tenantMemberRoles = new Set<TenantMemberRole>(["owner", "admin", "editor", "viewer"]);
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -92,7 +101,12 @@ async function recordAudit(
 
 function parseAction(input: RequestPayload): SystemAdminAction | null {
   const action = String(input.action ?? "");
-  if (action === "create_tenant" || action === "invite_tenant_admin" || action === "update_tenant") return action;
+  if (
+    action === "create_tenant" ||
+    action === "invite_tenant_admin" ||
+    action === "update_tenant" ||
+    action === "update_tenant_member_role"
+  ) return action;
   return null;
 }
 
@@ -177,6 +191,24 @@ function parseUpdateTenantPayload(payload: Record<string, unknown>) {
     rank,
     industryId,
   };
+}
+
+function parseUpdateTenantMemberRolePayload(payload: Record<string, unknown>) {
+  const tenantId = String(payload.tenant_id ?? "").trim();
+  const userId = String(payload.user_id ?? "").trim();
+  const roleRaw = String(payload.role ?? "").trim().toLowerCase();
+
+  if (!tenantId || !uuidRegex.test(tenantId)) {
+    return { ok: false as const, error: "tenant_id must be a valid UUID." };
+  }
+  if (!userId || !uuidRegex.test(userId)) {
+    return { ok: false as const, error: "user_id must be a valid UUID." };
+  }
+  if (!tenantMemberRoles.has(roleRaw as TenantMemberRole)) {
+    return { ok: false as const, error: "role must be owner, admin, editor, or viewer." };
+  }
+
+  return { ok: true as const, tenantId, userId, role: roleRaw as TenantMemberRole };
 }
 
 async function findAuthUserByEmail(admin: ReturnType<typeof createClient>, email: string): Promise<string | null> {
@@ -624,6 +656,97 @@ async function updateTenant(
   });
 }
 
+async function updateTenantMemberRole(
+  admin: ReturnType<typeof createClient>,
+  callerUserId: string,
+  callerEmail: string,
+  callerAppMetadata: Record<string, unknown> | null | undefined,
+  payload: Record<string, unknown>,
+) {
+  const parsed = parseUpdateTenantMemberRolePayload(payload);
+  if (!parsed.ok) return json({ error: parsed.error }, 400);
+
+  const { data: tenant, error: tenantErr } = await admin
+    .from("tenants")
+    .select("id, name")
+    .eq("id", parsed.tenantId)
+    .maybeSingle();
+  if (tenantErr) return json({ error: tenantErr.message }, 400);
+  if (!tenant) return json({ error: "Tenant not found." }, 404);
+
+  const memberSelect = "tenant_id, user_id, role, created_at";
+  const { data: beforeMember, error: memberErr } = await admin
+    .from("tenant_members")
+    .select(memberSelect)
+    .eq("tenant_id", parsed.tenantId)
+    .eq("user_id", parsed.userId)
+    .maybeSingle();
+  if (memberErr) return json({ error: memberErr.message }, 400);
+  if (!beforeMember) return json({ error: "Tenant member not found." }, 404);
+
+  const before = beforeMember as TenantMemberRow;
+  if (before.role === parsed.role) {
+    return json({ ok: true, member: before });
+  }
+
+  if (before.role === "owner" && parsed.role !== "owner") {
+    const { count, error: ownerCountErr } = await admin
+      .from("tenant_members")
+      .select("user_id", { count: "exact", head: true })
+      .eq("tenant_id", parsed.tenantId)
+      .eq("role", "owner");
+    if (ownerCountErr) return json({ error: ownerCountErr.message }, 400);
+    if ((count ?? 0) <= 1) {
+      return json({ error: "Cannot demote the last tenant owner." }, 409);
+    }
+  }
+
+  const { data: member, error: updateErr } = await admin
+    .from("tenant_members")
+    .update({ role: parsed.role })
+    .eq("tenant_id", parsed.tenantId)
+    .eq("user_id", parsed.userId)
+    .select(memberSelect)
+    .single();
+  if (updateErr) return json({ error: updateErr.message }, 400);
+
+  const after = member as TenantMemberRow;
+  await recordAudit(admin, {
+    tenant_id: parsed.tenantId,
+    tenant_scope: "tenant",
+    actor_type: "user",
+    actor_user_id: callerUserId,
+    actor_email: callerEmail,
+    actor_system_role: String(callerAppMetadata?.system_role ?? "system_admin"),
+    actor_is_system_admin: true,
+    action: "user.role_update",
+    action_group: "user",
+    action_kind: "update",
+    severity: "security",
+    source: "edge_function",
+    source_name: "system-admin-action",
+    status: "success",
+    target_type: "auth_user",
+    target_id: parsed.userId,
+    target_label: parsed.userId,
+    parent_type: "tenant",
+    parent_id: parsed.tenantId,
+    parent_label: (tenant as TenantRow).name,
+    before_summary: { role: before.role },
+    after_summary: { role: after.role },
+    change_summary: {
+      user_id: parsed.userId,
+      old_role: before.role,
+      new_role: after.role,
+    },
+  });
+
+  return json({
+    ok: true,
+    member: after,
+  });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
@@ -664,6 +787,9 @@ Deno.serve(async (req: Request) => {
     }
     if (action === "update_tenant") {
       return await updateTenant(admin, me.user.id, callerEmail, me.user.app_metadata, payload);
+    }
+    if (action === "update_tenant_member_role") {
+      return await updateTenantMemberRole(admin, me.user.id, callerEmail, me.user.app_metadata, payload);
     }
     return json({ error: "Unsupported system-admin action." }, 400);
   } catch (err) {

@@ -16,9 +16,11 @@ export type SystemAdminTenantSummary = {
   userCount: number
 }
 
+export type SystemAdminTenantMemberRole = 'owner' | 'admin' | 'editor' | 'viewer'
+
 export type SystemAdminTenantMember = {
   userId: string
-  role: 'owner' | 'admin' | 'editor' | 'viewer'
+  role: SystemAdminTenantMemberRole
   createdAt: string | null
   email: string
   displayName: string
@@ -85,7 +87,22 @@ export type SystemAdminUpdateTenantResult = {
     industryId: string | null
     status: string | null
     rank: number | null
-    updatedAt: string | null
+  updatedAt: string | null
+  }
+}
+
+export type SystemAdminUpdateTenantMemberRoleInput = {
+  tenantId: string
+  userId: string
+  role: SystemAdminTenantMemberRole
+}
+
+export type SystemAdminUpdateTenantMemberRoleResult = {
+  member: {
+    tenantId: string
+    userId: string
+    role: SystemAdminTenantMemberRole
+    createdAt: string | null
   }
 }
 
@@ -166,7 +183,7 @@ type IndustryRow = {
 type TenantMemberRow = {
   tenant_id: string
   user_id: string
-  role: 'owner' | 'admin' | 'editor' | 'viewer'
+  role: SystemAdminTenantMemberRole
   created_at: string | null
 }
 
@@ -468,6 +485,27 @@ export async function updateSystemAdminTenant(
       status: data.tenant.status ?? null,
       rank: data.tenant.rank ?? null,
       updatedAt: data.tenant.updated_at ?? null,
+    },
+  }
+}
+
+export async function updateSystemAdminTenantMemberRole(
+  input: SystemAdminUpdateTenantMemberRoleInput,
+): Promise<SystemAdminUpdateTenantMemberRoleResult> {
+  const data = await invokeSystemAdminAction<{
+    member: TenantMemberRow
+  }>('update_tenant_member_role', {
+    tenant_id: input.tenantId,
+    user_id: input.userId,
+    role: input.role,
+  })
+
+  return {
+    member: {
+      tenantId: data.member.tenant_id,
+      userId: data.member.user_id,
+      role: data.member.role,
+      createdAt: data.member.created_at,
     },
   }
 }

@@ -14,7 +14,7 @@
 
       <form
         class="grid gap-3 rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900 md:grid-cols-6"
-        @submit.prevent="loadLogs"
+        @submit.prevent="applyFilters"
       >
         <label class="text-xs font-medium text-gray-600 dark:text-gray-300">
           {{ t('systemAdmin.pages.audit.filters.keyword') }}
@@ -155,6 +155,43 @@
         </div>
       </div>
 
+      <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm dark:border-gray-800 dark:bg-gray-900 md:flex-row md:items-center md:justify-between">
+        <div class="flex items-center gap-2 text-gray-600 dark:text-gray-300">
+          <span>{{ t('systemAdmin.pages.audit.pagination.rowsPerPage') }}</span>
+          <select
+            v-model.number="pageSize"
+            class="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm dark:border-gray-700 dark:bg-gray-950 dark:text-white"
+            :disabled="loading"
+            @change="changePageSize"
+          >
+            <option v-for="option in pageSizeOptions" :key="option" :value="option">{{ option }}</option>
+          </select>
+        </div>
+        <div class="flex items-center justify-between gap-3 md:justify-end">
+          <span class="text-gray-600 dark:text-gray-300">
+            {{ t('systemAdmin.pages.audit.pagination.range', { start: visibleStart, end: visibleEnd, page: currentPage }) }}
+          </span>
+          <div class="flex items-center gap-2">
+            <button
+              class="h-9 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+              type="button"
+              :disabled="loading || currentPage <= 1"
+              @click="goPreviousPage"
+            >
+              {{ t('systemAdmin.pages.audit.pagination.previous') }}
+            </button>
+            <button
+              class="h-9 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+              type="button"
+              :disabled="loading || !hasNextPage"
+              @click="goNextPage"
+            >
+              {{ t('systemAdmin.pages.audit.pagination.next') }}
+            </button>
+          </div>
+        </div>
+      </div>
+
       <aside
         v-if="selectedLog"
         class="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900"
@@ -208,10 +245,18 @@ const filters = reactive({
   actionGroup: '',
   status: '',
 })
+const pageSizeOptions = [25, 50, 100]
 const logs = ref<SystemAdminAuditLog[]>([])
 const selectedLog = ref<SystemAdminAuditLog | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
+const currentPage = ref(1)
+const pageSize = ref(50)
+const hasNextPage = ref(false)
+
+const currentOffset = computed(() => (currentPage.value - 1) * pageSize.value)
+const visibleStart = computed(() => logs.value.length ? currentOffset.value + 1 : 0)
+const visibleEnd = computed(() => currentOffset.value + logs.value.length)
 
 const detailJson = computed(() => {
   if (!selectedLog.value) return ''
@@ -252,14 +297,17 @@ async function loadLogs() {
   loading.value = true
   error.value = null
   try {
-    logs.value = await listSystemAdminAuditLogs({
+    const fetchedLogs = await listSystemAdminAuditLogs({
       keyword: filters.keyword,
       tenantId: filters.tenantId,
       tenantScope: filters.tenantScope,
       actionGroup: filters.actionGroup,
       status: filters.status,
-      limit: 100,
+      limit: pageSize.value + 1,
+      offset: currentOffset.value,
     })
+    hasNextPage.value = fetchedLogs.length > pageSize.value
+    logs.value = fetchedLogs.slice(0, pageSize.value)
     if (selectedLog.value && !logs.value.some((log) => log.id === selectedLog.value?.id)) {
       selectedLog.value = null
     }
@@ -270,12 +318,35 @@ async function loadLogs() {
   }
 }
 
+function applyFilters() {
+  currentPage.value = 1
+  void loadLogs()
+}
+
 function resetFilters() {
   filters.keyword = ''
   filters.tenantId = ''
   filters.tenantScope = ''
   filters.actionGroup = ''
   filters.status = ''
+  currentPage.value = 1
+  void loadLogs()
+}
+
+function changePageSize() {
+  currentPage.value = 1
+  void loadLogs()
+}
+
+function goPreviousPage() {
+  if (currentPage.value <= 1 || loading.value) return
+  currentPage.value -= 1
+  void loadLogs()
+}
+
+function goNextPage() {
+  if (!hasNextPage.value || loading.value) return
+  currentPage.value += 1
   void loadLogs()
 }
 

@@ -591,6 +591,15 @@ Columns:
 - source
 - change summary
 
+Pagination:
+- Audit log tables must be multi-page, not a fixed first-page list.
+- Use backend `limit` and `offset` filters.
+- Default page size: 50 rows.
+- Page-size choices: 25, 50, 100.
+- The UI may fetch `pageSize + 1` rows to determine whether a next page exists when no total-count API is available.
+- Changing filters must reset to page 1.
+- Previous/next controls must be disabled while loading.
+
 Detail drawer:
 - target identifiers
 - actor snapshot

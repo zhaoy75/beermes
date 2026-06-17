@@ -2843,6 +2843,8 @@
       "editTenant": "Edit",
       "updateTenant": "Save tenant",
       "updatingTenant": "Saving...",
+      "saveRole": "Save role",
+      "savingRole": "Saving...",
       "openTenant": "Open",
       "viewAsTenant": "View as tenant",
       "switchingTenant": "Switching...",
@@ -2871,6 +2873,7 @@
       "rank": "Rank",
       "initialAdminEmail": "Initial owner email",
       "adminEmail": "Admin email",
+      "role": "Role",
       "defaultLocale": "Default locale",
       "timezone": "Timezone",
       "masterDataProfile": "Master data profile"
@@ -2886,6 +2889,12 @@
       "premium": "Premium",
       "enterprise": "Enterprise"
     },
+    "roles": {
+      "owner": "Owner",
+      "admin": "Admin",
+      "editor": "Editor",
+      "viewer": "Viewer"
+    },
     "empty": {
       "tenants": "No tenants match the current filters.",
       "invitations": "No invitations found for this tenant."
@@ -2900,7 +2909,8 @@
       "invitationCreated": "Tenant admin invitation prepared.",
       "invitationCreatedWithEmailWarning": "Invitation was saved, but email failed: {warning}",
       "invitationAlreadyExists": "An active invitation already exists for this email.",
-      "tenantUpdated": "Tenant information updated."
+      "tenantUpdated": "Tenant information updated.",
+      "memberRoleUpdated": "User role updated."
     },
     "context": {
       "viewingTenant": "System admin viewing tenant: {tenant}"
@@ -2912,6 +2922,7 @@
       "createTenantFailed": "Failed to create tenant.",
       "inviteAdminFailed": "Failed to invite tenant admin.",
       "updateTenantFailed": "Failed to update tenant.",
+      "updateMemberRoleFailed": "Failed to update user role.",
       "rankInvalid": "Rank must be an integer.",
       "switchTenantFailed": "Failed to switch tenant context."
     },
@@ -2967,6 +2978,12 @@
         "states": {
           "loading": "Loading audit logs...",
           "empty": "No audit logs found."
+        },
+        "pagination": {
+          "rowsPerPage": "Rows per page",
+          "range": "{start} - {end} rows / page {page}",
+          "previous": "Previous",
+          "next": "Next"
         },
         "table": {
           "occurredAt": "Occurred",

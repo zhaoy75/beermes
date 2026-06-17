@@ -87,18 +87,24 @@
         {{ error }}
       </div>
 
-      <div class="overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900">
+      <div
+        class="overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900"
+      >
         <div class="overflow-x-auto">
-          <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-800">
-            <thead class="bg-gray-50 text-left text-xs font-semibold uppercase text-gray-500 dark:bg-gray-950 dark:text-gray-400">
+          <table
+            class="min-w-full table-fixed divide-y divide-gray-200 text-xs dark:divide-gray-800"
+          >
+            <thead
+              class="bg-gray-50 text-left text-xs font-semibold uppercase text-gray-500 dark:bg-gray-950 dark:text-gray-400"
+            >
               <tr>
-                <th class="px-4 py-3">{{ t('systemAdmin.pages.audit.table.occurredAt') }}</th>
-                <th class="px-4 py-3">{{ t('systemAdmin.pages.audit.table.tenant') }}</th>
-                <th class="px-4 py-3">{{ t('systemAdmin.pages.audit.table.actor') }}</th>
-                <th class="px-4 py-3">{{ t('systemAdmin.pages.audit.table.action') }}</th>
-                <th class="px-4 py-3">{{ t('systemAdmin.pages.audit.table.target') }}</th>
-                <th class="px-4 py-3">{{ t('systemAdmin.pages.audit.table.status') }}</th>
-                <th class="px-4 py-3">{{ t('systemAdmin.pages.audit.table.source') }}</th>
+                <th class="w-40 px-3 py-2">{{ t('systemAdmin.pages.audit.table.occurredAt') }}</th>
+                <th class="w-36 px-3 py-2">{{ t('systemAdmin.pages.audit.table.tenant') }}</th>
+                <th class="w-44 px-3 py-2">{{ t('systemAdmin.pages.audit.table.actor') }}</th>
+                <th class="w-52 px-3 py-2">{{ t('systemAdmin.pages.audit.table.action') }}</th>
+                <th class="w-52 px-3 py-2">{{ t('systemAdmin.pages.audit.table.target') }}</th>
+                <th class="w-24 px-3 py-2">{{ t('systemAdmin.pages.audit.table.status') }}</th>
+                <th class="w-36 px-3 py-2">{{ t('systemAdmin.pages.audit.table.source') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -120,33 +126,37 @@
                   :class="{ 'bg-brand-50/60 dark:bg-brand-900/20': selectedLog?.id === log.id }"
                   @click="selectedLog = log"
                 >
-                  <td class="whitespace-nowrap px-4 py-3 text-gray-700 dark:text-gray-200">
+                  <td class="whitespace-nowrap px-3 py-1.5 text-gray-700 dark:text-gray-200">
                     {{ formatDateTime(log.occurredAt) }}
                   </td>
-                  <td class="px-4 py-3 text-gray-600 dark:text-gray-300">
-                    <div class="font-medium">{{ log.tenantName || log.tenantCode || log.tenantScope }}</div>
-                    <div class="text-xs text-gray-400">{{ log.tenantId || log.tenantScope }}</div>
+                  <td class="px-3 py-1.5 text-gray-600 dark:text-gray-300">
+                    <div class="truncate font-medium" :title="tenantLabel(log)">
+                      {{ tenantLabel(log) }}
+                    </div>
                   </td>
-                  <td class="px-4 py-3 text-gray-600 dark:text-gray-300">
-                    <div>{{ log.actorDisplayName || log.actorEmail || log.actorType }}</div>
-                    <div class="text-xs text-gray-400">{{ log.actorTenantRole || log.actorSystemRole || '' }}</div>
+                  <td class="px-3 py-1.5 text-gray-600 dark:text-gray-300">
+                    <div class="truncate" :title="actorLabel(log)">{{ actorLabel(log) }}</div>
                   </td>
-                  <td class="px-4 py-3">
-                    <div class="font-medium text-gray-800 dark:text-gray-100">{{ log.action }}</div>
-                    <div class="text-xs text-gray-400">{{ log.actionGroup }} / {{ log.actionKind }}</div>
+                  <td class="px-3 py-1.5">
+                    <div
+                      class="truncate font-medium text-gray-800 dark:text-gray-100"
+                      :title="actionLabel(log)"
+                    >
+                      {{ log.action }}
+                    </div>
                   </td>
-                  <td class="px-4 py-3 text-gray-600 dark:text-gray-300">
-                    <div>{{ log.targetLabel || log.targetId || '-' }}</div>
-                    <div class="text-xs text-gray-400">{{ log.targetType || '' }}</div>
+                  <td class="px-3 py-1.5 text-gray-600 dark:text-gray-300">
+                    <div class="truncate" :title="targetLabel(log)">{{ targetLabel(log) }}</div>
                   </td>
-                  <td class="whitespace-nowrap px-4 py-3">
-                    <span class="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                  <td class="whitespace-nowrap px-3 py-1.5">
+                    <span
+                      class="rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200"
+                    >
                       {{ log.status }}
                     </span>
                   </td>
-                  <td class="px-4 py-3 text-gray-600 dark:text-gray-300">
-                    <div>{{ log.source }}</div>
-                    <div class="text-xs text-gray-400">{{ log.sourceName || '' }}</div>
+                  <td class="px-3 py-1.5 text-gray-600 dark:text-gray-300">
+                    <div class="truncate" :title="sourceLabel(log)">{{ sourceLabel(log) }}</div>
                   </td>
                 </tr>
               </template>
@@ -155,7 +165,9 @@
         </div>
       </div>
 
-      <div class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm dark:border-gray-800 dark:bg-gray-900 md:flex-row md:items-center md:justify-between">
+      <div
+        class="flex flex-col gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm dark:border-gray-800 dark:bg-gray-900 md:flex-row md:items-center md:justify-between"
+      >
         <div class="flex items-center gap-2 text-gray-600 dark:text-gray-300">
           <span>{{ t('systemAdmin.pages.audit.pagination.rowsPerPage') }}</span>
           <select
@@ -164,12 +176,20 @@
             :disabled="loading"
             @change="changePageSize"
           >
-            <option v-for="option in pageSizeOptions" :key="option" :value="option">{{ option }}</option>
+            <option v-for="option in pageSizeOptions" :key="option" :value="option">
+              {{ option }}
+            </option>
           </select>
         </div>
         <div class="flex items-center justify-between gap-3 md:justify-end">
           <span class="text-gray-600 dark:text-gray-300">
-            {{ t('systemAdmin.pages.audit.pagination.range', { start: visibleStart, end: visibleEnd, page: currentPage }) }}
+            {{
+              t('systemAdmin.pages.audit.pagination.range', {
+                start: visibleStart,
+                end: visibleEnd,
+                page: currentPage,
+              })
+            }}
           </span>
           <div class="flex items-center gap-2">
             <button
@@ -194,39 +214,119 @@
 
       <aside
         v-if="selectedLog"
-        class="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900"
+        class="fixed bottom-4 right-4 top-24 z-40 flex w-[min(720px,calc(100vw-2rem))] flex-col rounded-lg border border-gray-200 bg-white shadow-xl dark:border-gray-800 dark:bg-gray-900"
       >
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <h4 class="text-base font-semibold text-gray-900 dark:text-white">{{ selectedLog.action }}</h4>
-            <p class="text-xs text-gray-500">{{ selectedLog.id }}</p>
+        <div
+          class="flex items-start justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-gray-800"
+        >
+          <div class="min-w-0">
+            <p class="text-xs font-medium text-gray-500 dark:text-gray-400">
+              {{ formatDateTime(selectedLog.occurredAt) }}
+            </p>
+            <h4 class="truncate text-base font-semibold text-gray-900 dark:text-white">
+              {{ selectedLog.action }}
+            </h4>
+            <p class="truncate text-xs text-gray-500">{{ selectedLog.id }}</p>
           </div>
-          <button class="text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200" @click="selectedLog = null">
+          <button
+            class="shrink-0 text-sm text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"
+            @click="selectedLog = null"
+          >
             {{ t('systemAdmin.pages.audit.actions.close') }}
           </button>
         </div>
-        <dl class="mt-4 grid gap-3 text-sm md:grid-cols-3">
-          <div>
-            <dt class="text-xs font-medium uppercase text-gray-400">{{ t('systemAdmin.pages.audit.detail.correlationId') }}</dt>
-            <dd class="break-all text-gray-700 dark:text-gray-200">{{ selectedLog.correlationId }}</dd>
-          </div>
-          <div>
-            <dt class="text-xs font-medium uppercase text-gray-400">{{ t('systemAdmin.pages.audit.detail.retention') }}</dt>
-            <dd class="text-gray-700 dark:text-gray-200">{{ selectedLog.retentionPolicy }}</dd>
-          </div>
-          <div>
-            <dt class="text-xs font-medium uppercase text-gray-400">{{ t('systemAdmin.pages.audit.detail.retainUntil') }}</dt>
-            <dd class="text-gray-700 dark:text-gray-200">{{ formatDateTime(selectedLog.retainUntil) }}</dd>
-          </div>
-        </dl>
-        <pre class="mt-4 max-h-80 overflow-auto rounded-md bg-gray-950 p-3 text-xs text-gray-100">{{ detailJson }}</pre>
+        <div class="min-h-0 flex-1 overflow-auto p-4">
+          <dl class="grid gap-3 text-xs sm:grid-cols-2">
+            <div>
+              <dt class="font-medium uppercase text-gray-400">
+                {{ t('systemAdmin.pages.audit.table.tenant') }}
+              </dt>
+              <dd
+                class="truncate text-gray-700 dark:text-gray-200"
+                :title="tenantLabel(selectedLog)"
+              >
+                {{ tenantLabel(selectedLog) }}
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium uppercase text-gray-400">
+                {{ t('systemAdmin.pages.audit.table.actor') }}
+              </dt>
+              <dd
+                class="truncate text-gray-700 dark:text-gray-200"
+                :title="actorLabel(selectedLog)"
+              >
+                {{ actorLabel(selectedLog) }}
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium uppercase text-gray-400">
+                {{ t('systemAdmin.pages.audit.table.target') }}
+              </dt>
+              <dd
+                class="truncate text-gray-700 dark:text-gray-200"
+                :title="targetLabel(selectedLog)"
+              >
+                {{ targetLabel(selectedLog) }}
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium uppercase text-gray-400">
+                {{ t('systemAdmin.pages.audit.table.status') }}
+              </dt>
+              <dd class="text-gray-700 dark:text-gray-200">{{ selectedLog.status }}</dd>
+            </div>
+            <div>
+              <dt class="font-medium uppercase text-gray-400">
+                {{ t('systemAdmin.pages.audit.table.source') }}
+              </dt>
+              <dd
+                class="truncate text-gray-700 dark:text-gray-200"
+                :title="sourceLabel(selectedLog)"
+              >
+                {{ sourceLabel(selectedLog) }}
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium uppercase text-gray-400">
+                {{ t('systemAdmin.pages.audit.detail.correlationId') }}
+              </dt>
+              <dd
+                class="truncate text-gray-700 dark:text-gray-200"
+                :title="selectedLog.correlationId || ''"
+              >
+                {{ selectedLog.correlationId || '-' }}
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium uppercase text-gray-400">
+                {{ t('systemAdmin.pages.audit.detail.retention') }}
+              </dt>
+              <dd class="text-gray-700 dark:text-gray-200">
+                {{ selectedLog.retentionPolicy || '-' }}
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium uppercase text-gray-400">
+                {{ t('systemAdmin.pages.audit.detail.retainUntil') }}
+              </dt>
+              <dd class="text-gray-700 dark:text-gray-200">
+                {{ formatDateTime(selectedLog.retainUntil) }}
+              </dd>
+            </div>
+          </dl>
+          <pre
+            class="mt-4 max-h-[55vh] overflow-auto rounded-md bg-gray-950 p-3 text-xs text-gray-100"
+            >{{ detailJson }}</pre
+          >
+        </div>
       </aside>
     </section>
   </SystemAdminLayout>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import SystemAdminLayout from '@/layouts/SystemAdminLayout.vue'
@@ -255,7 +355,7 @@ const pageSize = ref(50)
 const hasNextPage = ref(false)
 
 const currentOffset = computed(() => (currentPage.value - 1) * pageSize.value)
-const visibleStart = computed(() => logs.value.length ? currentOffset.value + 1 : 0)
+const visibleStart = computed(() => (logs.value.length ? currentOffset.value + 1 : 0))
 const visibleEnd = computed(() => currentOffset.value + logs.value.length)
 
 const detailJson = computed(() => {
@@ -291,6 +391,37 @@ const detailJson = computed(() => {
 
 function formatDateTime(value: string | null | undefined) {
   return formatJstDateTime(value)
+}
+
+function tenantLabel(log: SystemAdminAuditLog) {
+  return log.tenantName || log.tenantCode || log.tenantScope || '-'
+}
+
+function actorLabel(log: SystemAdminAuditLog) {
+  return log.actorDisplayName || log.actorEmail || log.actorType || '-'
+}
+
+function actionLabel(log: SystemAdminAuditLog) {
+  return [log.action, [log.actionGroup, log.actionKind].filter(Boolean).join(' / ')]
+    .filter(Boolean)
+    .join(' - ')
+}
+
+function targetLabel(log: SystemAdminAuditLog) {
+  return log.targetLabel || log.targetType || log.targetId || '-'
+}
+
+function sourceLabel(log: SystemAdminAuditLog) {
+  return [log.source, log.sourceName].filter(Boolean).join(' / ') || '-'
+}
+
+function closeDetailWindow() {
+  selectedLog.value = null
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !selectedLog.value) return
+  closeDetailWindow()
 }
 
 async function loadLogs() {
@@ -351,6 +482,11 @@ function goNextPage() {
 }
 
 onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
   void loadLogs()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown)
 })
 </script>

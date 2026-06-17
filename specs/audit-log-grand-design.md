@@ -590,6 +590,10 @@ Columns:
 - status
 - source
 - change summary
+- Rows should stay compact for high-volume review:
+  - use single-line values where possible
+  - avoid showing tenant id or other long identifiers directly in the table row unless they are the only available label
+  - put long identifiers and full payload detail in the detail view
 
 Pagination:
 - Audit log tables must be multi-page, not a fixed first-page list.
@@ -606,6 +610,13 @@ Detail drawer:
 - safe before/after/change summaries
 - request/correlation id
 - error detail when safe
+- The audit detail surface may be implemented as a floating window instead of an inline drawer when the UI goal is rapid comparison across many log rows.
+- Floating detail behavior:
+  - opens when a row is selected
+  - selecting another row updates the same floating window immediately
+  - closes when the user presses `Esc`
+  - does not reset filters, pagination, or scroll position
+  - contains compact summary fields plus a scrollable JSON detail area
 
 ### System Admin Audit Page
 Route:

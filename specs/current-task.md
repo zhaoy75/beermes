@@ -1,92 +1,83 @@
 # Current Task
 
 ## Goal
-- Refine the Site Management (`サイト管理`) page so location-folder creation is labeled and behaves as folder creation in the UI.
-- Fix folder save failures where the database rejects folder `site_type_id` with `mst_sites.site_type_id is invalid or not accessible for tenant`.
-- Align the Site Management tree node GUI with the existing `種別管理` tree node style.
+- Improve the System Admin Audit Log (`監査ログ`) page for faster scanning and rapid detail review.
 
 ## Scope
-- Rename the left-panel create action from `ロケーション追加` / `Add Location` to `フォルダ追加` / `Add Folder`.
-- When the folder create action is clicked:
-  - Continue creating an internal `mst_sites.node_kind = 'LOCATION'` temporary row.
-  - Show the folder icon in the tree panel for the new folder row, even before it has children.
-  - Show the right-panel title as `フォルダ追加`.
-- Add a cancel button to the right detail panel.
-- Keep changes limited to Site Management UI, docs, and localization.
-- Correct `mst_sites` site-type validation so folder (`LOCATION`) rows are not forced to reference a tenant-accessible `site_type`.
-- Restyle Site Management tree rows to match the compact `TypeMaster.vue` tree row behavior.
+- Reduce audit-log table row height.
+- Remove low-value row content from the main table, especially the tenant id second line.
+- Keep enough context in each row for quick scanning:
+  - occurred time
+  - tenant display name/code/scope
+  - actor display
+  - action
+  - target
+  - status
+  - source
+- Replace the current inline detail area below the table with a floating detail window.
+- Allow clicking different log rows to update the floating window immediately so multiple logs can be checked quickly.
+- Allow pressing `Esc` to close the floating detail window.
+- Keep existing filters, pagination, permissions, and backend RPC usage unchanged.
 
 ## Non-Goals
-- Do not rename database values, API fields, or stored functions from `LOCATION` to folder.
-- Do not change Site Management delete, drag-and-drop, reorder, or archive behavior.
-- Do not change table definitions, RLS, RPC contracts, or tenant scoping.
-- Do not refactor unrelated master pages.
-- Do not replace Site Management drag-and-drop, folder icons, inactive badge, or owner badge behavior.
+- Do not change `public.audit_log_list` or any audit-log table/function definition.
+- Do not change audit-log security, RLS, or visibility rules.
+- Do not add new filters or export features.
+- Do not alter audit-log write/redaction behavior.
+- Do not refactor unrelated system-admin pages.
 
 ## Affected Files
 - `specs/current-task.md`
-- `docs/UI/master/mst_site.md`
-- `beeradmin_tail/src/views/Pages/SiteMaster.vue`
-- `beeradmin_tail/src/views/Pages/components/SiteTreeNode.vue`
-- `beeradmin_tail/src/locales/ja.json`
-- `beeradmin_tail/src/locales/en.json`
-- `DB/dml/registry_def/mst_sites_trigger_site_type.sql`
+- `specs/audit-log-grand-design.md`
+- `beeradmin_tail/src/modules/system-admin/pages/SystemAdminAuditPage.vue`
 
 ## Data Model / API Changes
-- No table definition change.
-- `mst_sites.node_kind = 'LOCATION'` remains the persisted/internal value for folder-like grouping nodes.
-- The folder wording is presentation-only.
-- `LOCATION` rows use the existing zero UUID placeholder in `site_type_id` because the column is currently `NOT NULL`.
-- The trigger `public.trg_sites_same_tenant_type()` must normalize `node_kind = 'LOCATION'` rows to the zero UUID placeholder and skip site-type registry validation.
-- `SITE` rows must still require a non-zero tenant-accessible or system `registry_def` row where `kind = 'site_type'` and `is_active = true`.
+- None.
+- This is a presentation-only change using the existing `SystemAdminAuditLog` row payload.
 
 ## UI Rules
-- The left-panel action label must be `フォルダ追加` in Japanese and `Add Folder` in English.
-- The right-panel create title must be:
-  - `フォルダ追加` / `Add Folder` when creating a `LOCATION` node.
-  - Existing site-create title when creating a `SITE` node.
-  - Existing edit title when editing a saved row.
-- Folder/tree icon display must be based on `node_kind = 'LOCATION'`, not on child count.
-- Site tree node row styling must match the `種別管理` tree:
-  - compact rounded row with `px-2 py-1 text-sm`
-  - selected row uses `bg-blue-50 text-blue-700`
-  - normal row uses `text-gray-700 hover:bg-gray-50`
-  - drag-over row uses an emerald ring highlight
-  - dragged row uses reduced opacity
-  - disclosure control uses text arrows `▾` and `▸`
-  - child indentation is depth-based instead of nested visual margins
-- The right detail panel must include a cancel button.
-- Cancel behavior:
-  - For an unsaved temporary folder/site, remove the temporary tree row, clear selection, and reset the form.
-  - For a saved selected row, reload the selected row into the form and clear validation errors.
-  - If nothing is selected, reset the form.
+- Main table rows should use compact spacing:
+  - smaller cell padding
+  - single-line values with truncation where appropriate
+  - no tenant id line in the tenant column
+- Tenant column should prefer:
+  - `tenantName`
+  - `tenantCode`
+  - `tenantScope`
+- Detail review must be a floating window:
+  - fixed position over the page
+  - visible when a row is selected
+  - close button
+  - closes when the user presses `Esc`
+  - compact header with action and occurred time
+  - summary fields for tenant, actor, target, status, source, correlation id, retention, and retain-until
+  - scrollable JSON detail area
+- Selecting a different row while the detail window is open must update the floating window without navigation or page reload.
+- Floating window must not change filters or pagination state.
 
 ## Validation Plan
 - Run:
   - `npm run type-check`
-  - focused ESLint for `SiteMaster.vue` and `SiteTreeNode.vue`
+  - focused ESLint for `SystemAdminAuditPage.vue`
   - `git diff --check`
 
 ## Final Decisions
-- Implemented folder wording as a UI-only change; internal `node_kind = 'LOCATION'` remains unchanged.
-- The Site Management left-panel action now shows `フォルダ追加` / `Add Folder`.
-- New `LOCATION` rows now show the right-panel title `フォルダ追加` / `Add Folder`.
-- Tree folder icons now render for `LOCATION` nodes even when they have no children.
-- Added a right-panel cancel button that removes unsaved temporary rows or reloads the saved selected row.
-- Fixed `public.trg_sites_same_tenant_type()` so `LOCATION` folder rows normalize `site_type_id` to the zero UUID placeholder and bypass registry validation, while `SITE` rows still require a valid tenant-accessible or system `site_type`.
-- Kept the zero UUID placeholder for `LOCATION.site_type_id` because the current `mst_sites.site_type_id` column is `NOT NULL`.
-- Restyled Site Management tree node rows to follow the `種別管理` tree row pattern:
-  - compact rounded node rows
-  - text arrow disclosure controls
-  - depth-based indentation
-  - matching selected, drag-over, and dragged states
-- Kept Site-specific folder icon, owner badge, inactive badge, and drag/drop emit behavior.
+- Updated the System Admin Audit Log table to a compact, single-line row layout.
+- Removed tenant id from the main table row; tenant display now uses tenant name, tenant code, or tenant scope.
+- Kept action, actor, target, status, source, and occurred time visible in the table with truncation/tooltips for long values.
+- Replaced the inline bottom detail panel with a fixed floating detail window.
+- The floating detail window updates immediately when another log row is selected.
+- Pressing `Esc` closes the floating detail window without changing filters, pagination, or the selected page.
+- The floating detail window shows compact summary fields plus the existing JSON detail payload.
+- No backend, API, database, permission, or locale changes were needed.
 - Completed validation:
   - `npm run type-check`
-  - `npx eslint src/views/Pages/SiteMaster.vue src/views/Pages/components/SiteTreeNode.vue`
-  - `git diff --check -- specs/current-task.md docs/UI/master/mst_site.md DB/dml/registry_def/mst_sites_trigger_site_type.sql beeradmin_tail/src/views/Pages/SiteMaster.vue beeradmin_tail/src/views/Pages/components/SiteTreeNode.vue beeradmin_tail/src/locales/ja.json beeradmin_tail/src/locales/en.json`
-- Additional validation notes:
-  - `npx eslint .` was run without auto-fix and failed on pre-existing broad lint issues outside this task, including generated `playwright-report` assets, `e2e/specs/recorded-operation-20260609-073734.spec.ts`, and older template/demo components.
-  - `beeradmin_tail/package.json` has no unit-test script; available test-like scripts are Playwright e2e commands.
-  - The SQL trigger replacement was edited and diff-checked, but not executed against a live database in this session.
-  - Vite dev server was started at `http://127.0.0.1:5174/`, but in-app Browser verification could not be completed because the `iab` browser surface was unavailable in this session.
+  - `npx eslint src/modules/system-admin/pages/SystemAdminAuditPage.vue`
+  - `git diff --check -- specs/current-task.md specs/audit-log-grand-design.md beeradmin_tail/src/modules/system-admin/pages/SystemAdminAuditPage.vue`
+- Additional completed validation after adding `Esc` close:
+  - `npm run type-check`
+  - `npx eslint src/modules/system-admin/pages/SystemAdminAuditPage.vue`
+  - `git diff --check -- specs/current-task.md specs/audit-log-grand-design.md beeradmin_tail/src/modules/system-admin/pages/SystemAdminAuditPage.vue`
+- Not completed:
+  - No unit-test script exists in `beeradmin_tail/package.json`.
+  - Browser visual verification was not completed in this session.

@@ -9,9 +9,10 @@
     ></div>
     <button
       type="button"
-      class="w-full text-left px-2 py-1 rounded text-sm flex items-center gap-2"
+      class="w-full text-left rounded px-2 py-1 text-sm flex items-center gap-2 cursor-pointer"
       draggable="true"
       :class="buttonClass"
+      :style="{ paddingLeft: `${depth * 14 + 8}px` }"
       @click="$emit('select', node)"
       @dragstart="handleDragStart"
       @dragend="$emit('drag-end')"
@@ -19,20 +20,16 @@
       @dragleave="clearDrop"
       @drop.prevent.stop="handleDrop('inside')"
     >
-      <span v-if="hasChildren" class="text-gray-500" @click.stop="toggle">
-        <svg v-if="expanded" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M7 10l5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-        <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M10 7l5 5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
+      <span v-if="hasChildren" class="w-3 text-xs text-gray-500" @click.stop="toggle">
+        {{ expanded ? '▾' : '▸' }}
       </span>
+      <span v-else class="w-3 inline-block" />
       <span v-if="isFolderNode" class="text-amber-500">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M10 4l2 2h6a2 2 0 012 2v8a3 3 0 01-3 3H7a3 3 0 01-3-3V6a2 2 0 012-2h4z"/>
         </svg>
       </span>
-      <span>{{ node.name }}</span>
+      <span class="truncate">{{ node.name }}</span>
       <span
         class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-medium border"
         :class="node.owner_type === 'OUTSIDE'
@@ -48,12 +45,13 @@
         {{ t('site.tree.inactive') }}
       </span>
     </button>
-    <ul v-if="hasChildren && expanded" class="ml-3 mt-1 space-y-1">
+    <ul v-if="hasChildren && expanded" class="mt-1 space-y-1">
       <li v-for="child in node.children" :key="child.id">
         <SiteTreeNode
           :node="child"
           :selected-id="selectedId"
           :dragging-id="draggingId"
+          :depth="depth + 1"
           @select="$emit('select', $event)"
           @drag-start="$emit('drag-start', $event)"
           @drag-end="$emit('drag-end')"
@@ -119,8 +117,11 @@ const emit = defineEmits<{
   (e: 'drop-node', payload: { targetId: string; mode: DropMode }): void
 }>()
 
-const props = defineProps<{ node: TreeNode; selectedId: string | null; draggingId: string | null }>()
+const props = withDefaults(defineProps<{ node: TreeNode; selectedId: string | null; draggingId: string | null; depth?: number }>(), {
+  depth: 0,
+})
 const { t } = useI18n()
+const depth = computed(() => props.depth)
 
 const expanded = ref(true)
 const activeDropMode = ref<DropMode | null>(null)
@@ -128,7 +129,7 @@ const hasChildren = computed(() => Array.isArray(props.node.children) && props.n
 const isFolderNode = computed(() => String(props.node.node_kind ?? '').toUpperCase() === 'LOCATION')
 const isDraggingSelf = computed(() => props.draggingId === props.node.id)
 const buttonClass = computed(() => {
-  if (activeDropMode.value === 'inside' && !isDraggingSelf.value) return 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-300'
+  if (activeDropMode.value === 'inside' && !isDraggingSelf.value) return 'bg-emerald-50 text-emerald-800 ring-2 ring-emerald-300'
   if (props.selectedId === props.node.id) return 'bg-blue-50 text-blue-700'
   if (isDraggingSelf.value) return 'text-gray-400 opacity-60'
   return 'text-gray-700 hover:bg-gray-50'

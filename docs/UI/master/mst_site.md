@@ -36,6 +36,14 @@
     - Node label: `name (code)`
     - Parent-child relation by `parent_site_id`
     - Folder nodes are stored as `node_kind = 'LOCATION'` and shown with a folder icon even when they have no child nodes.
+    - Tree node row GUI should match `種別管理` tree rows:
+        - compact rounded row with `px-2 py-1 text-sm`
+        - selected row uses `bg-blue-50 text-blue-700`
+        - normal row uses `text-gray-700 hover:bg-gray-50`
+        - drag-over row uses an emerald ring highlight
+        - dragged row uses reduced opacity
+        - disclosure control uses text arrows `▾` and `▸`
+        - child indentation is depth-based, not produced by nested visible margins
     - Sort order in same parent:
     - `sort_order` ascending, then `code` ascending
 

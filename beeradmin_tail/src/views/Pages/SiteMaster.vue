@@ -70,12 +70,13 @@
                 >
                   {{ t('site.tree.root') }}
                 </button>
-                <ul class="ml-3 mt-1 space-y-1">
+                <ul class="mt-1 space-y-1">
                   <li v-for="node in filteredTree" :key="node.id">
                     <SiteTreeNode
                       :node="node"
                       :selected-id="selectedId"
                       :dragging-id="draggingId"
+                      :depth="0"
                       @select="selectNode"
                       @drag-start="handleTreeDragStart"
                       @drag-end="handleTreeDragEnd"

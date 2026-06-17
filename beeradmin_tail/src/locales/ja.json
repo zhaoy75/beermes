@@ -1081,7 +1081,10 @@
       "name": "名称",
       "taxCategoryCode": "税区分コード",
       "namePlaceholder": "名称で絞り込み",
-      "taxCategoryPlaceholder": "税区分コードで絞り込み"
+      "taxCategoryPlaceholder": "税区分コードで絞り込み",
+      "displayMode": "表示モード",
+      "tenantOverSystem": "テナント優先",
+      "showAll": "すべて表示"
     },
     "table": {
       "name": "名称",

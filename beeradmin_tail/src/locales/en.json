@@ -1078,7 +1078,10 @@
       "name": "Name",
       "taxCategoryCode": "Tax category code",
       "namePlaceholder": "Filter by name",
-      "taxCategoryPlaceholder": "Filter by tax category code"
+      "taxCategoryPlaceholder": "Filter by tax category code",
+      "displayMode": "Display mode",
+      "tenantOverSystem": "Tenant priority",
+      "showAll": "Show all"
     },
     "table": {
       "name": "Name",

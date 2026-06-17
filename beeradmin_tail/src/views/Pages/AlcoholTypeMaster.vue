@@ -21,7 +21,7 @@
         </div>
       </header>
 
-      <section class="mb-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+      <section class="mb-4 grid grid-cols-1 md:grid-cols-3 gap-3">
         <div>
           <label class="block text-sm text-gray-600 mb-1">{{ t('alcoholType.filters.name') }}</label>
           <input
@@ -39,6 +39,17 @@
             :placeholder="t('alcoholType.filters.taxCategoryPlaceholder')"
             class="w-full h-[40px] border rounded px-3 text-sm"
           />
+        </div>
+        <div>
+          <label class="block text-sm text-gray-600 mb-1">{{ t('alcoholType.filters.displayMode') }}</label>
+          <label class="flex h-[40px] items-center gap-2 rounded border px-3 text-sm text-gray-700">
+            <input
+              v-model="filters.tenantOverSystem"
+              type="checkbox"
+              class="h-4 w-4 rounded border-gray-300 text-blue-600"
+            />
+            <span>{{ filters.tenantOverSystem ? t('alcoholType.filters.tenantOverSystem') : t('alcoholType.filters.showAll') }}</span>
+          </label>
         </div>
       </section>
 
@@ -257,6 +268,7 @@ const isAdmin = ref(false)
 const filters = reactive({
   name: '',
   taxCategoryCode: '',
+  tenantOverSystem: true,
 })
 
 const form = reactive({
@@ -269,11 +281,33 @@ const errors = reactive({
   name: '',
 })
 
+function normalizeTaxCategoryCode(value: unknown) {
+  return String(value ?? '').trim()
+}
+
+const displayRows = computed(() => {
+  if (!filters.tenantOverSystem) return rows.value
+
+  const tenant = tenantId.value
+  const tenantTaxCategoryCodes = new Set(
+    rows.value
+      .filter((row) => row.scope === 'tenant' && row.owner_id === tenant)
+      .map((row) => normalizeTaxCategoryCode(row.spec?.tax_category_code))
+      .filter((value) => value.length > 0),
+  )
+
+  return rows.value.filter((row) => {
+    if (row.scope !== 'system') return true
+    const taxCategoryCode = normalizeTaxCategoryCode(row.spec?.tax_category_code)
+    return !taxCategoryCode || !tenantTaxCategoryCodes.has(taxCategoryCode)
+  })
+})
+
 const filteredRows = computed(() => {
   const nameFilter = filters.name.trim().toLowerCase()
   const taxFilter = filters.taxCategoryCode.trim().toLowerCase()
 
-  return rows.value.filter((row) => {
+  return displayRows.value.filter((row) => {
     const name = String(row.spec?.name ?? row.def_key ?? '').toLowerCase()
     const taxCode = String(row.spec?.tax_category_code ?? '').toLowerCase()
     const matchName = !nameFilter || name.includes(nameFilter)

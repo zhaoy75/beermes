@@ -1,11 +1,12 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-type SystemAdminAction = "create_tenant" | "invite_tenant_admin" | "update_tenant" | "update_tenant_member_role";
+type SystemAdminAction = "get_tenant_detail" | "create_tenant" | "invite_tenant_admin" | "update_tenant" | "update_tenant_member_role";
 type DbRole = "owner" | "admin";
 type TenantMemberRole = "owner" | "admin" | "editor" | "viewer";
 type BillingRank = "free" | "standard" | "premium" | "enterprise";
 type TenantStatus = "active" | "suspended" | "voided";
+type InvitationStatus = "invited" | "accepted" | "revoked" | "expired";
 
 type RequestPayload = {
   action?: string;
@@ -20,7 +21,13 @@ type TenantRow = {
   industry_id?: string | null;
   status?: string | null;
   rank?: number | null;
+  created_at?: string | null;
   updated_at?: string | null;
+};
+
+type IndustryRow = {
+  industry_id: string;
+  name: string | null;
 };
 
 type InvitationRow = {
@@ -34,6 +41,16 @@ type TenantMemberRow = {
   user_id: string;
   role: TenantMemberRole;
   created_at: string | null;
+};
+
+type TenantInvitationDetailRow = {
+  id: string;
+  tenant_id: string;
+  email: string;
+  role: TenantMemberRole;
+  status: InvitationStatus;
+  invited_user_id: string | null;
+  invited_at: string | null;
 };
 
 const url = Deno.env.get("SUPABASE_URL")!;
@@ -102,12 +119,23 @@ async function recordAudit(
 function parseAction(input: RequestPayload): SystemAdminAction | null {
   const action = String(input.action ?? "");
   if (
+    action === "get_tenant_detail" ||
     action === "create_tenant" ||
     action === "invite_tenant_admin" ||
     action === "update_tenant" ||
     action === "update_tenant_member_role"
   ) return action;
   return null;
+}
+
+function parseGetTenantDetailPayload(payload: Record<string, unknown>) {
+  const tenantId = String(payload.tenant_id ?? "").trim();
+
+  if (!tenantId || !uuidRegex.test(tenantId)) {
+    return { ok: false as const, error: "tenant_id must be a valid UUID." };
+  }
+
+  return { ok: true as const, tenantId };
 }
 
 function parseCreateTenantPayload(payload: Record<string, unknown>) {
@@ -221,6 +249,136 @@ async function findAuthUserByEmail(admin: ReturnType<typeof createClient>, email
     if (users.length < 1000) return null;
   }
   return null;
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  mapper: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      results[currentIndex] = await mapper(items[currentIndex]);
+    }
+  }
+
+  const workerCount = Math.min(Math.max(limit, 1), items.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return results;
+}
+
+async function getTenantDetail(
+  admin: ReturnType<typeof createClient>,
+  payload: Record<string, unknown>,
+) {
+  const parsed = parseGetTenantDetailPayload(payload);
+  if (!parsed.ok) return json({ error: parsed.error }, 400);
+
+  const tenantSelect = "id, name, tenant_code, billing_rank, industry_id, status, rank, created_at, updated_at";
+  const { data: tenant, error: tenantErr } = await admin
+    .from("tenants")
+    .select(tenantSelect)
+    .eq("id", parsed.tenantId)
+    .maybeSingle();
+  if (tenantErr) return json({ error: tenantErr.message }, 400);
+  if (!tenant) return json({ error: "Tenant not found." }, 404);
+
+  const tenantRow = tenant as TenantRow;
+  const memberSelect = "tenant_id, user_id, role, created_at";
+  const { data: memberData, error: memberErr } = await admin
+    .from("tenant_members")
+    .select(memberSelect)
+    .eq("tenant_id", parsed.tenantId);
+  if (memberErr) return json({ error: memberErr.message }, 400);
+
+  const invitationSelect = "id, tenant_id, email, role, status, invited_user_id, invited_at";
+  const { data: invitationData, error: invitationErr } = await admin
+    .from("tenant_invitations")
+    .select(invitationSelect)
+    .eq("tenant_id", parsed.tenantId)
+    .in("status", ["invited", "accepted", "revoked", "expired"]);
+  if (invitationErr) return json({ error: invitationErr.message }, 400);
+
+  const members = (memberData ?? []) as TenantMemberRow[];
+  const invitations = (invitationData ?? []) as TenantInvitationDetailRow[];
+  let industryName: string | null = null;
+
+  if (tenantRow.industry_id) {
+    const { data: industry, error: industryErr } = await admin
+      .from("industry")
+      .select("industry_id, name")
+      .eq("industry_id", tenantRow.industry_id)
+      .maybeSingle();
+    if (industryErr) return json({ error: industryErr.message }, 400);
+    industryName = ((industry as IndustryRow | null)?.name ?? null);
+  }
+
+  const invitationEmailByUserId = new Map(
+    invitations
+      .filter((row) => row.invited_user_id)
+      .map((row) => [row.invited_user_id as string, row.email]),
+  );
+
+  const membersWithEmail = await mapWithConcurrency(members, 5, async (member) => {
+    let email: string | null = null;
+    try {
+      const { data, error } = await admin.auth.admin.getUserById(member.user_id);
+      if (error) {
+        console.warn("system-admin get_tenant_detail auth lookup failed", {
+          tenant_id: parsed.tenantId,
+          user_id: member.user_id,
+          message: error.message,
+        });
+      } else {
+        email = data.user?.email ?? null;
+      }
+    } catch (err) {
+      console.warn("system-admin get_tenant_detail auth lookup failed", {
+        tenant_id: parsed.tenantId,
+        user_id: member.user_id,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    return {
+      user_id: member.user_id,
+      email: email || invitationEmailByUserId.get(member.user_id) || null,
+      role: member.role,
+      created_at: member.created_at,
+    };
+  });
+
+  return json({
+    ok: true,
+    tenant: {
+      id: tenantRow.id,
+      name: tenantRow.name,
+      tenant_code: tenantRow.tenant_code ?? null,
+      billing_rank: tenantRow.billing_rank ?? null,
+      industry_id: tenantRow.industry_id ?? null,
+      industry_name: industryName,
+      status: tenantRow.status ?? null,
+      rank: tenantRow.rank ?? null,
+      created_at: tenantRow.created_at ?? null,
+      updated_at: tenantRow.updated_at ?? null,
+      owner_count: members.filter((member) => member.role === "owner").length,
+      user_count: members.length,
+    },
+    members: membersWithEmail,
+    invitations: invitations.map((invitation) => ({
+      id: invitation.id,
+      email: invitation.email,
+      role: invitation.role,
+      status: invitation.status,
+      invited_user_id: invitation.invited_user_id,
+      invited_at: invitation.invited_at,
+    })),
+  });
 }
 
 async function ensureNotTenantMember(
@@ -779,6 +937,9 @@ Deno.serve(async (req: Request) => {
       : {};
 
     const callerEmail = String(me.user.email ?? "").trim().toLowerCase();
+    if (action === "get_tenant_detail") {
+      return await getTenantDetail(admin, payload);
+    }
     if (action === "create_tenant") {
       return await createTenant(admin, me.user.id, callerEmail, me.user.app_metadata, payload);
     }

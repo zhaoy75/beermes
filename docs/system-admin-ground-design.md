@@ -365,6 +365,13 @@ Recommended tenant detail sections:
 - `Master Data`
 - `Audit`
 
+User section identity display:
+- `tenant_members` contains tenant membership and role data, but it does not contain Supabase Auth email.
+- On the limited internal tenant detail page, when System Admin needs to show member Auth email, the page must use a trusted backend-owned system-admin read path that resolves `tenant_members.user_id` through Supabase Auth admin/service-role access.
+- Browser code must not call Supabase Auth admin APIs and must never receive service-role credentials.
+- The tenant detail UI should display `member.email || member.userId` so the full Auth user id remains visible when email cannot be resolved.
+- Auth email is display/search context only; authorization must continue to use Auth user id and trusted system-admin checks.
+
 ### Route and Layout Direction
 Recommended route pattern:
 - `/system-admin`
@@ -448,6 +455,18 @@ Reason:
 - prevents accidental reuse of tenant-scoped service logic
 - keeps permission handling explicit
 - makes future test scope cleaner
+
+Tenant member email resolution:
+- `systemAdminTenantService` must call a system-admin backend read action for tenant detail when member Auth email is required.
+- The backend read action must validate system-admin authority and use service-role/admin access to read Auth user email by user id.
+- The backend response should include `tenant`, `members`, and `invitations` with snake_case fields matching existing database/API names.
+- Tenant detail fields should include the existing summary fields needed by the Vue model, including `tenant_code`, `billing_rank`, `industry_id`, `industry_name`, `rank`, `created_at`, `updated_at`, `owner_count`, and `user_count`.
+- Invitation rows should use `invited_at`; do not introduce a separate invitation `created_at` display field.
+- Member and invitation roles must stay on the existing enum: `owner`, `admin`, `editor`, `viewer`.
+- `members[].email` may be null when Auth email cannot be resolved. The frontend service should normalize null email to an empty string for the current Vue model, then display `member.email || member.userId`.
+- The frontend service may map API snake_case fields to Vue camelCase models.
+- The backend should resolve member emails with at most 5 concurrent Auth admin lookups and degrade per member. One failed Auth lookup should return that member with null email, not fail the full tenant detail page.
+- The frontend service should not attempt to derive other users' emails from session data; session email is only reliable for the currently logged-in user.
 
 ## Recommended Implementation Phases
 

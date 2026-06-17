@@ -35,6 +35,7 @@
 - Add another tenant admin user to an existing tenant.
 - Edit basic tenant information from System Admin.
 - Show tenant ids on tenant list/detail/edit pages.
+- Show Supabase Auth email for active tenant members on the limited internal tenant detail page.
 
 ### Release Constraint
 - V1 is limited/internal only.
@@ -154,9 +155,94 @@
 ## Backend API Design
 
 ### Read Path
-- V1 tenant list/detail reads can use direct Supabase table reads from the existing system-admin frontend service.
+- V1 tenant list reads can use direct Supabase table reads from the existing system-admin frontend service.
+- V1 tenant detail reads can use direct Supabase table reads only when Auth-owned user fields such as email are not required.
 - Existing RLS already allows system admins to select tenants, tenant members, and tenant invitations.
+- Direct table reads cannot resolve Supabase Auth email for arbitrary tenant members because `public.tenant_members` stores `user_id`, not email.
+- When tenant detail needs member Auth email, use a trusted backend-owned system-admin read path instead of browser-side direct table reads.
+- Frontend tenant detail code must call `system-admin-action` with action `get_tenant_detail` for the member list when Auth email is displayed. Direct tenant detail table reads are still acceptable only for views that do not need Auth-owned fields.
 - System-admin mutations must not use direct client-side table writes.
+
+### Tenant Detail Auth Email Read Path
+- Add or extend a trusted backend action for tenant detail, recommended:
+  - `system-admin-action`
+  - action: `get_tenant_detail`
+- Request:
+```json
+{
+  "action": "get_tenant_detail",
+  "payload": {
+    "tenant_id": "uuid"
+  }
+}
+```
+- Response:
+```json
+{
+  "tenant": {
+    "id": "uuid",
+    "name": "tenant name",
+    "tenant_code": "tenant-code",
+    "billing_rank": "standard",
+    "industry_id": "industry-uuid-or-null",
+    "industry_name": "industry name or null",
+    "status": "active",
+    "rank": 10,
+    "created_at": "timestamp",
+    "updated_at": "timestamp",
+    "owner_count": 1,
+    "user_count": 3
+  },
+  "members": [
+    {
+      "user_id": "auth-user-uuid",
+      "email": "user@example.com",
+      "role": "admin",
+      "created_at": "timestamp"
+    }
+  ],
+  "invitations": [
+    {
+      "id": "uuid",
+      "email": "invitee@example.com",
+      "role": "admin",
+      "status": "invited",
+      "invited_user_id": "auth-user-uuid-or-null",
+      "invited_at": "timestamp"
+    }
+  ]
+}
+```
+- Response field rules:
+  - Backend action responses use snake_case fields at the API boundary.
+  - Tenant fields must align with the existing system-admin tenant summary model: `tenant_code`, `billing_rank`, `industry_id`, `industry_name`, `rank`, `created_at`, `updated_at`, `owner_count`, and `user_count`.
+  - Member and invitation roles must use the existing role enum: `owner`, `admin`, `editor`, `viewer`.
+  - Invitations use `invited_at`; do not introduce `created_at` for invitation display.
+  - Frontend service mapping may convert snake_case fields to Vue camelCase models, including `tenant_code` to `tenantCode`, `owner_count` to `ownerCount`, `user_id` to `userId`, `created_at` to `createdAt`, and `invited_at` to `invitedAt`.
+  - `members[].email` is nullable at the API boundary. The frontend service should normalize it to an empty string for the current `SystemAdminTenantMember.email: string` model, then the UI displays `member.email || member.userId`.
+  - `tenant.id` must always be returned so the tenant detail page can show the tenant id without a second read.
+- Backend behavior:
+  1. Validate caller is system admin from the bearer JWT.
+  2. Validate `tenant_id` and load the target tenant.
+  3. Load `public.tenant_members` for the tenant.
+  4. Resolve each `tenant_members.user_id` to Supabase Auth user data using service-role/admin access, such as `auth.admin.getUserById(user_id)`, with bounded concurrency of at most 5 Auth admin lookups at a time.
+  5. Return member rows with `email` from Supabase Auth when available.
+  6. If Auth email is unavailable for a member, return `email = null` and keep `user_id` so the frontend can display `member.email || member.userId`.
+  7. Load tenant invitations separately from `public.tenant_invitations`, returning `invited_at`.
+- Degradation behavior:
+  - A failed Auth lookup for one member must not fail the full tenant detail response.
+  - If the caller is not system admin, fail the request.
+  - If the tenant cannot be loaded or is not accessible, fail the request.
+  - If member or invitation table reads fail, fail the request because the page data would be incomplete.
+  - Log Auth lookup failures on the backend with `tenant_id` and `user_id`, but do not expose service-role errors to the browser.
+- Security rules:
+  - Never expose service-role keys or Supabase Auth admin API calls to browser code.
+  - Do not add Auth email to `public.tenant_members` only to support display.
+  - Treat Auth email as system-admin-only operational data on this page.
+  - Do not authorize by email; use Auth user id and backend system-admin checks.
+- Optional fallback:
+  - If an invitation row has `invited_user_id = tenant_members.user_id`, the backend may use `tenant_invitations.email` as a display fallback when Auth email is missing.
+  - Auth email remains the preferred value when available.
 
 ### Edge Function
 Use one Edge Function for v1:
@@ -171,6 +257,7 @@ Request shape:
 ```
 
 Supported actions:
+- `get_tenant_detail`
 - `create_tenant`
 - `invite_tenant_admin`
 - `update_tenant`
@@ -283,6 +370,8 @@ Use existing route:
 V1 sections:
 - tenant summary
 - tenant id in the summary metadata
+- active tenant members loaded through `system-admin-action.get_tenant_detail` when Auth email is displayed
+- member display fallback: `member.email || member.userId`
 - tenant admins and `invited` admin invitations
 - invite tenant admin form
 - edit tenant action

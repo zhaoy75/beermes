@@ -1,5 +1,4 @@
 import { supabase } from '@/lib/supabase'
-import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 
 export type SystemAdminTenantSummary = {
   id: string
@@ -196,6 +195,19 @@ type TenantInvitationRow = {
   invited_at: string | null
 }
 
+type TenantDetailResponseTenantRow = TenantRow & {
+  industry_name: string | null
+  owner_count: number | null
+  user_count: number | null
+}
+
+type TenantDetailResponseMemberRow = {
+  user_id: string
+  email: string | null
+  role: SystemAdminTenantMemberRole
+  created_at: string | null
+}
+
 type AuditLogRow = {
   id: string
   occurred_at: string
@@ -324,12 +336,6 @@ async function invokeSystemAdminAction<T>(
   return data as T
 }
 
-async function resolveUserEmail(userId: string) {
-  const ctx = await getCurrentTenantContext()
-  if (ctx.userId === userId) return ctx.email ?? ''
-  return ''
-}
-
 export async function listSystemAdminTenants() {
   const { data: tenantData, error: tenantError } = await supabase
     .from('tenants')
@@ -360,31 +366,27 @@ export async function listSystemAdminTenants() {
 export async function getSystemAdminTenantDetail(
   tenantId: string,
 ): Promise<SystemAdminTenantDetail> {
-  const { data: tenantData, error: tenantError } = await supabase
-    .from('tenants')
-    .select(
-      'id, name, tenant_code, billing_rank, industry_id, status, rank, created_at, updated_at',
-    )
-    .eq('id', tenantId)
-    .maybeSingle()
-  if (tenantError) throw tenantError
-  if (!tenantData) throw new Error('Tenant not found.')
-  const tenantRow = tenantData as TenantRow
+  const data = await invokeSystemAdminAction<{
+    tenant: TenantDetailResponseTenantRow
+    members: TenantDetailResponseMemberRow[]
+    invitations: TenantInvitationRow[]
+  }>('get_tenant_detail', {
+    tenant_id: tenantId,
+  })
 
-  const { data: memberData, error: memberError } = await supabase
-    .from('tenant_members')
-    .select('tenant_id, user_id, role, created_at')
-    .eq('tenant_id', tenantId)
-  if (memberError) throw memberError
+  const tenantRow = data.tenant
+  const members = (data.members ?? []).map((row) => {
+    const email = row.email ?? ''
+    return {
+      userId: row.user_id,
+      role: row.role,
+      createdAt: row.created_at,
+      email,
+      displayName: email ? email.split('@')[0] : `user-${row.user_id.slice(0, 8)}`,
+    }
+  })
 
-  const { data: invitationData, error: invitationError } = await supabase
-    .from('tenant_invitations')
-    .select('id, tenant_id, email, role, status, invited_at')
-    .eq('tenant_id', tenantId)
-    .in('status', ['invited', 'accepted', 'revoked', 'expired'])
-
-  if (invitationError) throw invitationError
-  const invitations = ((invitationData ?? []) as TenantInvitationRow[]).map((row) => ({
+  const invitations = (data.invitations ?? []).map((row) => ({
     id: row.id,
     email: row.email,
     role: row.role,
@@ -392,27 +394,21 @@ export async function getSystemAdminTenantDetail(
     invitedAt: row.invited_at,
   }))
 
-  const members = await Promise.all(
-    ((memberData ?? []) as TenantMemberRow[]).map(async (row) => {
-      const email = await resolveUserEmail(row.user_id)
-      return {
-        userId: row.user_id,
-        role: row.role,
-        createdAt: row.created_at,
-        email,
-        displayName: email ? email.split('@')[0] : `user-${row.user_id.slice(0, 8)}`,
-      }
-    }),
-  )
-
-  const industryNames = await loadIndustryNameMap([tenantRow.industry_id])
-
   return {
-    tenant: deriveTenantSummary(
-      tenantRow,
-      (memberData ?? []) as TenantMemberRow[],
-      tenantRow.industry_id ? (industryNames.get(tenantRow.industry_id) ?? null) : null,
-    ),
+    tenant: {
+      id: tenantRow.id,
+      name: tenantRow.name,
+      tenantCode: tenantRow.tenant_code,
+      billingRank: tenantRow.billing_rank,
+      industryId: tenantRow.industry_id,
+      industryName: tenantRow.industry_name,
+      status: tenantRow.status,
+      rank: tenantRow.rank,
+      createdAt: tenantRow.created_at,
+      updatedAt: tenantRow.updated_at,
+      ownerCount: tenantRow.owner_count ?? members.filter((item) => item.role === 'owner').length,
+      userCount: tenantRow.user_count ?? members.length,
+    },
     members,
     invitations,
   }

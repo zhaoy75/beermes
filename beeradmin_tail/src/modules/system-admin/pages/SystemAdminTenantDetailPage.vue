@@ -83,10 +83,7 @@
             <dd
               class="mt-1 flex items-center gap-2 break-words font-medium text-gray-900 dark:text-white"
             >
-              <code
-                v-if="item.copyable"
-                class="min-w-0 break-all font-mono text-xs"
-              >
+              <code v-if="item.copyable" class="min-w-0 break-all font-mono text-xs">
                 {{ item.value }}
               </code>
               <span v-else>{{ item.value }}</span>
@@ -133,10 +130,10 @@
             >
               <div class="min-w-0">
                 <div class="font-medium text-gray-900 dark:text-white">
-                  {{ member.displayName }}
+                  {{ memberLabel(member) }}
                 </div>
                 <div class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  {{ member.email || member.userId }}
+                  {{ member.role }}
                 </div>
               </div>
               <label class="text-xs font-medium text-gray-600 dark:text-gray-300">
@@ -155,7 +152,9 @@
                 <button
                   type="button"
                   class="inline-flex h-10 items-center justify-center rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-brand-300"
-                  :disabled="!isRoleChanged(member) || savingRoleUserId === member.userId || store.saving"
+                  :disabled="
+                    !isRoleChanged(member) || savingRoleUserId === member.userId || store.saving
+                  "
                   @click="submitRoleChange(member)"
                 >
                   {{
@@ -419,6 +418,10 @@ function formatStatus(value: string | null) {
   if (!value) return '-'
   const key = `systemAdmin.status.${value}`
   return te(key) ? t(key) : value
+}
+
+function memberLabel(member: SystemAdminTenantMember) {
+  return member.email || member.userId
 }
 
 async function copyTenantId() {

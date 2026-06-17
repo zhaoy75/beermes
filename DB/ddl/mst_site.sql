@@ -24,6 +24,35 @@ CREATE TABLE public.mst_sites (
 );
 CREATE INDEX idx_mst_sites_tenant_type ON public.mst_sites USING btree (tenant_id, site_type_id);
 
+alter table public.mst_sites
+  add column if not exists deactivated_at timestamptz,
+  add column if not exists deactivated_by uuid,
+  add column if not exists deactivation_reason text;
+
+update public.mst_sites
+   set active = true
+ where active is null;
+
+alter table public.mst_sites
+  alter column active set default true,
+  alter column active set not null;
+
+alter table public.mst_sites
+  drop constraint if exists mst_sites_node_kind_check,
+  add constraint mst_sites_node_kind_check
+    check (node_kind in ('LOCATION', 'SITE'));
+
+alter table public.mst_sites
+  drop constraint if exists mst_sites_owner_type_check,
+  add constraint mst_sites_owner_type_check
+    check (owner_type in ('OWN', 'OUTSIDE'));
+
+create index if not exists idx_mst_sites_tenant_parent_sort
+  on public.mst_sites (tenant_id, parent_site_id, sort_order, id);
+
+create index if not exists idx_mst_sites_tenant_active_parent_sort
+  on public.mst_sites (tenant_id, active, parent_site_id, sort_order, id);
+
 
 -- Table Triggers
 
@@ -38,9 +67,10 @@ update
 
 ALTER TABLE public.mst_sites OWNER TO postgres;
 GRANT ALL ON TABLE public.mst_sites TO postgres;
-GRANT ALL ON TABLE public.mst_sites TO anon;
-GRANT ALL ON TABLE public.mst_sites TO authenticated;
 GRANT ALL ON TABLE public.mst_sites TO service_role;
+REVOKE ALL ON TABLE public.mst_sites FROM anon;
+REVOKE ALL ON TABLE public.mst_sites FROM authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.mst_sites TO authenticated;
 
 alter table public.mst_sites enable row level security;
 
@@ -53,5 +83,3 @@ with check (tenant_id = (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid);
 
 alter table public.mst_sites
   alter column tenant_id set default (auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid;
-
-

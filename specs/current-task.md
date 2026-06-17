@@ -1,82 +1,93 @@
 # Current Task
 
 ## Goal
-- Reconcile the new `酒類種別管理` page spec with the current source.
-- Keep the only intentional behavior difference as the new display-mode requirement:
-  - tenant-over-system default mode
-  - show-all mode
+- Implement the `サイト管理` changes:
+  - drag-and-drop site tree editing
+  - site delete behavior that chooses physical delete, logical delete, or blocked error based on references
 
 ## Scope
-- Implement the documented display-mode requirement.
-- Keep the source changes limited to `AlcoholTypeMaster.vue` and locale strings needed for the new control.
-- Do not change unrelated validation, APIs, permissions, SQL, or reporting logic.
+- Add table support for auditable logical site deletion.
+- Add transactional backend RPCs for delete preview, delete/archive execution, and tree reorder.
+- Update the Site Management UI to use those RPCs.
+- Add an include-inactive switch so logically deleted sites can be inspected.
+- Keep changes scoped to Site Management and required shared locale/DB artifacts.
 
 ## Non-Goals
-- Do not change SQL, RLS, or `v_alcohol_type_options`.
-- Do not delete or mutate system-scope rows.
-- Do not change report/category resolution logic.
+- Do not change unrelated alcohol type behavior.
+- Do not change batch, lot, movement, or tax-report workflow behavior outside the site delete reference checks.
+- Do not add a generic master-data archive framework.
+- Do not change tenant membership permissions beyond existing RLS/RPC tenant checks.
 
 ## Affected Files
 - `specs/current-task.md`
-- `docs/UI/master/alcohol_type.md`
-- `beeradmin_tail/src/views/Pages/AlcoholTypeMaster.vue`
+- `docs/UI/master/mst_site.md`
+- `DB/ddl/mst_site.sql`
+- `DB/function/96_public.site_master_operations.sql`
+- `beeradmin_tail/src/views/Pages/SiteMaster.vue`
+- `beeradmin_tail/src/views/Pages/components/SiteTreeNode.vue`
 - `beeradmin_tail/src/locales/ja.json`
 - `beeradmin_tail/src/locales/en.json`
 
 ## Data Model / API Changes
-- None.
-- Existing data source remains `public.registry_def` with `kind = 'alcohol_type'`.
-- New rows from the page remain tenant scope.
+- `mst_sites.active` is normalized to `not null default true`.
+- `mst_sites` logical delete audit columns are added:
+  - `deactivated_at timestamptz`
+  - `deactivated_by uuid`
+  - `deactivation_reason text`
+- `mst_sites` validation constraints are added for:
+  - `node_kind in ('LOCATION', 'SITE')`
+  - `owner_type in ('OWN', 'OUTSIDE')`
+- Site tree indexes are added for tenant/parent/sort and tenant/active/parent/sort access.
+- Added backend functions:
+  - `public._site_delete_plan(p_site_id uuid) returns jsonb`
+  - `public.site_delete_preview(p_site_id uuid) returns jsonb`
+  - `public.site_archive_or_delete(p_site_id uuid, p_reason text default null) returns jsonb`
+  - `public.site_tree_reorder(p_doc jsonb) returns jsonb`
+- New stored functions include matching version comments per `docs/db/stored-function-versioning.md`.
+- Backend RPCs derive tenant identity from the authenticated session/JWT and do not accept tenant id from client input.
 
-## Display Rules
-- Current source displays all rows returned by the `registry_def(kind = 'alcohol_type')` query and RLS.
-- New default mode must hide a system row when the current tenant has a tenant row with the same non-empty trimmed `spec.tax_category_code`.
-- New default mode must keep system rows when the tenant does not have the same non-empty `spec.tax_category_code`.
-- Tenant rows with empty `spec.tax_category_code` must not hide any system rows.
-- Show-all mode must display all visible system and tenant rows returned by RLS.
+## Functional Rules
+- Delete target is the selected site tree node and all descendants.
+- Physical delete is allowed only when no FK/business references exist for target sites.
+- Logical delete is allowed when references exist but all are historical/archived.
+- Delete is blocked when active operational references exist, including:
+  - active or non-zero lots
+  - non-zero inventory
+  - open movements
+  - non-archived batches linked through `lot.batch_id`, `inv_movement_lines.batch_id`, or `inv_movement_lines.lot_id`
+  - active tax reports linked through `tax_report_movement_refs -> inv_movements` or the referenced movement line lot
+  - draft or approved tax batch corrections linked through affected reports or batches
+- Historical references allow logical delete but prevent physical delete.
+- Drag-and-drop updates `parent_site_id` and sibling `sort_order` atomically.
+- Drag-and-drop rejects cycles and children under `SITE` nodes.
+- Drag-and-drop RPC payload includes:
+  - `move_site_id`
+  - `drop_mode`: `inside`, `before`, or `after`
+  - `target_site_id`, nullable only for virtual-root `inside` drops
 
-## UI Plan
-- Add a checkbox or toggle near the filters.
-- Checked/default state: `テナント優先`.
-- Unchecked state: `すべて表示`.
-- Apply the mode before existing name/tax-category search filters and table sorting.
+## Implementation Notes
+- `SiteMaster.vue` no longer directly deletes `mst_sites`.
+- `authenticated` has direct `SELECT`, `INSERT`, and `UPDATE` on `mst_sites`; direct table `DELETE` is not granted to app roles.
+- Delete button now calls `site_delete_preview`, shows a physical-delete or logical-delete confirmation, then calls `site_archive_or_delete`.
+- Blocked delete shows localized blocker counts.
+- Site tree nodes use native drag/drop events and send only move intent to `site_tree_reorder`.
+- `site_tree_reorder` locks affected rows, validates target ownership and hierarchy, computes final sibling order, and writes deterministic `sort_order` values.
+- Inactive sites are hidden by default and visible when `無効化済みを表示` / `Show inactive` is enabled.
 
 ## Validation Plan
-- Review spec coverage for:
-  - tenant override by tax category code
-  - system fallback
-  - show-all mode
-  - empty tax category code behavior
-- After implementation in a later step, run:
+- Completed:
   - `npm run type-check`
-  - focused ESLint for `AlcoholTypeMaster.vue`
+  - `npx eslint src/views/Pages/SiteMaster.vue src/views/Pages/components/SiteTreeNode.vue`
   - `git diff --check`
-
-## Planned File Changes
-- Add a display mode checkbox/toggle to `AlcoholTypeMaster.vue`.
-- Add computed display-list filtering before existing name/tax-category filters.
-- Add locale strings for the display mode labels.
+- Not run:
+  - project-wide `npm run lint`, because it runs `eslint . --fix` and can rewrite unrelated files
+  - DB execution against a live Supabase/PostgreSQL instance in this session
 
 ## Final Decisions
-- Added `docs/UI/master/alcohol_type.md` as the page specification.
-- Rewrote the spec to match current `AlcoholTypeMaster.vue` behavior:
-  - current fetch query
-  - current columns/cards
-  - current filters and sorting
-  - current create/edit/delete behavior
-  - current optional `spec.tax_category_code`
-- Kept the only intended behavior change as the new display-mode requirement:
-  - default tenant-over-system mode
-  - show-all mode
-  - matching by trimmed non-empty `spec.tax_category_code`
-- Implemented the display mode in `beeradmin_tail/src/views/Pages/AlcoholTypeMaster.vue`.
-- Added `filters.tenantOverSystem` with default `true`.
-- Added a display-mode checkbox near the existing filters.
-- Added `displayRows` so tenant-over-system filtering runs before the existing name and tax-category filters.
-- Added Japanese and English labels for the display mode control.
-- Validation completed:
-  - `npm run type-check`
-  - `npx eslint src/views/Pages/AlcoholTypeMaster.vue`
-  - `git diff --check -- beeradmin_tail/src/views/Pages/AlcoholTypeMaster.vue beeradmin_tail/src/locales/ja.json beeradmin_tail/src/locales/en.json docs/UI/master/alcohol_type.md specs/current-task.md`
-- No unit-test npm script exists in `beeradmin_tail/package.json`.
-- The project `npm run lint` script uses `eslint . --fix`; it was not run to avoid unrelated auto-fix edits.
+- Implemented auditable logical delete using `mst_sites.active = false` plus `deactivated_at`, `deactivated_by`, and `deactivation_reason`.
+- Implemented transactional backend RPCs for delete preview, delete/archive execution, and tree reorder.
+- Kept reference classification in the backend so the frontend does not need to inspect transaction tables.
+- Kept physical delete available only when the preview finds no references.
+- Kept logical delete available for historical references.
+- Kept active blockers as hard stop errors.
+- Implemented native drag/drop in the recursive site tree without adding a new UI dependency.

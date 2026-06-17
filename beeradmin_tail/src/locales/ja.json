@@ -3161,16 +3161,21 @@
     "newTitle": "サイトを追加",
     "editTitle": "サイトを編集",
     "deleteTitle": "サイトの削除",
-    "deleteConfirm": "サイト {name} を削除しますか？この操作は元に戻せません。",
+    "deleteConfirm": "サイト {name} と配下サイト {count} 件を物理削除しますか？この操作は元に戻せません。",
+    "logicalDeleteTitle": "サイトの無効化",
+    "logicalDeleteConfirm": "サイト {name} と配下サイト {count} 件は履歴で使用されています。物理削除せず無効化しますか？",
+    "deleteSuccess": "サイトを更新しました。",
     "actions": {
       "addLocation": "ロケーション追加",
-      "addSite": "サイト追加"
+      "addSite": "サイト追加",
+      "disable": "無効化"
     },
     "filters": {
       "namePlaceholder": "名称で絞り込み",
       "siteType": "サイト種別",
       "codePlaceholder": "コードで検索",
-      "ownerType": "所有区分"
+      "ownerType": "所有区分",
+      "includeInactive": "無効化済みを表示"
     },
     "table": {
       "code": "コード",
@@ -3212,11 +3217,30 @@
       "loadFailed": "サイト情報の読み込みに失敗しました。",
       "saveFailed": "サイト情報の保存に失敗しました。",
       "deleteFailed": "サイトの削除に失敗しました。",
-      "deleteBlockedInUse": "このサイトは移入出・在庫・ロットなどの実績で使用されているため削除できません。不要な場合は削除ではなく無効化してください。"
+      "deleteBlockedInUse": "このサイトは有効な取引データで使用されているため削除できません。",
+      "invalidDrop": "この位置へ移動できません。",
+      "reorderFailed": "サイトツリーの並び替えに失敗しました。"
     },
     "tree": {
       "empty": "サイトがありません。",
-      "root": "サイトルート"
+      "root": "サイトルート",
+      "inactive": "無効"
+    },
+    "referenceCounts": {
+      "lot_active": "有効ロット",
+      "inventory_nonzero": "在庫数量あり",
+      "movement_open": "未確定移動",
+      "batch_active": "有効バッチ",
+      "tax_report_active": "有効な納税申告",
+      "tax_correction_active": "有効な納税修正",
+      "lot_historical": "履歴ロット",
+      "inventory_zero": "ゼロ在庫行",
+      "movement_historical": "履歴移動",
+      "batch_historical": "履歴バッチ",
+      "tax_report_historical": "履歴納税申告",
+      "tax_correction_historical": "履歴納税修正",
+      "equipment_refs": "設備参照",
+      "equipment_reservation_refs": "設備予約参照"
     }
   },
   "siteMovement": {

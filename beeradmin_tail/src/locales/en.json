@@ -3166,16 +3166,21 @@
     "newTitle": "New Site",
     "editTitle": "Edit Site",
     "deleteTitle": "Delete Site",
-    "deleteConfirm": "Delete site {name}? This cannot be undone.",
+    "deleteConfirm": "Physically delete site {name} and {count} descendant site(s)? This cannot be undone.",
+    "logicalDeleteTitle": "Disable Site",
+    "logicalDeleteConfirm": "Site {name} and {count} descendant site(s) are used by historical records. Disable them instead of physically deleting?",
+    "deleteSuccess": "Site updated.",
     "actions": {
       "addLocation": "Add Location",
-      "addSite": "Add Site"
+      "addSite": "Add Site",
+      "disable": "Disable"
     },
     "filters": {
       "namePlaceholder": "Filter by name",
       "siteType": "Site type",
       "codePlaceholder": "Search by code",
-      "ownerType": "Owner type"
+      "ownerType": "Owner type",
+      "includeInactive": "Show inactive"
     },
     "table": {
       "code": "Code",
@@ -3217,11 +3222,30 @@
       "loadFailed": "Failed to load site information.",
       "saveFailed": "Failed to save site information.",
       "deleteFailed": "Failed to delete the site.",
-      "deleteBlockedInUse": "This site is already used by movements, inventory, lots, or other operational records and cannot be deleted. Disable it instead of deleting it."
+      "deleteBlockedInUse": "This site is used by active transaction data and cannot be deleted.",
+      "invalidDrop": "The site cannot be moved to this position.",
+      "reorderFailed": "Failed to reorder the site tree."
     },
     "tree": {
       "empty": "No sites found.",
-      "root": "Site Root"
+      "root": "Site Root",
+      "inactive": "Inactive"
+    },
+    "referenceCounts": {
+      "lot_active": "Active lots",
+      "inventory_nonzero": "Non-zero inventory",
+      "movement_open": "Open movements",
+      "batch_active": "Active batches",
+      "tax_report_active": "Active tax reports",
+      "tax_correction_active": "Active tax corrections",
+      "lot_historical": "Historical lots",
+      "inventory_zero": "Zero inventory rows",
+      "movement_historical": "Historical movements",
+      "batch_historical": "Historical batches",
+      "tax_report_historical": "Historical tax reports",
+      "tax_correction_historical": "Historical tax corrections",
+      "equipment_refs": "Equipment references",
+      "equipment_reservation_refs": "Equipment reservation references"
     }
   },
   "siteMovement": {

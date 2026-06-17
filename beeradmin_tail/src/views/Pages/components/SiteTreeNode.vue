@@ -27,7 +27,7 @@
           <path d="M10 7l5 5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </span>
-      <span v-if="hasChildren" class="text-amber-500">
+      <span v-if="isFolderNode" class="text-amber-500">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M10 4l2 2h6a2 2 0 012 2v8a3 3 0 01-3 3H7a3 3 0 01-3-3V6a2 2 0 012-2h4z"/>
         </svg>
@@ -125,6 +125,7 @@ const { t } = useI18n()
 const expanded = ref(true)
 const activeDropMode = ref<DropMode | null>(null)
 const hasChildren = computed(() => Array.isArray(props.node.children) && props.node.children.length > 0)
+const isFolderNode = computed(() => String(props.node.node_kind ?? '').toUpperCase() === 'LOCATION')
 const isDraggingSelf = computed(() => props.draggingId === props.node.id)
 const buttonClass = computed(() => {
   if (activeDropMode.value === 'inside' && !isDraggingSelf.value) return 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-300'

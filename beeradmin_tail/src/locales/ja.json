@@ -3176,6 +3176,7 @@
     "title": "サイト管理",
     "subtitle": "醸造所・倉庫・顧客などの拠点情報を管理します。",
     "newTitle": "サイトを追加",
+    "folderNewTitle": "フォルダ追加",
     "editTitle": "サイトを編集",
     "deleteTitle": "サイトの削除",
     "deleteConfirm": "サイト {name} と配下サイト {count} 件を物理削除しますか？この操作は元に戻せません。",
@@ -3183,7 +3184,7 @@
     "logicalDeleteConfirm": "サイト {name} と配下サイト {count} 件は履歴で使用されています。物理削除せず無効化しますか？",
     "deleteSuccess": "サイトを更新しました。",
     "actions": {
-      "addLocation": "ロケーション追加",
+      "addLocation": "フォルダ追加",
       "addSite": "サイト追加",
       "disable": "無効化"
     },

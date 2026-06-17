@@ -3181,6 +3181,7 @@
     "title": "Site Management",
     "subtitle": "Manage breweries, warehouses, customers, and other locations.",
     "newTitle": "New Site",
+    "folderNewTitle": "Add Folder",
     "editTitle": "Edit Site",
     "deleteTitle": "Delete Site",
     "deleteConfirm": "Physically delete site {name} and {count} descendant site(s)? This cannot be undone.",
@@ -3188,7 +3189,7 @@
     "logicalDeleteConfirm": "Site {name} and {count} descendant site(s) are used by historical records. Disable them instead of physically deleting?",
     "deleteSuccess": "Site updated.",
     "actions": {
-      "addLocation": "Add Location",
+      "addLocation": "Add Folder",
       "addSite": "Add Site",
       "disable": "Disable"
     },

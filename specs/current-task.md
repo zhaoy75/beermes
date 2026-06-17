@@ -1,75 +1,65 @@
 # Current Task
 
 ## Goal
-- Add user role editing to the limited internal tenant management page (`限定内部利用のテナント管理`).
+- Refine the Site Management (`サイト管理`) page so location-folder creation is labeled and behaves as folder creation in the UI.
 
 ## Scope
-- Add role-change UI for active tenant members on the system-admin tenant detail page.
-- Add a system-admin backend action to update `tenant_members.role`.
-- Keep the mutation backend-owned through the existing `system-admin-action` Edge Function.
-- Audit successful role changes.
-- Preserve tenant safety by preventing the last owner from being demoted.
+- Rename the left-panel create action from `ロケーション追加` / `Add Location` to `フォルダ追加` / `Add Folder`.
+- When the folder create action is clicked:
+  - Continue creating an internal `mst_sites.node_kind = 'LOCATION'` temporary row.
+  - Show the folder icon in the tree panel for the new folder row, even before it has children.
+  - Show the right-panel title as `フォルダ追加`.
+- Add a cancel button to the right detail panel.
+- Keep changes limited to Site Management UI, docs, and localization.
 
 ## Non-Goals
-- Do not implement member deletion.
-- Do not implement invitation role editing.
-- Do not implement password reset.
-- Do not change tenant-scoped user management pages.
-- Do not change tenant membership RLS.
+- Do not rename database values, API fields, or stored functions from `LOCATION` to folder.
+- Do not change Site Management delete, drag-and-drop, reorder, or archive behavior.
+- Do not change table definitions, RLS, RPC contracts, or tenant scoping.
+- Do not refactor unrelated master pages.
 
 ## Affected Files
 - `specs/current-task.md`
-- `specs/system-admin-feature-grand-design.md`
-- `supabase/supabase/functions/system-admin-action/index.ts`
-- `beeradmin_tail/src/modules/system-admin/services/systemAdminService.ts`
-- `beeradmin_tail/src/modules/system-admin/stores/useSystemAdminStore.ts`
-- `beeradmin_tail/src/modules/system-admin/pages/SystemAdminTenantDetailPage.vue`
+- `docs/UI/master/mst_site.md`
+- `beeradmin_tail/src/views/Pages/SiteMaster.vue`
+- `beeradmin_tail/src/views/Pages/components/SiteTreeNode.vue`
 - `beeradmin_tail/src/locales/ja.json`
 - `beeradmin_tail/src/locales/en.json`
 
 ## Data Model / API Changes
-- No table definition change.
-- Extend `system-admin-action` supported actions with:
-  - `update_tenant_member_role`
-- Request payload:
-  - `tenant_id`
-  - `user_id`
-  - `role`: `owner`, `admin`, `editor`, or `viewer`
-- Response payload:
-  - updated member row with `tenant_id`, `user_id`, `role`, `created_at`
-
-## Business Rules
-- Caller must be system admin, enforced by the existing Edge Function authorization path.
-- Target tenant and member must exist.
-- Role must be one of the DB enum values: `owner`, `admin`, `editor`, `viewer`.
-- If the target member is the only owner, changing role from `owner` to another role is blocked.
-- Successful changes write an audit log event:
-  - action: `user.role_update`
-  - action group: `user`
-  - action kind: `update`
-  - before/after summaries include the role.
+- None.
+- `mst_sites.node_kind = 'LOCATION'` remains the persisted/internal value for folder-like grouping nodes.
+- The folder wording is presentation-only.
 
 ## UI Rules
-- Active member rows show a role select and save button.
-- The save button is disabled when the selected role is unchanged or a save is in progress.
-- On success, reload tenant detail and show localized feedback.
-- On failure, show localized or backend error text.
+- The left-panel action label must be `フォルダ追加` in Japanese and `Add Folder` in English.
+- The right-panel create title must be:
+  - `フォルダ追加` / `Add Folder` when creating a `LOCATION` node.
+  - Existing site-create title when creating a `SITE` node.
+  - Existing edit title when editing a saved row.
+- Folder/tree icon display must be based on `node_kind = 'LOCATION'`, not on child count.
+- The right detail panel must include a cancel button.
+- Cancel behavior:
+  - For an unsaved temporary folder/site, remove the temporary tree row, clear selection, and reset the form.
+  - For a saved selected row, reload the selected row into the form and clear validation errors.
+  - If nothing is selected, reset the form.
 
 ## Validation Plan
 - Run:
   - `npm run type-check`
-  - focused ESLint for changed Vue/service/store files
+  - focused ESLint for `SiteMaster.vue` and `SiteTreeNode.vue`
   - `git diff --check`
 
 ## Final Decisions
-- Implemented `update_tenant_member_role` in `system-admin-action`.
-- Role changes are backend-owned and audited through `audit_log_write`.
-- The backend blocks demoting the last tenant owner.
-- The tenant detail page now shows role selectors and per-member save buttons.
-- Tenant detail reloads after successful role updates.
+- Implemented folder wording as a UI-only change; internal `node_kind = 'LOCATION'` remains unchanged.
+- The Site Management left-panel action now shows `フォルダ追加` / `Add Folder`.
+- New `LOCATION` rows now show the right-panel title `フォルダ追加` / `Add Folder`.
+- Tree folder icons now render for `LOCATION` nodes even when they have no children.
+- Added a right-panel cancel button that removes unsaved temporary rows or reloads the saved selected row.
 - Completed validation:
   - `npm run type-check`
-  - `npx eslint src/modules/system-admin/pages/SystemAdminTenantDetailPage.vue src/modules/system-admin/services/systemAdminService.ts src/modules/system-admin/stores/useSystemAdminStore.ts`
-  - `git diff --check -- specs/current-task.md specs/system-admin-feature-grand-design.md supabase/supabase/functions/system-admin-action/index.ts beeradmin_tail/src/modules/system-admin/services/systemAdminService.ts beeradmin_tail/src/modules/system-admin/stores/useSystemAdminStore.ts beeradmin_tail/src/modules/system-admin/pages/SystemAdminTenantDetailPage.vue beeradmin_tail/src/locales/ja.json beeradmin_tail/src/locales/en.json`
-- Not completed:
-  - `deno check supabase/supabase/functions/system-admin-action/index.ts` because `deno` is not installed in this environment.
+  - `npx eslint src/views/Pages/SiteMaster.vue src/views/Pages/components/SiteTreeNode.vue`
+  - `git diff --check -- specs/current-task.md docs/UI/master/mst_site.md beeradmin_tail/src/views/Pages/SiteMaster.vue beeradmin_tail/src/views/Pages/components/SiteTreeNode.vue beeradmin_tail/src/locales/ja.json beeradmin_tail/src/locales/en.json`
+- Additional validation notes:
+  - `npx eslint .` was run without auto-fix and failed on pre-existing broad lint issues outside this task, including generated `playwright-report` assets, `e2e/specs/recorded-operation-20260609-073734.spec.ts`, and older template/demo components.
+  - `beeradmin_tail/package.json` has no unit-test script; available test-like scripts are Playwright e2e commands.

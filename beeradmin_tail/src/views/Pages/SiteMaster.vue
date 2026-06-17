@@ -92,18 +92,28 @@
           <header class="flex items-center justify-between mb-4">
             <div>
               <h2 class="text-lg font-semibold text-gray-800">
-                {{ form.id ? t('site.editTitle') : t('site.newTitle') }}
+                {{ detailPanelTitle }}
               </h2>
               <p class="text-xs text-gray-500">{{ selectedPathLabel }}</p>
             </div>
-            <button
-              class="px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-              type="button"
-              :disabled="saving"
-              @click="saveRecord"
-            >
-              {{ saving ? t('common.saving') : t('common.save') }}
-            </button>
+            <div class="flex items-center gap-2">
+              <button
+                class="px-4 py-2 rounded border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                type="button"
+                :disabled="saving"
+                @click="cancelEdit"
+              >
+                {{ t('common.cancel') }}
+              </button>
+              <button
+                class="px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+                type="button"
+                :disabled="saving"
+                @click="saveRecord"
+              >
+                {{ saving ? t('common.saving') : t('common.save') }}
+              </button>
+            </div>
           </header>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -347,6 +357,12 @@ const treeNodes = computed<TreeNode[]>(() => buildTree(visibleRows.value))
 
 const isLocationNodeKind = computed(() => isLocationKind(form.node_kind))
 
+const detailPanelTitle = computed(() => {
+  if (form.id) return t('site.editTitle')
+  if (isLocationNodeKind.value) return t('site.folderNewTitle')
+  return t('site.newTitle')
+})
+
 const filteredTree = computed<TreeNode[]>(() => {
   const keywordFilter = filters.keyword.trim().toLowerCase()
   const typeFilter = filters.siteType
@@ -462,6 +478,19 @@ function selectNode(node: TreeNode) {
 
 function selectRoot() {
   selectedId.value = null
+  resetForm()
+}
+
+function cancelEdit() {
+  if (selectedId.value && isTempId(selectedId.value)) {
+    removeTempRow()
+    resetForm()
+    return
+  }
+  if (selectedSite.value) {
+    loadForm(selectedSite.value)
+    return
+  }
   resetForm()
 }
 

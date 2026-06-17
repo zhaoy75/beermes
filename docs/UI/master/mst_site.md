@@ -28,17 +28,22 @@
     - `site_type_id` (`registry_def.kind = 'site_type'`)
     - `owner_type` (Own company / Outside company)
 - Action buttons:
-    - Add Location
+    - Add Folder
     - Add Site
     - Delete
 - Tree:
     - Virtual root node: `サイトルート`
     - Node label: `name (code)`
     - Parent-child relation by `parent_site_id`
+    - Folder nodes are stored as `node_kind = 'LOCATION'` and shown with a folder icon even when they have no child nodes.
     - Sort order in same parent:
     - `sort_order` ascending, then `code` ascending
 
 ### Site information edit panel (right)
+- Panel title:
+    - Add Folder: shown when creating a `LOCATION` folder node.
+    - Add Site: shown when creating a `SITE` node.
+    - Edit Site: shown when editing a saved node.
 - `code` (required, unique per tenant)
 - `name` (required)
 - `site_type_id` (required if node_kind = "SITE", dropdown from `registry_def.kind = 'site_type'`, not shown if node_kind = "LOCATION")
@@ -51,10 +56,17 @@
 - `sort_order` (not shown, not editable)
 - `address` (edit by common address dialog)
 - `notes`
+- Actions:
+    - Save
+    - Cancel
+        - For unsaved temporary nodes, remove the temporary tree row and reset the form.
+        - For saved selected rows, reload the selected row and clear unsaved edits/errors.
+        - If no row is selected, reset the form.
 
 ## Action
-### Add Location
+### Add Folder
     - Add `LOCATION` child node.
+    - The UI labels this action as folder creation. The database/API value remains `node_kind = 'LOCATION'`.
     - If selected node is `LOCATION`, create under selected node.
     - If selected node is `SITE`, do not create under `SITE`.
       - System must resolve the nearest ancestor node where `node_kind = 'LOCATION'`.
@@ -123,7 +135,7 @@
 - When `owner_type = 'OWN'`, `owner_name` is optional (normally blank).
 - Tree structure must be maintained by `parent_site_id` for site hierarchy.
 - User cannot create `LOCATION` or `SITE` directly under a node where `node_kind = 'SITE'`.
-- For both Add Location and Add Site, when selected node is `SITE`, UI must auto-resolve the nearest parent `LOCATION` and create under it.
+- For both Add Folder and Add Site, when selected node is `SITE`, UI must auto-resolve the nearest parent `LOCATION` and create under it.
 - UI must show ownership clearly so users can identify own-company vs outside-company sites.
 - Inactive sites (`mst_sites.active = false`) are logically deleted sites.
 - Normal operational selectors should exclude inactive sites unless they are resolving historical data.

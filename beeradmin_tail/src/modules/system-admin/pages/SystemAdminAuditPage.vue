@@ -13,13 +13,21 @@
       </div>
 
       <form
-        class="grid gap-3 rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900 md:grid-cols-6"
+        class="grid gap-3 rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900 md:grid-cols-7"
         @submit.prevent="applyFilters"
       >
         <label class="text-xs font-medium text-gray-600 dark:text-gray-300">
           {{ t('systemAdmin.pages.audit.filters.keyword') }}
           <input
             v-model.trim="filters.keyword"
+            class="mt-1 h-10 w-full rounded-md border border-gray-300 px-3 text-sm dark:border-gray-700 dark:bg-gray-950 dark:text-white"
+            type="search"
+          />
+        </label>
+        <label class="text-xs font-medium text-gray-600 dark:text-gray-300">
+          {{ t('systemAdmin.pages.audit.filters.actor') }}
+          <input
+            v-model.trim="filters.actor"
             class="mt-1 h-10 w-full rounded-md border border-gray-300 px-3 text-sm dark:border-gray-700 dark:bg-gray-950 dark:text-white"
             type="search"
           />
@@ -340,6 +348,7 @@ const { t } = useI18n()
 
 const filters = reactive({
   keyword: '',
+  actor: '',
   tenantId: '',
   tenantScope: '',
   actionGroup: '',
@@ -430,6 +439,7 @@ async function loadLogs() {
   try {
     const fetchedLogs = await listSystemAdminAuditLogs({
       keyword: filters.keyword,
+      actor: filters.actor,
       tenantId: filters.tenantId,
       tenantScope: filters.tenantScope,
       actionGroup: filters.actionGroup,
@@ -456,6 +466,7 @@ function applyFilters() {
 
 function resetFilters() {
   filters.keyword = ''
+  filters.actor = ''
   filters.tenantId = ''
   filters.tenantScope = ''
   filters.actionGroup = ''

@@ -153,6 +153,7 @@ export type SystemAdminAuditLogFilter = {
   tenantScope?: string
   actionGroup?: string
   action?: string
+  actor?: string
   status?: string
   source?: string
   keyword?: string

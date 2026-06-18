@@ -2959,6 +2959,7 @@
         "subtitle": "バックエンドで記録されたシステムおよびテナント監査イベントを確認します。",
         "filters": {
           "keyword": "キーワード",
+          "actor": "実行者",
           "tenantId": "テナント ID",
           "tenantScope": "スコープ",
           "actionGroup": "グループ",

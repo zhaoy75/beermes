@@ -59,6 +59,7 @@ declare
   v_limit integer;
   v_offset integer;
   v_keyword text;
+  v_actor text;
 begin
   if jsonb_typeof(v_filter) <> 'object' then
     raise exception 'AUL001: filter must be a JSON object';
@@ -97,6 +98,7 @@ begin
   v_limit := least(greatest(coalesce(nullif(v_filter ->> 'limit', '')::integer, 100), 1), 500);
   v_offset := greatest(coalesce(nullif(v_filter ->> 'offset', '')::integer, 0), 0);
   v_keyword := nullif(btrim(v_filter ->> 'keyword'), '');
+  v_actor := nullif(btrim(v_filter ->> 'actor'), '');
 
   return query
   select
@@ -147,6 +149,13 @@ begin
     and (v_to is null or al.occurred_at < v_to)
     and (nullif(v_filter ->> 'actor_type', '') is null or al.actor_type = v_filter ->> 'actor_type')
     and (nullif(v_filter ->> 'actor_user_id', '') is null or al.actor_user_id = (v_filter ->> 'actor_user_id')::uuid)
+    and (
+      v_actor is null
+      or al.actor_email ilike '%' || v_actor || '%'
+      or al.actor_display_name ilike '%' || v_actor || '%'
+      or al.actor_user_id::text ilike '%' || v_actor || '%'
+      or al.actor_type ilike '%' || v_actor || '%'
+    )
     and (nullif(v_filter ->> 'action_group', '') is null or al.action_group = v_filter ->> 'action_group')
     and (nullif(v_filter ->> 'action_kind', '') is null or al.action_kind = v_filter ->> 'action_kind')
     and (nullif(v_filter ->> 'action', '') is null or al.action = v_filter ->> 'action')
@@ -166,12 +175,17 @@ begin
       v_keyword is null
       or al.action ilike '%' || v_keyword || '%'
       or al.action_group ilike '%' || v_keyword || '%'
+      or al.action_kind ilike '%' || v_keyword || '%'
       or al.actor_email ilike '%' || v_keyword || '%'
       or al.actor_display_name ilike '%' || v_keyword || '%'
+      or al.actor_user_id::text ilike '%' || v_keyword || '%'
       or al.tenant_name ilike '%' || v_keyword || '%'
       or al.tenant_code ilike '%' || v_keyword || '%'
+      or al.status ilike '%' || v_keyword || '%'
       or al.target_label ilike '%' || v_keyword || '%'
       or al.target_id ilike '%' || v_keyword || '%'
+      or al.target_type ilike '%' || v_keyword || '%'
+      or al.source ilike '%' || v_keyword || '%'
       or al.source_name ilike '%' || v_keyword || '%'
     )
   order by al.occurred_at desc, al.id desc
@@ -180,7 +194,7 @@ begin
 end;
 $$;
 
-comment on function public.audit_log_list(jsonb) is '{"version":1}';
+comment on function public.audit_log_list(jsonb) is '{"version":2}';
 
 revoke all on function public.audit_log_list(jsonb) from public;
 revoke execute on function public.audit_log_list(jsonb) from anon;

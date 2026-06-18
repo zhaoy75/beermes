@@ -374,6 +374,7 @@ Filter inputs:
 - `to`
 - `actor_type`
 - `actor_user_id`
+- `actor`
 - `action_group`
 - `action_kind`
 - `action`
@@ -392,6 +393,16 @@ Filter inputs:
 - `keyword`
 - `limit`
 - `offset`
+
+Search behavior:
+- `keyword` is the broad audit search box. It should match common audit review fields such as action, action group, tenant name/code, target label/id, actor email/display name/user id, source name, and status where practical.
+- `actor` is the dedicated 実行者 search box. It must use case-insensitive partial matching against:
+  - `actor_email`
+  - `actor_display_name`
+  - `actor_user_id::text`
+  - `actor_type`
+- `actor_user_id` remains the exact UUID filter for callers that already know the actor user id.
+- Empty search strings must be ignored rather than sent as restrictive filters.
 
 Date handling:
 - `occurred_at` is a timestamp instant.

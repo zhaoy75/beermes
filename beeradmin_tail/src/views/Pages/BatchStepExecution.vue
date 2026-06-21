@@ -230,7 +230,7 @@
                     </tr>
                     <tr v-if="isActualMaterialDetailsOpen(displayRow.row.local_key)" class="bg-gray-50/70">
                       <td colspan="8" class="px-3 py-3">
-                        <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                        <div class="grid grid-cols-1 gap-3 md:grid-cols-4">
                           <div>
                             <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepLot') }}</label>
                             <select v-model="displayRow.row.lot_id" class="h-[36px] w-full rounded border px-2 text-sm" @change="handleActualLotChange(displayRow.row)">
@@ -241,6 +241,13 @@
                           <div>
                             <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepConsumedAt') }}</label>
                             <AppDateTimePicker v-model="displayRow.row.consumed_at" mode="datetime" class="h-[36px] w-full rounded border px-2 text-sm" />
+                          </div>
+                          <div v-if="hasEquipmentAssignmentsForResults">
+                            <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepEquipment') }}</label>
+                            <select v-model="displayRow.row.equipment_assignment_id" class="h-[36px] w-full rounded border px-2 text-sm">
+                              <option value="">{{ t('common.select') }}</option>
+                              <option v-for="option in equipmentAssignmentResultOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
+                            </select>
                           </div>
                           <div>
                             <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.notes') }}</label>
@@ -258,9 +265,25 @@
           <template v-else>
             <div class="flex flex-col gap-2 border-b px-4 py-3 md:flex-row md:items-center md:justify-between">
               <p class="text-xs text-gray-500">{{ t('batch.edit.stepSavedWithStepInputsHint') }}</p>
-              <button class="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100" type="button" @click="addOutputMaterialRow">
-                {{ t('recipe.itemEditor.addOutputMaterial') }}
-              </button>
+              <div class="flex flex-wrap gap-2">
+                <button class="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100" type="button" @click="addOutputMaterialRow">
+                  {{ t('recipe.itemEditor.addOutputMaterial') }}
+                </button>
+                <button
+                  class="rounded bg-brand-500 px-3 py-2 text-sm text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-60"
+                  type="button"
+                  :disabled="inventoryOutputState.saving"
+                  @click="postIntermediateOutputs"
+                >
+                  {{ inventoryOutputState.saving ? t('common.loading') : t('batch.edit.stepPostIntermediateOutputs') }}
+                </button>
+              </div>
+            </div>
+            <div v-if="inventoryOutputState.error" class="border-b border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {{ inventoryOutputState.error }}
+            </div>
+            <div v-else-if="inventoryOutputState.success" class="border-b border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+              {{ inventoryOutputState.success }}
             </div>
             <div v-if="outputMaterialForms.length === 0" class="p-4 text-sm text-gray-500">{{ t('recipe.itemEditor.noOutputMaterials') }}</div>
             <div v-else class="overflow-x-auto">
@@ -643,6 +666,7 @@
                     <th class="px-3 py-2 text-right">{{ t('recipe.parameters.min') }}</th>
                     <th class="px-3 py-2 text-right">{{ t('recipe.parameters.max') }}</th>
                     <th class="px-3 py-2 text-left">{{ t('recipe.parameters.uomCode') }}</th>
+                    <th v-if="hasEquipmentAssignmentsForResults" class="px-3 py-2 text-left">{{ t('batch.edit.stepEquipment') }}</th>
                     <th class="px-3 py-2 text-left">{{ t('batch.edit.stepActualValue') }}</th>
                     <th class="px-3 py-2 text-left">{{ t('batch.edit.stepComment') }}</th>
                   </tr>
@@ -654,6 +678,14 @@
                     <td class="px-3 py-2 text-right text-gray-700">{{ formatDynamicValue(row.min) }}</td>
                     <td class="px-3 py-2 text-right text-gray-700">{{ formatDynamicValue(row.max) }}</td>
                     <td class="px-3 py-2 text-gray-700">{{ row.uom_code || '—' }}</td>
+                    <td v-if="hasEquipmentAssignmentsForResults" class="px-3 py-2">
+                      <select v-model="row.equipment_assignment_id" class="h-[36px] w-full rounded border px-2">
+                        <option value="">{{ t('common.select') }}</option>
+                        <option v-for="option in equipmentAssignmentResultOptions" :key="option.id" :value="option.id">
+                          {{ option.label }}
+                        </option>
+                      </select>
+                    </td>
                     <td class="px-3 py-2">
                       <input v-model.trim="row.actual_value" type="text" class="h-[36px] w-full rounded border px-2" />
                     </td>
@@ -673,8 +705,11 @@
                 <thead class="bg-gray-50 text-xs uppercase text-gray-600">
                   <tr>
                     <th class="px-3 py-2 text-left">{{ t('recipe.qa.checkCode') }}</th>
+                    <th class="px-3 py-2 text-left">{{ t('batch.edit.stepHaccp') }}</th>
+                    <th class="px-3 py-2 text-left">{{ t('batch.edit.stepCriticalLimit') }}</th>
                     <th class="px-3 py-2 text-left">{{ t('recipe.qa.frequency') }}</th>
                     <th class="px-3 py-2 text-left">{{ t('recipe.qa.required') }}</th>
+                    <th v-if="hasEquipmentAssignmentsForResults" class="px-3 py-2 text-left">{{ t('batch.edit.stepEquipment') }}</th>
                     <th class="px-3 py-2 text-left">{{ t('batch.edit.stepResultStatus') }}</th>
                     <th class="px-3 py-2 text-left">{{ t('batch.edit.stepResultValue') }}</th>
                     <th class="px-3 py-2 text-left">{{ t('batch.edit.stepCheckedAt') }}</th>
@@ -685,8 +720,26 @@
                 <tbody class="divide-y divide-gray-100">
                   <tr v-for="row in qualityCheckForms" :key="row.local_key">
                     <td class="px-3 py-2 text-gray-700">{{ row.check_code || row.check_name || '—' }}</td>
+                    <td class="px-3 py-2 text-gray-700">
+                      <div v-if="row.haccp" class="flex flex-wrap items-center gap-1.5">
+                        <span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                          {{ t('batch.edit.stepHaccpBadge') }}
+                        </span>
+                        <span v-if="row.haccp_ccp_id" class="text-xs text-gray-600">{{ row.haccp_ccp_id }}</span>
+                      </div>
+                      <span v-else>—</span>
+                    </td>
+                    <td class="px-3 py-2 text-gray-700">{{ haccpCriticalLimitText(row) }}</td>
                     <td class="px-3 py-2 text-gray-700">{{ row.frequency || '—' }}</td>
                     <td class="px-3 py-2 text-gray-700">{{ row.required ? t('common.yes') : t('common.no') }}</td>
+                    <td v-if="hasEquipmentAssignmentsForResults" class="px-3 py-2">
+                      <select v-model="row.equipment_assignment_id" class="h-[36px] w-full rounded border px-2">
+                        <option value="">{{ t('common.select') }}</option>
+                        <option v-for="option in equipmentAssignmentResultOptions" :key="option.id" :value="option.id">
+                          {{ option.label }}
+                        </option>
+                      </select>
+                    </td>
                     <td class="px-3 py-2">
                       <select v-model="row.result_status" class="h-[36px] w-full rounded border px-2">
                         <option value="">{{ t('common.select') }}</option>
@@ -953,6 +1006,7 @@ type ParameterFormRow = {
   min: unknown
   max: unknown
   uom_code: string
+  equipment_assignment_id: string
   actual_value: string
   comment: string
 }
@@ -964,12 +1018,18 @@ type QualityCheckFormRow = {
   sampling_point: string
   frequency: string
   required: boolean
+  haccp: boolean
+  haccp_config: Record<string, any> | null
+  haccp_ccp_id: string
+  critical_limit_min: unknown
+  critical_limit_max: unknown
   acceptance_criteria: Record<string, any> | null
   result_status: string
   result_value: string
   result_note: string
   checked_at: string
   checked_by: string
+  equipment_assignment_id: string
 }
 
 type ActualMaterialFormRow = {
@@ -981,6 +1041,7 @@ type ActualMaterialFormRow = {
   actual_qty: string
   uom_id: string
   consumed_at: string
+  equipment_assignment_id: string
   note: string
   snapshot_json: Record<string, any>
 }
@@ -1083,7 +1144,6 @@ const outputMaterialForms = ref<OutputMaterialFormRow[]>([])
 const equipmentAssignmentForms = ref<EquipmentAssignmentFormRow[]>([])
 const executionLogForms = ref<ExecutionLogFormRow[]>([])
 const deviationForms = ref<DeviationFormRow[]>([])
-const loadedActualMaterialIds = ref<string[]>([])
 const loadedExecutionLogIds = ref<string[]>([])
 const loadedDeviationIds = ref<string[]>([])
 
@@ -1097,6 +1157,7 @@ const equipmentReservations = ref<EquipmentReservationRow[]>([])
 const stepSaveState = reactive<SectionState>({ saving: false, error: '', success: '' })
 const actualMaterialsState = reactive<SectionState>({ saving: false, error: '', success: '' })
 const equipmentState = reactive<SectionState>({ saving: false, error: '', success: '' })
+const inventoryOutputState = reactive<SectionState>({ saving: false, error: '', success: '' })
 const logState = reactive<SectionState>({ saving: false, error: '', success: '' })
 const deviationState = reactive<SectionState>({ saving: false, error: '', success: '' })
 
@@ -1287,6 +1348,18 @@ const equipmentReservationOptions = computed(() =>
     label: `${equipmentLabel(row.equipment_id)} / ${formatDateTimeRangeLabel(row.start_at, row.end_at)}`,
   })),
 )
+
+const equipmentAssignmentResultOptions = computed(() =>
+  equipmentAssignmentForms.value
+    .filter((row) => row.id && row.equipment_id && safeText(row.status) !== 'cancelled')
+    .map((row) => ({
+      id: row.id as string,
+      equipmentId: row.equipment_id,
+      label: `${equipmentLabel(row.equipment_id)} / ${equipmentAssignmentStatusLabel(row.status)}`,
+    })),
+)
+
+const hasEquipmentAssignmentsForResults = computed(() => equipmentAssignmentResultOptions.value.length > 0)
 
 const activeEquipmentAssignmentCount = computed(() =>
   equipmentAssignmentForms.value.filter((row) => {
@@ -1621,13 +1694,10 @@ async function loadStepCollections(currentStepId: string) {
     actual_qty: row.actual_qty != null ? String(row.actual_qty) : '',
     uom_id: safeText(row.uom_id),
     consumed_at: toDateTimeInputValue(row.consumed_at),
+    equipment_assignment_id: safeText(asRecord(row.snapshot_json)?.equipment_assignment_id),
     note: safeText(row.note),
     snapshot_json: asRecord(row.snapshot_json) ?? {},
   }))
-  loadedActualMaterialIds.value = actualMaterialForms.value
-    .map((row) => row.id)
-    .filter((value): value is string => Boolean(value))
-
   synchronizeActualMaterialRows()
 
   equipmentAssignmentForms.value = (equipmentResult.data ?? []).map((row: any) => ({
@@ -1705,7 +1775,7 @@ async function saveStepInputs() {
     await ensureCurrentUser()
     const actualParams = buildActualParamsPayload(step.value)
     const qualityChecks = buildQualityChecksPayload()
-    const shouldReadyNextStep = Boolean(batch.value) && shouldMoveNextStepToReady(previousStatus, targetStatus)
+    const shouldReadyNextStep = shouldMoveNextStepToReady(previousStatus, targetStatus)
     const backflushSourceSiteId = resolveBackflushSourceSiteId()
 
     if (targetStatus === 'completed' && hasBackflushPlannedMaterials.value) {
@@ -1719,7 +1789,7 @@ async function saveStepInputs() {
       })
       await assertActualMaterialLotChronology(actualMaterialForms.value, endedAt)
 
-      const { error } = await supabase.rpc('batch_step_complete_backflush', {
+      const { error } = await supabase.rpc('batch_step_complete_backflush_release', {
         p_batch_step_id: step.value.id,
         p_patch: {
           status: 'completed',
@@ -1739,20 +1809,19 @@ async function saveStepInputs() {
       return
     }
 
-    const mes = mesClient()
-    const { error } = await mes
-      .from('batch_step')
-      .update({
+    const { error } = await supabase.rpc('batch_step_save_execution', {
+      p_batch_step_id: step.value.id,
+      p_patch: {
         status: targetStatus,
         started_at: startedAt,
         ended_at: endedAt,
         notes: nullableText(stepForm.notes),
         actual_params: actualParams,
         quality_checks_json: qualityChecks,
-        updated_by: currentUserId.value,
-      })
-      .eq('id', step.value.id)
-    if (error) throw error
+        auto_ready_next_step: shouldReadyNextStep,
+      },
+    })
+    if (error) throw toRpcUserError(error, { fallbackKey: 'batch.edit.stepSaveFailed' })
     currentStepSaved = true
 
     step.value = {
@@ -1767,13 +1836,7 @@ async function saveStepInputs() {
     stepForm.status = targetStatus
     stepForm.ended_at = toDateTimeInputValue(endedAt)
 
-    if (batch.value && shouldReadyNextStep) {
-      await moveNextBatchStepToReady({
-        batchId: batch.value.id,
-        tenantId: batch.value.tenant_id,
-        currentStepNo: step.value.step_no,
-      })
-    }
+    await loadPage()
     stepSaveState.success = t('common.saved')
   } catch (err) {
     console.error(err)
@@ -1787,40 +1850,6 @@ async function saveStepInputs() {
   } finally {
     stepSaveState.saving = false
   }
-}
-
-async function moveNextBatchStepToReady(params: {
-  batchId: string
-  tenantId: string
-  currentStepNo: number
-}) {
-  const mes = mesClient()
-  const { data: nextStep, error: nextStepError } = await mes
-    .from('batch_step')
-    .select('id, status, step_no')
-    .eq('tenant_id', params.tenantId)
-    .eq('batch_id', params.batchId)
-    .gt('step_no', params.currentStepNo)
-    .order('step_no', { ascending: true })
-    .limit(1)
-    .maybeSingle()
-
-  if (nextStepError) throw nextStepError
-  if (!nextStep) return
-
-  const nextStatus = safeText(nextStep.status)
-  if (nextStatus === 'ready') return
-  if (nextStatus !== 'open') return
-
-  const { error } = await mes
-    .from('batch_step')
-    .update({
-      status: 'ready',
-      updated_by: currentUserId.value,
-    })
-    .eq('id', String(nextStep.id))
-
-  if (error) throw error
 }
 
 function addActualMaterialRow() {
@@ -1892,29 +1921,18 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
   if (clearState) clearSectionState(actualMaterialsState)
   if (setSavingState) actualMaterialsState.saving = true
 
-    try {
-      const rows = actualMaterialForms.value.filter((row) => !isActualMaterialRowEmpty(row))
-      validateActualMaterialRows(rows)
-      await assertActualMaterialLotChronology(rows)
-      await ensureCurrentUser()
-      const mes = mesClient()
-    const existingIds = new Set(loadedActualMaterialIds.value)
-    const keptIds = new Set(rows.map((row) => row.id).filter((value): value is string => Boolean(value)))
-    const deleteIds = [...existingIds].filter((id) => !keptIds.has(id))
+  try {
+    const rows = actualMaterialForms.value.filter((row) => !isActualMaterialRowEmpty(row))
+    validateActualMaterialRows(rows)
+    await assertActualMaterialLotChronology(rows)
+    await ensureCurrentUser()
 
-    if (deleteIds.length) {
-      const { error } = await mes.from('batch_material_actual').delete().in('id', deleteIds)
-      if (error) throw error
-    }
-
-    for (const row of rows) {
+    const payloadRows = rows.map((row) => {
       const material = materialOptions.value.find((option) => option.id === row.material_id)
       const lot = lotOptions.value.find((option) => option.id === row.lot_id)
       const planned = row.planned_plan_id ? plannedMaterialMap.value.get(row.planned_plan_id) ?? null : null
-      const payload = {
-        tenant_id: batch.value.tenant_id,
-        batch_id: batch.value.id,
-        batch_step_id: step.value.id,
+      return {
+        id: nullableText(row.id),
         material_id: nullableText(row.material_id),
         lot_id: nullableText(row.lot_id),
         actual_qty: parseNumber(row.actual_qty) ?? 0,
@@ -1927,21 +1945,18 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
           material_code: material?.code ?? null,
           material_name: material?.name ?? null,
           lot_no: lot?.lot_no ?? null,
+          equipment_assignment_id: nullableText(row.equipment_assignment_id),
+          equipment_id: equipmentIdForAssignment(row.equipment_assignment_id),
         },
         note: nullableText(row.note),
       }
+    })
 
-      if (row.id) {
-        const { error } = await mes.from('batch_material_actual').update(payload).eq('id', row.id)
-        if (error) throw error
-      } else {
-        const { error } = await mes.from('batch_material_actual').insert({
-          ...payload,
-          created_by: currentUserId.value,
-        })
-        if (error) throw error
-      }
-    }
+    const { error } = await supabase.rpc('batch_step_save_material_actuals', {
+      p_batch_step_id: step.value.id,
+      p_rows: payloadRows,
+    })
+    if (error) throw toRpcUserError(error, { fallbackKey: 'batch.edit.stepSectionSaveFailed' })
 
     if (reloadCollections) {
       await loadStepCollections(step.value.id)
@@ -2091,6 +2106,44 @@ function addExecutionLogRow() {
 
 function removeExecutionLogRow(index: number) {
   executionLogForms.value.splice(index, 1)
+}
+
+async function postIntermediateOutputs() {
+  if (!step.value) return
+  clearSectionState(inventoryOutputState)
+  const rows = outputMaterialForms.value
+    .filter((row) => row.output_type === 'intermediate' && parseNumber(row.actual_qty) != null && Number(parseNumber(row.actual_qty)) > 0)
+    .map((row) => ({
+      planned_output_index: row.planned_output_index,
+      output_material_type: row.output_material_type || null,
+      output_name: row.output_name || null,
+      output_type: row.output_type || null,
+      uom_code: row.uom_code || null,
+      actual_qty: parseNumber(row.actual_qty),
+    }))
+
+  if (rows.length === 0) {
+    inventoryOutputState.error = t('batch.edit.stepNoIntermediateOutputs')
+    return
+  }
+
+  try {
+    inventoryOutputState.saving = true
+    const { data, error } = await supabase.rpc('batch_step_post_inventory_outputs', {
+      p_batch_step_id: step.value.id,
+      p_rows: rows,
+    })
+    if (error) throw toRpcUserError(error, { fallbackKey: 'batch.edit.stepPostIntermediateOutputsFailed' })
+    const payload = asRecord(data) ?? {}
+    inventoryOutputState.success = payload.reused_existing_movement
+      ? t('batch.edit.stepIntermediateOutputsAlreadyPosted')
+      : t('batch.edit.stepIntermediateOutputsPosted')
+  } catch (err) {
+    console.error(err)
+    inventoryOutputState.error = `${t('batch.edit.stepPostIntermediateOutputsFailed')} (${extractErrorMessage(err) || t('common.unknown')})`
+  } finally {
+    inventoryOutputState.saving = false
+  }
 }
 
 async function saveExecutionLogs() {
@@ -2271,6 +2324,7 @@ function buildParameterForms(stepRow: BatchExecutionStepRow) {
       min: row.min,
       max: row.max,
       uom_code: safeText(row.uom_code),
+      equipment_assignment_id: safeText(actual.equipment_assignment_id),
       actual_value: safeText(actual.actual_value),
       comment: safeText(actual.comment),
     }
@@ -2282,6 +2336,9 @@ function buildQualityCheckForms(stepRow: BatchExecutionStepRow) {
   const fallback = checks.length ? checks : asArray(stepRow.snapshot_json?.quality_checks)
   return fallback.map((value: any) => {
     const row = asRecord(value) ?? {}
+    const haccpConfig = asRecord(row.haccp)
+    const haccpCcpId = safeText(row.haccp_ccp_id) || safeText(haccpConfig?.ccp_id)
+    const haccpEnabled = row.haccp === true || haccpConfig !== null || haccpCcpId !== ''
     return {
       local_key: nextLocalKey('quality'),
       check_code: safeText(row.check_code),
@@ -2289,12 +2346,18 @@ function buildQualityCheckForms(stepRow: BatchExecutionStepRow) {
       sampling_point: safeText(row.sampling_point),
       frequency: safeText(row.frequency),
       required: Boolean(row.required),
+      haccp: haccpEnabled,
+      haccp_config: haccpConfig,
+      haccp_ccp_id: haccpCcpId,
+      critical_limit_min: row.critical_limit_min ?? haccpConfig?.critical_limit_min ?? null,
+      critical_limit_max: row.critical_limit_max ?? haccpConfig?.critical_limit_max ?? null,
       acceptance_criteria: asRecord(row.acceptance_criteria),
       result_status: safeText(row.result_status),
       result_value: safeText(row.result_value),
       result_note: safeText(row.result_note),
       checked_at: toDateTimeInputValue(row.checked_at),
       checked_by: safeText(row.checked_by) || currentUserLabel.value,
+      equipment_assignment_id: safeText(row.equipment_assignment_id),
     }
   })
 }
@@ -2396,6 +2459,8 @@ function buildActualParamsPayload(stepRow: BatchExecutionStepRow) {
       parameter_code: row.parameter_code || null,
       parameter_name: row.parameter_name || null,
       uom_code: row.uom_code || null,
+      equipment_assignment_id: nullableText(row.equipment_assignment_id),
+      equipment_id: equipmentIdForAssignment(row.equipment_assignment_id),
       actual_value: nullableText(row.actual_value),
       comment: nullableText(row.comment),
     })),
@@ -2419,12 +2484,18 @@ function buildQualityChecksPayload() {
     sampling_point: nullableText(row.sampling_point),
     frequency: nullableText(row.frequency),
     required: Boolean(row.required),
+    haccp: row.haccp_config ?? row.haccp,
+    haccp_ccp_id: nullableText(row.haccp_ccp_id),
+    critical_limit_min: row.critical_limit_min,
+    critical_limit_max: row.critical_limit_max,
     acceptance_criteria: row.acceptance_criteria ?? {},
     result_status: nullableText(row.result_status),
     result_value: nullableText(row.result_value),
     result_note: nullableText(row.result_note),
     checked_at: toIsoDateTime(row.checked_at),
     checked_by: nullableText(row.checked_by),
+    equipment_assignment_id: nullableText(row.equipment_assignment_id),
+    equipment_id: equipmentIdForAssignment(row.equipment_assignment_id),
   }))
 }
 
@@ -2435,6 +2506,7 @@ function createActualMaterialRow(initial: {
   actualQty?: string
   lotId?: string
   consumedAt?: string
+  equipmentAssignmentId?: string
   note?: string
   id?: string | null
   snapshotJson?: Record<string, any>
@@ -2448,6 +2520,7 @@ function createActualMaterialRow(initial: {
     actual_qty: initial.actualQty ?? '',
     uom_id: initial.uomId ?? '',
     consumed_at: initial.consumedAt ?? toDateTimeInputValue(new Date().toISOString()),
+    equipment_assignment_id: initial.equipmentAssignmentId ?? '',
     note: initial.note ?? '',
     snapshot_json: initial.snapshotJson ?? {},
   }
@@ -2505,6 +2578,12 @@ function buildEquipmentAssignmentSaveRow(row: EquipmentAssignmentFormRow) {
       reservation_end_at: reservation?.end_at ?? null,
     },
   }
+}
+
+function equipmentIdForAssignment(assignmentId: string | null | undefined) {
+  const id = safeText(assignmentId)
+  if (!id) return null
+  return equipmentAssignmentResultOptions.value.find((option) => option.id === id)?.equipmentId ?? null
 }
 
 function synchronizeActualMaterialRows() {
@@ -2754,6 +2833,7 @@ function clearAllStates() {
   clearSectionState(stepSaveState)
   clearSectionState(actualMaterialsState)
   clearSectionState(equipmentState)
+  clearSectionState(inventoryOutputState)
   clearSectionState(logState)
   clearSectionState(deviationState)
 }
@@ -2833,7 +2913,6 @@ function resetCollections() {
   equipmentReservations.value = []
   executionLogForms.value = []
   deviationForms.value = []
-  loadedActualMaterialIds.value = []
   loadedExecutionLogIds.value = []
   loadedDeviationIds.value = []
   materialWorkspaceTab.value = 'inputs'
@@ -2911,6 +2990,16 @@ function formatDynamicValue(value: unknown) {
     return trimmed || '—'
   }
   return String(value)
+}
+
+function haccpCriticalLimitText(row: QualityCheckFormRow) {
+  if (!row.haccp) return '—'
+  const minText = formatDynamicValue(row.critical_limit_min)
+  const maxText = formatDynamicValue(row.critical_limit_max)
+  if (minText !== '—' && maxText !== '—') return `${minText} - ${maxText}`
+  if (minText !== '—') return `>= ${minText}`
+  if (maxText !== '—') return `<= ${maxText}`
+  return '—'
 }
 
 function formatDurationSeconds(value: number | null | undefined) {

@@ -452,13 +452,21 @@ const mode = computed<EditorMode>(() => {
   return route.query.mode === 'move' ? 'move' : 'edit'
 })
 
+const isIntermediateInventory = computed(() => route.name === 'IntermediateInventoryEdit' || route.query.stockClass === 'intermediate')
+const inventoryRootCode = computed(() => (isIntermediateInventory.value ? 'INTERMEDIATE_PRODUCT' : 'RAW_MATERIAL'))
+const inventoryListRouteName = computed(() => (isIntermediateInventory.value ? 'IntermediateInventory' : 'RawMaterialInventory'))
+
 const pageTitle = computed(() => {
+  if (isIntermediateInventory.value && mode.value === 'create') return t('intermediateInventory.newTitle')
+  if (isIntermediateInventory.value && mode.value === 'edit') return t('intermediateInventory.editTitle')
+  if (isIntermediateInventory.value && mode.value === 'move') return t('intermediateInventory.moveTitle')
   if (mode.value === 'move') return t('rawMaterialInventoryEdit.moveTitle')
   if (mode.value === 'edit') return t('rawMaterialInventoryEdit.editTitle')
   return t('rawMaterialInventoryEdit.newTitle')
 })
 
 const pageSubtitle = computed(() => {
+  if (isIntermediateInventory.value) return t('intermediateInventory.editSubtitle')
   if (mode.value === 'move') return t('rawMaterialInventoryEdit.moveSubtitle')
   if (mode.value === 'edit') return t('rawMaterialInventoryEdit.editSubtitle')
   return t('rawMaterialInventoryEdit.newSubtitle')
@@ -482,10 +490,10 @@ const uomMap = computed(() => {
   return map
 })
 
-const rawMaterialRoot = computed(() => materialTypes.value.find((row) => row.code === 'RAW_MATERIAL') ?? null)
+const rawMaterialRoot = computed(() => materialTypes.value.find((row) => row.code === inventoryRootCode.value) ?? null)
 
 const rawMaterialTypeIds = computed(() => {
-  if (!rawMaterialRoot.value) return new Set<string>()
+  if (!rawMaterialRoot.value) return isIntermediateInventory.value ? new Set<string>(['__missing_intermediate_root__']) : new Set<string>()
   const ids = new Set<string>()
   const visit = (typeId: string) => {
     if (ids.has(typeId)) return
@@ -1040,7 +1048,9 @@ async function applyMaterialTypeSelection(typeIdValue: string, options?: { showE
 
   if (!isAllowedRawMaterialType(normalizedTypeId)) {
     if (options?.showError) {
-      toast.error(t('rawMaterialInventoryEdit.errors.invalidMaterialType'))
+      toast.error(isIntermediateInventory.value
+        ? t('intermediateInventory.invalidMaterialType')
+        : t('rawMaterialInventoryEdit.errors.invalidMaterialType'))
     }
     return
   }
@@ -1194,7 +1204,7 @@ async function saveRecord() {
     }
 
     toast.success(t('common.saved'))
-    void router.push({ name: 'RawMaterialInventory' })
+    void router.push({ name: inventoryListRouteName.value })
   } catch (error) {
     toast.error(messageText(error))
   } finally {
@@ -1203,7 +1213,7 @@ async function saveRecord() {
 }
 
 function goBack() {
-  void router.push({ name: 'RawMaterialInventory' })
+  void router.push({ name: inventoryListRouteName.value })
 }
 
 onMounted(async () => {

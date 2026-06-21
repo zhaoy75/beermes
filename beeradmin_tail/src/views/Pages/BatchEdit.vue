@@ -171,19 +171,29 @@
             <h2 class="text-lg font-semibold text-gray-800">{{ t('batch.edit.stepExecutionTitle') }}</h2>
             <p class="text-xs text-gray-500">{{ t('batch.edit.stepExecutionSubtitle') }}</p>
           </div>
-          <div v-if="!executionLoading" class="flex flex-wrap gap-2 text-xs text-gray-600">
-            <span class="rounded-full bg-gray-100 px-2 py-1">
-              {{ t('batch.edit.executionBatchStatus') }}: {{ statusLabel(batchForm.status || batch?.status || '') }}
-            </span>
-            <span class="rounded-full bg-gray-100 px-2 py-1">
-              {{ t('batch.edit.executionProgress') }}: {{ executionCompletedSteps }} / {{ executionTotalSteps }}
-            </span>
-            <span class="rounded-full bg-gray-100 px-2 py-1">
-              {{ t('batch.edit.executionCurrentStep') }}: {{ executionCurrentStepText }}
-            </span>
-            <span class="rounded-full bg-gray-100 px-2 py-1">
-              {{ t('batch.edit.executionOpenDeviations') }}: {{ executionOpenDeviationCount }}
-            </span>
+          <div class="flex flex-col items-start gap-2 md:items-end">
+            <div v-if="!executionLoading" class="flex flex-wrap gap-2 text-xs text-gray-600 md:justify-end">
+              <span class="rounded-full bg-gray-100 px-2 py-1">
+                {{ t('batch.edit.executionBatchStatus') }}: {{ statusLabel(batchForm.status || batch?.status || '') }}
+              </span>
+              <span class="rounded-full bg-gray-100 px-2 py-1">
+                {{ t('batch.edit.executionProgress') }}: {{ executionCompletedSteps }} / {{ executionTotalSteps }}
+              </span>
+              <span class="rounded-full bg-gray-100 px-2 py-1">
+                {{ t('batch.edit.executionCurrentStep') }}: {{ executionCurrentStepText }}
+              </span>
+              <span class="rounded-full bg-gray-100 px-2 py-1">
+                {{ t('batch.edit.executionOpenDeviations') }}: {{ executionOpenDeviationCount }}
+              </span>
+            </div>
+            <button
+              class="px-3 py-2 rounded border border-gray-300 text-sm hover:bg-gray-100 disabled:opacity-50"
+              type="button"
+              :disabled="!batchId"
+              @click="openExecutionSummary"
+            >
+              {{ t('batch.edit.executionSummaryButton') }}
+            </button>
           </div>
         </header>
 
@@ -881,6 +891,7 @@ type BatchDeviationRow = {
 
 const executionSteps = ref<BatchExecutionStepRow[]>([])
 const executionDeviations = ref<BatchDeviationRow[]>([])
+const executionSummary = ref<Record<string, any> | null>(null)
 const executionLoading = ref(false)
 const executionError = ref('')
 
@@ -924,10 +935,10 @@ const releasedRecipeVersionSummaryText = computed(() => {
 
 const executionTotalSteps = computed(() => executionSteps.value.length)
 const executionCompletedSteps = computed(() =>
-  executionSteps.value.filter((step) => step.status === 'completed').length,
+  Number(executionSummary.value?.completed_step_count ?? executionSteps.value.filter((step) => step.status === 'completed').length),
 )
 const executionOpenDeviationCount = computed(() =>
-  executionDeviations.value.filter((row) => row.status === 'open').length,
+  Number(executionSummary.value?.open_deviation_count ?? executionDeviations.value.filter((row) => row.status === 'open').length),
 )
 const currentExecutionStep = computed(() => {
   const ordered = executionSteps.value.slice().sort((a, b) => a.step_no - b.step_no)
@@ -1178,6 +1189,7 @@ async function fetchBatch() {
       if (!showStepExecutionSection) {
         executionSteps.value = []
         executionDeviations.value = []
+        executionSummary.value = null
         executionError.value = ''
       }
       const detailLoaders = [
@@ -1697,6 +1709,7 @@ async function loadBatchExecution(batchUuid: string) {
   if (!showStepExecutionSection) {
     executionSteps.value = []
     executionDeviations.value = []
+    executionSummary.value = null
     executionError.value = ''
     executionLoading.value = false
     return
@@ -1704,55 +1717,15 @@ async function loadBatchExecution(batchUuid: string) {
   try {
     executionLoading.value = true
     executionError.value = ''
-    const mes = mesClient()
-    const [stepResult, plannedResult, actualResult, equipmentResult, deviationResult] = await Promise.all([
-      mes
-        .from('batch_step')
-        .select('id, step_no, step_code, step_name, step_template_code, planned_duration_sec, status, planned_params, quality_checks_json, snapshot_json, started_at, ended_at, notes')
-        .eq('batch_id', batchUuid)
-        .order('step_no', { ascending: true }),
-      mes
-        .from('batch_material_plan')
-        .select('id, batch_step_id')
-        .eq('batch_id', batchUuid),
-      mes
-        .from('batch_material_actual')
-        .select('id, batch_step_id')
-        .eq('batch_id', batchUuid),
-      mes
-        .from('batch_equipment_assignment')
-        .select('id, batch_step_id')
-        .eq('batch_id', batchUuid),
-      mes
-        .from('batch_deviation')
-        .select('id, batch_step_id, deviation_code, summary, severity, status, opened_at, closed_at, detail_json')
-        .eq('batch_id', batchUuid),
-    ])
+    const { data, error } = await supabase.rpc('batch_execution_detail_get', {
+      p_batch_id: batchUuid,
+    })
+    if (error) throw error
 
-    if (stepResult.error) throw stepResult.error
-    if (plannedResult.error) throw plannedResult.error
-    if (actualResult.error) throw actualResult.error
-    if (equipmentResult.error) throw equipmentResult.error
-    if (deviationResult.error) throw deviationResult.error
-
-    const plannedCountMap = countRowsByStepId(plannedResult.data ?? [])
-    const actualCountMap = countRowsByStepId(actualResult.data ?? [])
-    const equipmentCountMap = countRowsByStepId(equipmentResult.data ?? [])
-    const deviationCountMap = countRowsByStepId(deviationResult.data ?? [])
-
-    executionDeviations.value = (deviationResult.data ?? []).map((row: any) => ({
-      id: row.id,
-      batch_step_id: row.batch_step_id ?? null,
-      deviation_code: row.deviation_code ?? null,
-      summary: String(row.summary ?? ''),
-      severity: String(row.severity ?? 'minor'),
-      status: String(row.status ?? 'open'),
-      opened_at: String(row.opened_at ?? ''),
-      closed_at: row.closed_at ?? null,
-      detail_json: asRecord(row.detail_json) ?? {},
-    }))
-
-    executionSteps.value = (stepResult.data ?? []).map((row: any) => ({
+    const payload = asRecord(data) ?? {}
+    executionSummary.value = asRecord(payload.execution_summary)
+    executionDeviations.value = []
+    executionSteps.value = asArray(payload.steps).map((row: any) => ({
       id: row.id,
       step_no: Number(row.step_no ?? 0),
       step_code: String(row.step_code ?? ''),
@@ -1766,16 +1739,17 @@ async function loadBatchExecution(batchUuid: string) {
       started_at: row.started_at ?? null,
       ended_at: row.ended_at ?? null,
       notes: row.notes ?? null,
-      planned_material_count: plannedCountMap.get(row.id) ?? 0,
+      planned_material_count: Number(row.material_plan_count ?? row.planned_material_count ?? 0),
       quality_check_count: asArray(row.quality_checks_json).length,
-      equipment_assignment_count: equipmentCountMap.get(row.id) ?? 0,
-      actual_material_count: actualCountMap.get(row.id) ?? 0,
-      deviation_count: deviationCountMap.get(row.id) ?? 0,
+      equipment_assignment_count: Number(row.equipment_assignment_count ?? 0),
+      actual_material_count: Number(row.material_actual_count ?? row.actual_material_count ?? 0),
+      deviation_count: Number(row.open_deviation_count ?? row.deviation_count ?? 0),
     }))
   } catch (err) {
     console.error(err)
     executionSteps.value = []
     executionDeviations.value = []
+    executionSummary.value = null
     executionError.value = extractErrorMessage(err)
       ? `${t('batch.edit.executionLoadFailed')} (${extractErrorMessage(err)})`
       : t('batch.edit.executionLoadFailed')
@@ -2290,6 +2264,14 @@ async function openStepDetail(step: BatchExecutionStepRow) {
   })
 }
 
+async function openExecutionSummary() {
+  if (!batchId.value) return
+  await router.push({
+    name: 'batchExecutionSummary',
+    params: { batchId: batchId.value },
+  })
+}
+
 function validateRelationForm(form: RelationFormState) {
   const errors: Record<string, string> = {}
   if (!form.relation_type) errors.relation_type = t('batch.relation.errors.typeRequired')
@@ -2636,16 +2618,6 @@ function safeText(value: unknown) {
   if (typeof value !== 'string') return ''
   const trimmed = value.trim()
   return trimmed.length ? trimmed : ''
-}
-
-function countRowsByStepId(rows: Array<{ batch_step_id?: string | null }>) {
-  const map = new Map<string, number>()
-  rows.forEach((row) => {
-    const stepId = typeof row.batch_step_id === 'string' ? row.batch_step_id : null
-    if (!stepId) return
-    map.set(stepId, (map.get(stepId) ?? 0) + 1)
-  })
-  return map
 }
 
 function humanizeToken(value: string | null | undefined) {

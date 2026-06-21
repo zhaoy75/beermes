@@ -1477,14 +1477,30 @@ async function handleCreate(payload: BatchCreatePayload) {
     loading.value = true
     const tenant = await ensureTenant()
     const batchCode = payload.batchCode?.trim() ? payload.batchCode.trim() : await generateBatchCode()
-    const { data, error } = await supabase.rpc('create_batch_from_recipe', {
-      _tenant_id: tenant,
-      _recipe_id: payload.recipeId,
-      _batch_code: batchCode,
-      _planned_start: normalizeDateOnly(payload.plannedStart) || null,
-      _notes: payload.notes,
-    })
-    if (error) throw error
+    const plannedStart = normalizeDateOnly(payload.plannedStart) || null
+    let createdBatchId = ''
+    if (showRecipeSelection && payload.recipeId) {
+      const { data, error } = await supabase.rpc('create_batch_from_recipe_release', {
+        p_doc: {
+          recipe_id: payload.recipeId,
+          batch_code: batchCode,
+          planned_start: plannedStart,
+          notes: payload.notes,
+        },
+      })
+      if (error) throw error
+      createdBatchId = typeof data?.batch_id === 'string' ? data.batch_id : ''
+    } else {
+      const { data, error } = await supabase.rpc('create_batch_from_recipe', {
+        _tenant_id: tenant,
+        _recipe_id: payload.recipeId,
+        _batch_code: batchCode,
+        _planned_start: plannedStart,
+        _notes: payload.notes,
+      })
+      if (error) throw error
+      createdBatchId = typeof data === 'string' ? data : ''
+    }
     const meta: Record<string, unknown> = {}
     const label = payload.label?.trim() || ''
     if (label) meta.label = label
@@ -1495,14 +1511,14 @@ async function handleCreate(payload: BatchCreatePayload) {
     if (payload.plannedEnd) {
       updatePayload.planned_end = normalizeDateOnly(payload.plannedEnd) || null
     }
-    if (data) {
+    if (createdBatchId) {
       const { error: updateError } = await supabase
         .from('mes_batches')
         .update(updatePayload)
-        .eq('id', data)
+        .eq('id', createdBatchId)
       if (updateError) throw updateError
-      await assignBatchAttrSets(data, tenant)
-      await saveCreateAttrValues(data, payload.attrValues)
+      await assignBatchAttrSets(createdBatchId, tenant)
+      await saveCreateAttrValues(createdBatchId, payload.attrValues)
     }
     showCreate.value = false
     fetchBatches()

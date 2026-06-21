@@ -555,7 +555,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import { toast } from 'vue3-toastify'
@@ -738,11 +738,15 @@ function messageText(error: unknown) {
 }
 
 const { t, locale } = useI18n()
+const route = useRoute()
 const router = useRouter()
 const mesClient = () => supabase.schema('mes')
 const { confirmDialog, requestConfirmation, cancelConfirmation, acceptConfirmation } = useConfirmDialog()
 
-const pageTitle = computed(() => t('rawMaterialInventory.title'))
+const isIntermediateInventory = computed(() => route.name === 'IntermediateInventory' || route.query.stockClass === 'intermediate')
+const inventoryRootCode = computed(() => (isIntermediateInventory.value ? 'INTERMEDIATE_PRODUCT' : 'RAW_MATERIAL'))
+const inventoryEditRouteName = computed(() => (isIntermediateInventory.value ? 'IntermediateInventoryEdit' : 'RawMaterialInventoryEdit'))
+const pageTitle = computed(() => isIntermediateInventory.value ? t('intermediateInventory.title') : t('rawMaterialInventory.title'))
 
 const tenantId = ref('')
 const loading = ref(false)
@@ -814,10 +818,10 @@ const uomMap = computed(() => {
   return map
 })
 
-const rawMaterialRoot = computed(() => materialTypes.value.find((row) => row.code === 'RAW_MATERIAL') ?? null)
+const rawMaterialRoot = computed(() => materialTypes.value.find((row) => row.code === inventoryRootCode.value) ?? null)
 
 const rawMaterialTypeIds = computed(() => {
-  if (!rawMaterialRoot.value) return new Set<string>()
+  if (!rawMaterialRoot.value) return isIntermediateInventory.value ? new Set<string>(['__missing_intermediate_root__']) : new Set<string>()
   const ids = new Set<string>()
   const visit = (typeId: string) => {
     if (ids.has(typeId)) return
@@ -847,6 +851,7 @@ const materialTypeForest = computed<MaterialTreeNode[]>(() => {
   })
 
   if (rawMaterialRoot.value) return [buildNode(rawMaterialRoot.value)]
+  if (isIntermediateInventory.value) return []
 
   const roots = materialTypes.value.filter((row) => !row.parent_type_id || !materialTypeMap.value.has(row.parent_type_id))
   return sortTypeRows(roots).map((row) => buildNode(row))
@@ -1545,18 +1550,33 @@ async function loadInventory() {
 }
 
 function openCreate() {
+  const query = {
+    ...(filters.materialTypeId ? { materialTypeId: filters.materialTypeId } : {}),
+    ...(isIntermediateInventory.value ? { stockClass: 'intermediate' } : {}),
+  }
   void router.push({
-    name: 'RawMaterialInventoryEdit',
-    query: filters.materialTypeId ? { materialTypeId: filters.materialTypeId } : undefined,
+    name: inventoryEditRouteName.value,
+    query: Object.keys(query).length > 0 ? query : undefined,
   })
 }
 
 function openEdit(row: InventoryLotRow) {
-  void router.push({ name: 'RawMaterialInventoryEdit', params: { lotId: row.lotId } })
+  void router.push({
+    name: inventoryEditRouteName.value,
+    params: { lotId: row.lotId },
+    query: isIntermediateInventory.value ? { stockClass: 'intermediate' } : undefined,
+  })
 }
 
 function openMove(row: InventoryLotRow) {
-  void router.push({ name: 'RawMaterialInventoryEdit', params: { lotId: row.lotId }, query: { mode: 'move' } })
+  void router.push({
+    name: inventoryEditRouteName.value,
+    params: { lotId: row.lotId },
+    query: {
+      mode: 'move',
+      ...(isIntermediateInventory.value ? { stockClass: 'intermediate' } : {}),
+    },
+  })
 }
 
 async function disposeRow(row: InventoryLotRow) {

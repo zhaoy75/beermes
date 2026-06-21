@@ -79,6 +79,16 @@ export const tenantRoutes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/batches/:batchId/execution-summary',
+    name: 'batchExecutionSummary',
+    component: () => import('@/views/Pages/BatchExecutionSummary.vue'),
+    meta: {
+      title: 'Batch Execution Summary',
+      requiresAuth: true,
+      requiresDevelopmentMode: true,
+    },
+  },
+  {
     path: '/batches/:batchId/packing',
     name: 'batchPacking',
     component: () => import('@/views/Pages/BatchPacking.vue'),
@@ -300,12 +310,32 @@ export const tenantRoutes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/intermediateInventory/edit/:lotId?',
+    name: 'IntermediateInventoryEdit',
+    component: () => import('@/views/Pages/RawMaterialInventoryEdit.vue'),
+    meta: {
+      title: 'Intermediate Inventory Edit',
+      requiresAuth: true,
+      requiresDevelopmentMode: true,
+    },
+  },
+  {
     path: '/rawMaterialInventory',
     name: 'RawMaterialInventory',
     component: () => import('@/views/Pages/RawMaterialInventory.vue'),
     meta: {
       title: 'Raw Material Inventory',
       requiresAuth: true,
+    },
+  },
+  {
+    path: '/intermediateInventory',
+    name: 'IntermediateInventory',
+    component: () => import('@/views/Pages/RawMaterialInventory.vue'),
+    meta: {
+      title: 'Intermediate Inventory',
+      requiresAuth: true,
+      requiresDevelopmentMode: true,
     },
   },
   {

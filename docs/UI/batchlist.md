@@ -68,7 +68,9 @@
   recipe selection is hidden when `VITE_DEVELOPMENT_MODE` is off because recipe functions are still under development
   when selected, current released version should be derived from `mes.mst_recipe.current_version_id`
   when not selected, batch header only is created
-  after user fill the form and click confirm button, call create_batch_from_recipe
+  after user fill the form and click confirm button:
+    - if development mode is on and a recipe is selected, call additive wrapper `create_batch_from_recipe_release`
+    - otherwise keep the existing `create_batch_from_recipe` path unchanged
   active batch attribute fields should be shown and saved to `entity_attr` after the batch is created
   at create time, do not force any batch attribute as required
 

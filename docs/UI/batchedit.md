@@ -88,9 +88,10 @@
         current step
         open deviation count
       do not show a dedicated large execution summary block
-      source should be `mes.batch_step` and related execution tables
+      source should be additive read model RPC `public.batch_execution_detail_get`
       state machine is not executed on this page
       when a step is completed or skipped on 工程実行 page, this page only reflects the updated step statuses
+      show a compact link to the dedicated execution summary page only when development mode is on
 
     compatibility note
       actual_yield dialog and save flow must remain unchanged while the new sections are added
@@ -187,6 +188,7 @@
 - batch relation stored in mes_batch_relation
 - released recipe snapshot stored in `mes_batches.recipe_json` and `mes_batches.released_reference_json`
 - execution status stored in `mes.batch_step` and related execution tables
+- batch edit execution section reads execution details through `public.batch_execution_detail_get`
 
 ## other
 - this page should be multilanguage (english and japanese)

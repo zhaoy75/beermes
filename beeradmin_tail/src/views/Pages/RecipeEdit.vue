@@ -124,7 +124,11 @@
                 </div>
                 <div class="flex justify-between gap-3">
                   <dt>{{ t('recipe.edit.steps') }}</dt>
-                  <dd>{{ flowSteps.length }}</dd>
+                  <dd>{{ isProcessTreeVersion ? `${processTreeExecutableCount} / ${processTreeNodeCount}` : flowSteps.length }}</dd>
+                </div>
+                <div v-if="isProcessTreeVersion" class="flex justify-between gap-3">
+                  <dt>{{ t('recipe.edit.processTreeMode') }}</dt>
+                  <dd>{{ t('recipe.edit.processTreeCanonical') }}</dd>
                 </div>
                 <div class="flex justify-between gap-3">
                   <dt>{{ t('recipe.edit.stepTypeSource') }}</dt>
@@ -500,10 +504,107 @@
               </button>
               <span class="min-w-[2.5rem] text-xs font-medium">{{ isSectionExpanded('flow') ? t('recipe.edit.sectionOn') : t('recipe.edit.sectionOff') }}</span>
             </label>
-            <button v-if="isSectionExpanded('flow')" type="button" class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700" @click="openStepCreate">{{ t('recipe.edit.addStep') }}</button>
+            <button
+              v-if="isSectionExpanded('flow') && isProcessTreeVersion"
+              type="button"
+              class="rounded border border-gray-300 px-3 py-2 hover:bg-gray-100 disabled:opacity-60"
+              :disabled="treePreviewLoading"
+              @click="previewProcessTree"
+            >
+              {{ treePreviewLoading ? t('common.loading') : t('recipe.edit.previewProcessTree') }}
+            </button>
+            <button v-if="isSectionExpanded('flow') && isProcessTreeVersion" type="button" class="rounded border border-gray-300 px-3 py-2 hover:bg-gray-100" @click="openProcessNodeCreate('group')">{{ t('recipe.edit.addProcessGroup') }}</button>
+            <button v-if="isSectionExpanded('flow')" type="button" class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700" @click="openStepCreate()">{{ t('recipe.edit.addStep') }}</button>
           </div>
         </header>
-        <div v-show="isSectionExpanded('flow')" class="overflow-x-auto">
+        <div v-show="isSectionExpanded('flow') && isProcessTreeVersion" class="space-y-4 p-4">
+          <div class="flex flex-wrap gap-2 text-xs text-gray-600">
+            <span class="rounded-full bg-gray-100 px-2 py-1">{{ t('recipe.edit.processTreeNodes') }}: {{ processTreeNodeCount }}</span>
+            <span class="rounded-full bg-gray-100 px-2 py-1">{{ t('recipe.edit.executableSteps') }}: {{ processTreeExecutableCount }}</span>
+            <span class="rounded-full bg-gray-100 px-2 py-1">{{ t('recipe.edit.compatibilitySteps') }}: {{ flowSteps.length }}</span>
+          </div>
+
+          <div v-if="treePreview" class="rounded-lg border p-3 text-sm" :class="treePreviewErrors.length ? 'border-red-200 bg-red-50 text-red-700' : 'border-green-200 bg-green-50 text-green-700'">
+            <div class="font-medium">
+              {{ treePreviewErrors.length ? t('recipe.edit.processTreePreviewBlocked') : t('recipe.edit.processTreePreviewReady') }}
+            </div>
+            <div v-if="treePreviewWarnings.length" class="mt-2">
+              <div class="font-medium">{{ t('recipe.edit.processTreeWarnings') }}</div>
+              <ul class="mt-1 list-disc pl-5">
+                <li v-for="(warning, index) in treePreviewWarnings" :key="`tree-warning-${index}`">{{ formatPreviewMessage(warning) }}</li>
+              </ul>
+            </div>
+            <div v-if="treePreviewErrors.length" class="mt-2">
+              <div class="font-medium">{{ t('recipe.edit.processTreeErrors') }}</div>
+              <ul class="mt-1 list-disc pl-5">
+                <li v-for="(error, index) in treePreviewErrors" :key="`tree-error-${index}`">{{ formatPreviewMessage(error) }}</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto rounded-lg border border-gray-200">
+            <table class="min-w-full divide-y divide-gray-200 text-sm">
+              <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500">
+                <tr>
+                  <th class="px-3 py-2">{{ t('recipe.edit.displaySequence') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.edit.node') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.edit.executionMode') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.edit.durationSec') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.edit.parameters') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.edit.qualityChecks') }}</th>
+                  <th class="px-3 py-2">{{ t('common.actions') }}</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100">
+                <tr v-for="row in processTreeRows" :key="row.node.node_id" class="hover:bg-gray-50">
+                  <td class="px-3 py-2 font-mono text-xs text-gray-600">{{ row.displaySequence }}</td>
+                  <td class="px-3 py-2">
+                    <div class="flex items-start gap-2" :style="{ paddingLeft: `${row.depth * 18}px` }">
+                      <span class="mt-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded bg-gray-100 px-1 text-[11px] text-gray-600">
+                        {{ row.node.execution_mode === 'executable' ? row.executableStepNo : row.depth + 1 }}
+                      </span>
+                      <div>
+                        <div class="font-medium text-gray-900">{{ row.node.node_name }}</div>
+                        <div class="font-mono text-xs text-gray-500">{{ row.node.node_code }}</div>
+                        <div class="text-xs text-gray-500">{{ formatProcessPath(row) }}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="px-3 py-2">
+                    <span class="rounded-full px-2 py-1 text-xs" :class="row.node.execution_mode === 'executable' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'">
+                      {{ formatExecutionMode(row.node.execution_mode) }}
+                    </span>
+                    <div class="mt-1 text-xs text-gray-500">{{ row.node.node_type }}</div>
+                  </td>
+                  <td class="px-3 py-2">{{ row.node.duration_sec ?? t('common.none') }}</td>
+                  <td class="px-3 py-2 text-xs text-gray-600">{{ row.node.parameters?.length ?? 0 }}</td>
+                  <td class="px-3 py-2 text-xs text-gray-600">{{ row.node.quality_checks?.length ?? 0 }}</td>
+                  <td class="px-3 py-2">
+                    <div class="flex flex-wrap gap-1.5">
+                      <button class="rounded border px-2 py-1 text-xs hover:bg-gray-100" @click="row.node.execution_mode === 'executable' ? openStepNodeEdit(row.node.node_id) : openProcessNodeEdit(row.node.node_id)">
+                        {{ t('common.edit') }}
+                      </button>
+                      <button v-if="row.node.execution_mode !== 'executable'" class="rounded border px-2 py-1 text-xs hover:bg-gray-100" @click="openProcessNodeCreate('group', row.node.node_id)">
+                        {{ t('recipe.edit.addChildGroup') }}
+                      </button>
+                      <button v-if="row.node.execution_mode !== 'executable'" class="rounded border px-2 py-1 text-xs hover:bg-gray-100" @click="openStepCreate(row.node.node_id)">
+                        {{ t('recipe.edit.addChildStep') }}
+                      </button>
+                      <button class="rounded border px-2 py-1 text-xs hover:bg-gray-100" @click="duplicateProcessTreeNode(row.node.node_id)">{{ t('recipe.edit.duplicateNode') }}</button>
+                      <button class="rounded border px-2 py-1 text-xs hover:bg-gray-100" @click="moveProcessTreeNode(row.node.node_id, -1)">↑</button>
+                      <button class="rounded border px-2 py-1 text-xs hover:bg-gray-100" @click="moveProcessTreeNode(row.node.node_id, 1)">↓</button>
+                      <button class="rounded bg-red-600 px-2 py-1 text-xs text-white hover:bg-red-700" @click="deleteProcessTreeNode(row.node.node_id)">{{ t('common.delete') }}</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr v-if="processTreeRows.length === 0">
+                  <td colspan="7" class="px-3 py-6 text-center text-sm text-gray-500">{{ t('recipe.edit.processTreeEmpty') }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div v-show="isSectionExpanded('flow') && !isProcessTreeVersion" class="overflow-x-auto">
           <table class="min-w-full divide-y divide-gray-200 text-sm">
             <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500">
               <tr>
@@ -661,6 +762,57 @@
           </table>
         </div>
       </section>
+    </div>
+
+    <div v-if="showProcessNodeModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div class="w-full max-w-3xl rounded-xl border border-gray-200 bg-white shadow-lg">
+        <header class="border-b px-4 py-3">
+          <h3 class="font-semibold text-gray-900">{{ processNodeEditId ? t('recipe.edit.editProcessNode') : t('recipe.edit.addProcessNode') }}</h3>
+        </header>
+        <section class="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
+          <div>
+            <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.nodeCode') }}<span class="text-red-600">*</span></label>
+            <input v-model.trim="processNodeForm.node_code" class="h-[40px] w-full rounded border px-3 font-mono text-sm" />
+            <p v-if="processNodeErrors.node_code" class="mt-1 text-xs text-red-600">{{ processNodeErrors.node_code }}</p>
+          </div>
+          <div>
+            <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.nodeName') }}<span class="text-red-600">*</span></label>
+            <input v-model.trim="processNodeForm.node_name" class="h-[40px] w-full rounded border px-3" />
+            <p v-if="processNodeErrors.node_name" class="mt-1 text-xs text-red-600">{{ processNodeErrors.node_name }}</p>
+          </div>
+          <div>
+            <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.nodeType') }}<span class="text-red-600">*</span></label>
+            <input v-model.trim="processNodeForm.node_type" class="h-[40px] w-full rounded border px-3" />
+            <p v-if="processNodeErrors.node_type" class="mt-1 text-xs text-red-600">{{ processNodeErrors.node_type }}</p>
+          </div>
+          <div>
+            <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.sequence') }}<span class="text-red-600">*</span></label>
+            <input v-model.number="processNodeForm.sequence" type="number" min="1" class="h-[40px] w-full rounded border px-3" />
+            <p v-if="processNodeErrors.sequence" class="mt-1 text-xs text-red-600">{{ processNodeErrors.sequence }}</p>
+          </div>
+          <div>
+            <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.executionMode') }}</label>
+            <select v-model="processNodeForm.execution_mode" class="h-[40px] w-full rounded border bg-white px-3">
+              <option value="group">{{ t('recipe.executionModes.group') }}</option>
+              <option value="milestone">{{ t('recipe.executionModes.milestone') }}</option>
+              <option value="executable">{{ t('recipe.executionModes.executable') }}</option>
+            </select>
+            <p v-if="processNodeErrors.execution_mode" class="mt-1 text-xs text-red-600">{{ processNodeErrors.execution_mode }}</p>
+          </div>
+          <div class="md:col-span-2">
+            <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.instructions') }}</label>
+            <textarea v-model.trim="processNodeForm.instructions" rows="3" class="w-full rounded border px-3 py-2"></textarea>
+          </div>
+          <div class="md:col-span-2">
+            <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.notes') }}</label>
+            <textarea v-model.trim="processNodeForm.notes" rows="3" class="w-full rounded border px-3 py-2"></textarea>
+          </div>
+        </section>
+        <footer class="flex items-center justify-end gap-2 border-t px-4 py-3">
+          <button class="rounded border px-3 py-2 hover:bg-gray-100" @click="closeProcessNodeModal">{{ t('common.cancel') }}</button>
+          <button class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700" @click="saveProcessNode">{{ t('common.save') }}</button>
+        </footer>
+      </div>
     </div>
 
     <div v-if="showOutputModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -838,10 +990,29 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import { normalizeBatchAttrDataType, validateBatchAttrField } from '@/lib/batchAttrValidation'
+import {
+  buildCompatibilityStepsFromProcessTree,
+  convertStepsToProcessTree,
+  createProcessNode,
+  duplicateProcessNode,
+  findProcessNode,
+  flattenProcessTree,
+  formatProcessPath,
+  insertProcessNode,
+  isProcessTreeRecipeBody,
+  moveProcessNode,
+  nextProcessSequence,
+  normalizeProcessTree,
+  removeProcessNode,
+  replaceProcessNode,
+  type RecipeProcessNode,
+  type RecipeTreeRow,
+} from '@/lib/recipeProcessTree'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 
 const DEFAULT_SCHEMA_KEY = 'recipe_body_v1'
+const PROCESS_TREE_SCHEMA_KEY = 'recipe_body_v2'
 const RECIPE_STATUSES = ['active', 'inactive'] as const
 const VERSION_STATUSES = ['draft', 'in_review', 'approved', 'obsolete', 'archived'] as const
 
@@ -1040,6 +1211,7 @@ interface RecipeQualityCheck {
 }
 
 interface RecipeFlowStep {
+  node_id?: string
   step_code: string
   step_name: string
   step_no: number
@@ -1071,6 +1243,8 @@ interface RecipeBody {
   }
   flow: {
     steps: RecipeFlowStep[]
+    process_tree?: RecipeProcessNode[]
+    dependencies?: JsonObject[]
   }
   quality: {
     global_checks: RecipeQualityCheck[]
@@ -1219,6 +1393,23 @@ const documentForm = reactive({
 const documentErrors = reactive<Record<string, string>>({})
 
 const releaseCriteriaText = ref('{}')
+const treePreviewLoading = ref(false)
+const treePreview = ref<JsonObject | null>(null)
+
+const showProcessNodeModal = ref(false)
+const processNodeEditId = ref<string | null>(null)
+const processNodeParentId = ref<string | null>(null)
+const processNodeAfterId = ref<string | null>(null)
+const processNodeForm = reactive({
+  node_code: '',
+  node_name: '',
+  node_type: '',
+  sequence: 10,
+  execution_mode: 'group',
+  instructions: '',
+  notes: '',
+})
+const processNodeErrors = reactive<Record<string, string>>({})
 
 const mesClient = () => supabase.schema('mes')
 
@@ -1344,6 +1535,13 @@ const primaryOutputs = computed(() => recipeBody.value.outputs.primary)
 const coProductOutputs = computed(() => recipeBody.value.outputs.co_products)
 const wasteOutputs = computed(() => recipeBody.value.outputs.waste)
 const flowSteps = computed(() => recipeBody.value.flow.steps)
+const processTree = computed(() => recipeBody.value.flow.process_tree ?? [])
+const isProcessTreeVersion = computed(() => isProcessTreeRecipeBody(recipeBody.value, activeSchemaKey.value))
+const processTreeRows = computed<RecipeTreeRow[]>(() => flattenProcessTree(processTree.value))
+const processTreeNodeCount = computed(() => processTreeRows.value.length)
+const processTreeExecutableCount = computed(() => processTreeRows.value.filter((row) => row.node.execution_mode === 'executable').length)
+const treePreviewWarnings = computed(() => Array.isArray(treePreview.value?.warnings) ? treePreview.value.warnings : [])
+const treePreviewErrors = computed(() => Array.isArray(treePreview.value?.errors) ? treePreview.value.errors : [])
 const globalQualityChecks = computed(() => recipeBody.value.quality.global_checks)
 const documentRows = computed(() => recipeBody.value.documents)
 
@@ -1416,8 +1614,14 @@ function deepCloneJson<T>(value: T): T {
 }
 
 function createDefaultRecipeBody(schemaCode: string, industryType: string): RecipeBody {
+  const isProcessTreeSchema = schemaCode === PROCESS_TREE_SCHEMA_KEY
+  const flow: RecipeBody['flow'] = {
+    steps: [],
+  }
+  if (isProcessTreeSchema) flow.process_tree = []
+
   return {
-    schema_version: schemaCode === DEFAULT_SCHEMA_KEY ? 'recipe_body_v1' : 'recipe_body_v1',
+    schema_version: isProcessTreeSchema ? PROCESS_TREE_SCHEMA_KEY : 'recipe_body_v1',
     recipe_info: {
       recipe_type: 'process_manufacturing',
       industry_type: industryType || '',
@@ -1436,9 +1640,7 @@ function createDefaultRecipeBody(schemaCode: string, industryType: string): Reci
       required: [],
       optional: [],
     },
-    flow: {
-      steps: [],
-    },
+    flow,
     quality: {
       global_checks: [],
       release_criteria: {},
@@ -1597,6 +1799,19 @@ function normalizeRecipeBody(raw: unknown, industryType: string, schemaCode: str
   const steps = Array.isArray(flow.steps)
     ? flow.steps.map(normalizeFlowStep).filter((item): item is RecipeFlowStep => Boolean(item))
     : []
+  const hasExplicitProcessTree = Array.isArray(flow.process_tree)
+  const processTree = normalizeProcessTree(flow.process_tree)
+  const processTreeMode = isProcessTreeRecipeBody(base, schemaCode)
+  const normalizedFlow: RecipeBody['flow'] = {
+    ...deepCloneJson(flow),
+    steps,
+  }
+  if (processTreeMode) {
+    normalizedFlow.process_tree = hasExplicitProcessTree ? processTree : convertStepsToProcessTree(steps)
+    normalizedFlow.steps = buildCompatibilityStepsFromProcessTree(normalizedFlow.process_tree) as RecipeFlowStep[]
+  } else {
+    delete normalizedFlow.process_tree
+  }
 
   const quality = isJsonObject(base.quality) ? base.quality : {}
   const globalChecks = Array.isArray(quality.global_checks)
@@ -1622,9 +1837,7 @@ function normalizeRecipeBody(raw: unknown, industryType: string, schemaCode: str
       required,
       optional,
     },
-    flow: {
-      steps,
-    },
+    flow: normalizedFlow,
     quality: {
       global_checks: globalChecks,
       release_criteria: releaseCriteria,
@@ -1924,6 +2137,18 @@ function syncRecipeBodyWithHeader() {
   }
 }
 
+function syncProcessTreeCompatibility() {
+  if (!isProcessTreeVersion.value) {
+    delete recipeBody.value.flow.process_tree
+    return
+  }
+
+  recipeBody.value.schema_version = PROCESS_TREE_SCHEMA_KEY
+  const normalizedTree = normalizeProcessTree(recipeBody.value.flow.process_tree)
+  recipeBody.value.flow.process_tree = normalizedTree
+  recipeBody.value.flow.steps = buildCompatibilityStepsFromProcessTree(recipeBody.value.flow.process_tree) as RecipeFlowStep[]
+}
+
 function syncReleaseCriteriaFromEditor() {
   recipeBody.value.quality.release_criteria = parseJsonObjectText(
     releaseCriteriaText.value,
@@ -1938,6 +2163,7 @@ async function persistRecipe(showToast = true) {
   try {
     syncRecipeBodyWithHeader()
     syncReleaseCriteriaFromEditor()
+    syncProcessTreeCompatibility()
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error)
     toast.error(message)
@@ -2570,8 +2796,186 @@ function deleteDocument(index: number) {
   recipeBody.value.documents.splice(index, 1)
 }
 
-async function openStepCreate() {
+function updateProcessTree(nextTree: RecipeProcessNode[]) {
+  recipeBody.value.flow.process_tree = normalizeProcessTree(nextTree)
+  syncProcessTreeCompatibility()
+  treePreview.value = null
+}
+
+function formatExecutionMode(value: string) {
+  return translateEnum('recipe.executionModes', value)
+}
+
+function formatPreviewMessage(value: unknown) {
+  if (!isJsonObject(value)) return String(value ?? '')
+  const code = typeof value.code === 'string' ? value.code : ''
+  const message = typeof value.message === 'string' ? value.message : ''
+  const nodeCode = typeof value.node_code === 'string' ? value.node_code : ''
+  const nodeId = typeof value.node_id === 'string' ? value.node_id : ''
+  const field = typeof value.field === 'string' ? value.field : ''
+  return [code, message, nodeCode || nodeId, field].filter(Boolean).join(' / ')
+}
+
+function resetProcessNodeErrors() {
+  Object.keys(processNodeErrors).forEach((key) => delete processNodeErrors[key])
+}
+
+function closeProcessNodeModal() {
+  showProcessNodeModal.value = false
+  processNodeEditId.value = null
+  processNodeParentId.value = null
+  processNodeAfterId.value = null
+  resetProcessNodeErrors()
+}
+
+function openProcessNodeCreate(mode: 'group' | 'milestone' | 'executable' = 'group', parentNodeId: string | null = null, afterNodeId: string | null = null) {
+  processNodeEditId.value = null
+  processNodeParentId.value = parentNodeId
+  processNodeAfterId.value = afterNodeId
+  const sequence = nextProcessSequence(processTree.value, parentNodeId)
+  processNodeForm.node_code = mode === 'executable' ? `STEP_${sequence}` : `GROUP_${sequence}`
+  processNodeForm.node_name = processNodeForm.node_code
+  processNodeForm.node_type = mode === 'executable' ? 'operation' : 'process_group'
+  processNodeForm.sequence = sequence
+  processNodeForm.execution_mode = mode
+  processNodeForm.instructions = ''
+  processNodeForm.notes = ''
+  resetProcessNodeErrors()
+  showProcessNodeModal.value = true
+}
+
+function openProcessNodeEdit(nodeId: string) {
+  const found = findProcessNode(processTree.value, nodeId)
+  if (!found) return
+  processNodeEditId.value = nodeId
+  processNodeParentId.value = found.parent?.node_id ?? null
+  processNodeAfterId.value = null
+  processNodeForm.node_code = found.node.node_code
+  processNodeForm.node_name = found.node.node_name
+  processNodeForm.node_type = found.node.node_type
+  processNodeForm.sequence = found.node.sequence
+  processNodeForm.execution_mode = found.node.execution_mode || 'group'
+  processNodeForm.instructions = typeof found.node.instructions === 'string' ? found.node.instructions : ''
+  processNodeForm.notes = typeof found.node.notes === 'string' ? found.node.notes : ''
+  resetProcessNodeErrors()
+  showProcessNodeModal.value = true
+}
+
+function validateProcessNodeForm() {
+  resetProcessNodeErrors()
+  if (!processNodeForm.node_code.trim()) processNodeErrors.node_code = t('recipe.edit.nodeCodeRequired')
+  if (!processNodeForm.node_name.trim()) processNodeErrors.node_name = t('recipe.edit.nodeNameRequired')
+  if (!processNodeForm.node_type.trim()) processNodeErrors.node_type = t('recipe.edit.nodeTypeRequired')
+  if (!Number.isInteger(processNodeForm.sequence) || processNodeForm.sequence < 1) {
+    processNodeErrors.sequence = t('recipe.edit.stepNumberPositive')
+  }
+  const existing = processNodeEditId.value ? findProcessNode(processTree.value, processNodeEditId.value)?.node ?? null : null
+  if (processNodeForm.execution_mode === 'executable' && existing?.children?.length) {
+    processNodeErrors.execution_mode = t('recipe.edit.processNodeHasChildren')
+  }
+  return Object.keys(processNodeErrors).length === 0
+}
+
+function saveProcessNode() {
+  if (!validateProcessNodeForm()) return
+  const existing = processNodeEditId.value ? findProcessNode(processTree.value, processNodeEditId.value)?.node ?? null : null
+  const node = createProcessNode(processNodeForm.execution_mode, processNodeForm.sequence, {
+    ...(existing ?? {}),
+    node_code: processNodeForm.node_code.trim(),
+    node_name: processNodeForm.node_name.trim(),
+    node_type: processNodeForm.node_type.trim(),
+    instructions: processNodeForm.instructions.trim() || undefined,
+    notes: processNodeForm.notes.trim() || undefined,
+  })
+  node.node_id = existing?.node_id ?? node.node_id
+  if (node.execution_mode !== 'executable') {
+    node.children = existing?.children ?? node.children ?? []
+  } else {
+    delete node.children
+  }
+
+  if (processNodeEditId.value) {
+    updateProcessTree(replaceProcessNode(processTree.value, processNodeEditId.value, node))
+  } else {
+    updateProcessTree(insertProcessNode(processTree.value, node, processNodeParentId.value, processNodeAfterId.value))
+  }
+  closeProcessNodeModal()
+}
+
+function duplicateProcessTreeNode(nodeId: string) {
+  updateProcessTree(duplicateProcessNode(processTree.value, nodeId))
+}
+
+function moveProcessTreeNode(nodeId: string, direction: -1 | 1) {
+  updateProcessTree(moveProcessNode(processTree.value, nodeId, direction))
+}
+
+function deleteProcessTreeNode(nodeId: string) {
+  updateProcessTree(removeProcessNode(processTree.value, nodeId))
+}
+
+async function openStepNodeEdit(nodeId: string) {
   if (!recipeHeader.value || !activeVersion.value) return
+  const saved = await persistRecipe(false)
+  if (!saved) return
+  void router.push({
+    name: 'recipeStepNodeEditor',
+    params: {
+      recipeId: recipeHeader.value.id,
+      versionId: activeVersion.value.id,
+      nodeId,
+    },
+  })
+}
+
+async function previewProcessTree() {
+  if (!activeVersion.value || treePreviewLoading.value) return
+  const saved = await persistRecipe(false)
+  if (!saved) return
+
+  treePreviewLoading.value = true
+  try {
+    const { data, error } = await supabase.rpc('recipe_process_tree_preview', {
+      p_recipe_version_id: activeVersion.value.id,
+    })
+    if (error) throw error
+    treePreview.value = isJsonObject(data) ? data : null
+    if (treePreviewErrors.value.length > 0) {
+      toast.error(t('recipe.edit.processTreePreviewBlocked'))
+    } else {
+      toast.success(t('recipe.edit.processTreePreviewReady'))
+    }
+  } catch (error: unknown) {
+    treePreview.value = null
+    toast.error(formatRpcErrorMessage(error))
+  } finally {
+    treePreviewLoading.value = false
+  }
+}
+
+async function openStepCreate(parentNodeId: string | null = null) {
+  if (!recipeHeader.value || !activeVersion.value) return
+  if (isProcessTreeVersion.value) {
+    const sequence = nextProcessSequence(processTree.value, parentNodeId)
+    const node = createProcessNode('executable', sequence, {
+      node_code: `STEP_${sequence}`,
+      node_name: `Step ${sequence}`,
+      node_type: 'operation',
+      step_type: schemaStepTypes.value[0] ?? 'process',
+    })
+    updateProcessTree(insertProcessNode(processTree.value, node, parentNodeId))
+    const saved = await persistRecipe(false)
+    if (!saved) return
+    void router.push({
+      name: 'recipeStepNodeEditor',
+      params: {
+        recipeId: recipeHeader.value.id,
+        versionId: activeVersion.value.id,
+        nodeId: node.node_id,
+      },
+    })
+    return
+  }
   const saved = await persistRecipe(false)
   if (!saved) return
   void router.push({
@@ -2587,6 +2991,10 @@ async function openStepEdit(index: number) {
   if (!recipeHeader.value || !activeVersion.value) return
   const step = flowSteps.value[index]
   if (!step) return
+  if (isProcessTreeVersion.value && typeof step.node_id === 'string') {
+    await openStepNodeEdit(step.node_id)
+    return
+  }
   const saved = await persistRecipe(false)
   if (!saved) return
   void router.push({
@@ -2600,6 +3008,11 @@ async function openStepEdit(index: number) {
 }
 
 function deleteStep(index: number) {
+  if (isProcessTreeVersion.value) {
+    const step = flowSteps.value[index]
+    if (typeof step?.node_id === 'string') deleteProcessTreeNode(step.node_id)
+    return
+  }
   recipeBody.value.flow.steps.splice(index, 1)
 }
 

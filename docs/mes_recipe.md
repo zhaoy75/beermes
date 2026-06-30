@@ -105,6 +105,62 @@ This design should distinguish three stages clearly:
 
 This separation avoids mixing recipe design with batch execution.
 
+### 2.6 Support nested process authoring, but keep execution flat
+
+Recipe authoring may represent the manufacturing process as a tree.
+
+Recommended policy:
+- `recipe_body_v1` remains a flat-step format using `flow.steps[]`.
+- `recipe_body_v2` introduces `flow.process_tree[]` as the canonical authoring structure.
+- `flow.steps[]` remains as a generated compatibility view during migration.
+- `recipe_body_v2` must be registered in `public.registry_def` before it is selectable in the recipe UI.
+
+Registry requirement:
+- `registry_def.kind = 'recipe_schema'`
+- `registry_def.def_key = 'recipe_body_v2'`
+- `registry_def.spec` contains the accepted v2 JSON Schema.
+- The DML seed follows the existing v1 pattern as `DB/dml/registry_def/recipe_body_schema_v2.sql`.
+
+Reason:
+- real brewery/process recipes often need hierarchy, such as:
+  - Brewing
+  - Mashing
+  - Mash in
+  - Rest
+  - Lauter
+- operators still execute one concrete task at a time.
+- the current execution workspace and state machine are built around one executable `mes.batch_step` row.
+
+Required rule:
+- process tree group nodes organize the recipe.
+- only executable leaf nodes are released into `mes.batch_step`.
+- group status is derived from child executable steps, not stored as independent execution state in the first implementation.
+
+Recommended process node fields:
+- `node_id`
+- `node_code`
+- `node_name`
+- `node_type`
+- `sequence`
+- `execution_mode`
+- `children`
+
+Recommended `execution_mode` values:
+- `group`: section/container only
+- `executable`: released to `mes.batch_step`
+- `milestone`: displayed in planning/summary, not executed directly
+
+On release, every executable step should store hierarchy metadata in its snapshot:
+- `hierarchy.node_id`
+- `hierarchy.path`
+- `hierarchy.path_names`
+- `hierarchy.display_sequence`
+- `hierarchy.parent_node_code`
+- `hierarchy.depth`
+
+Do not use decimal or dotted values as `mes.batch_step.step_no`.
+Use dense integer `step_no` values for execution ordering, and store dotted display order separately.
+
 ## 3. Lifecycle Model
 
 ### 3.1 `mst_recipe` lifecycle
@@ -496,9 +552,9 @@ Examples of dimension:
 
 ### 4.4 Meta / Definition Table
 
-#### 4.4.1 `regist_def`
+#### 4.4.1 `registry_def`
 
-`regist_def` is useful, but its role must be limited to reusable meta/config definition.
+`registry_def` is useful, but its role must be limited to reusable meta/config definition.
 
 Recommended use cases:
 1. schema definition
@@ -515,19 +571,18 @@ Recommended use cases:
 - required sections by industry
 
 Suggested fields:
-- `id`
-- `tenant_id`
-- `def_type` (`schema` / `template` / `ui` / `validation`)
-- `def_code`
-- `def_name`
-- `industry_type`
-- `version_no`
-- `body_json`
-- `status`
-- `description`
+- `def_id`
+- `kind`
+- `def_key`
+- `scope`
+- `owner_id`
+- `is_active`
+- `spec`
+- `created_at`
+- `updated_at`
 
 Important rule:
-- `regist_def` stores reusable meta definitions
+- `registry_def` stores reusable meta definitions
 - `mst_recipe_version` stores actual recipe version documents
 
 ## 5. Execution-Side Model
@@ -764,7 +819,7 @@ Risk 7: trying to replace the existing batch header unnecessarily
 Risk 8: carrying forward the current `mes_batch_steps` structure as-is
 - Fix: keep batch header compatibility, but introduce a new released-step model for the redesigned recipe architecture
 
-Risk 9: `regist_def` becoming an overloaded catch-all table
+Risk 9: `registry_def` becoming an overloaded catch-all table
 - Fix: limit it to schema / template / UI / validation definitions
 
 ## 9. Recommended Minimum Revised Model
@@ -778,7 +833,7 @@ Risk 9: `regist_def` becoming an overloaded catch-all table
 - `mst_parameter_def`
 - `mst_quality_check`
 - `mst_uom`
-- `regist_def`
+- `registry_def`
 
 ### 9.2 Add immediately
 - `mst_recipe_version`
@@ -803,7 +858,7 @@ Most important additions:
 Best practical architecture:
 - `mst_recipe` = stable identity
 - `mst_recipe_version` = versioned recipe JSON
-- `regist_def` = schema/template/meta definitions
+- `registry_def` = schema/template/meta definitions
 - master tables = reusable material/equipment/step/parameter/QC references
 - governance tables = approval and change history
 - `public.mes_batches` = execution header

@@ -1,0 +1,85 @@
+# public.create_batch_from_recipe_tree_release
+
+## Purpose
+- Release a nested recipe process tree into executable batch steps.
+- Preserve current flat recipe release functions as compatibility contracts.
+- Keep batch execution flat by creating one `mes.batch_step` row per executable leaf node.
+
+## Signature
+```sql
+public.create_batch_from_recipe_tree_release(
+  p_doc jsonb
+) returns jsonb
+```
+
+## Inputs
+- `p_doc.recipe_id`: required `mes.mst_recipe.id`.
+- `p_doc.batch_code`: required batch code.
+- `p_doc.planned_start`: optional timestamp.
+- `p_doc.process_version`: optional recipe version number.
+- `p_doc.notes`: optional notes.
+- `p_doc.allow_draft`: optional boolean, default `false`, development-gated only.
+
+## Security / Validation
+- Require tenant-admin or release-gated authority while the feature remains hidden.
+- This is the hidden-validation authorization contract.
+- If tree release is promoted beyond tenant-admin users, this spec and SQL implementation must be updated together with an explicit permission decision.
+- Derive tenant server-side.
+- Validate recipe and selected recipe version belong to tenant.
+- Require approved selected version unless `allow_draft = true` in a gated workflow.
+- Validate `recipe_body_json.flow.process_tree[]` using the same rules as `public.recipe_process_tree_preview`.
+- Reject release when preview has release-blocking errors.
+
+## Release Behavior
+- Insert `public.mes_batches` with the selected immutable recipe snapshot.
+- Traverse `flow.process_tree[]` depth-first by `sequence`.
+- Insert only executable leaf nodes into `mes.batch_step`.
+- Generate dense integer `mes.batch_step.step_no` values for execution order.
+- Preserve source executable `node_id` in each generated step snapshot and hierarchy metadata.
+- Store dotted/tree display order separately in hierarchy metadata.
+- Insert step-level material plans from executable-node `material_inputs`.
+- Use recipe-level material fallback only for material requirements not represented by executable nodes, matching current flat release behavior.
+- Set first executable step to `ready` and later steps to `open`.
+
+## Hierarchy Snapshot
+- Store hierarchy metadata in:
+  - `mes.batch_step.planned_params.hierarchy`
+  - `mes.batch_step.snapshot_json.hierarchy`
+  - `public.mes_batches.released_reference_json.process_tree_summary`
+- Required hierarchy fields:
+  - `node_id`
+  - `path`
+  - `path_names`
+  - `display_sequence`
+  - `depth`
+  - `parent_node_code`
+  - `root_node_code`
+
+## Output
+- `batch_id`
+- `recipe_id`
+- `recipe_version_id`
+- `first_step_id`
+- `step_count`
+- `process_tree_summary`
+- `warnings`
+
+## Error Contract
+- `CBTR001`: `p_doc` must be a JSON object.
+- `CBTR002`: `recipe_id` is required or invalid.
+- `CBTR003`: `batch_code` is required.
+- `CBTR004`: selected recipe version was not found.
+- `CBTR005`: selected recipe version must be approved unless `allow_draft = true`.
+- `CBTR006`: process-tree validation failed; `DETAIL` contains the preview payload.
+- `CBTR007`: `recipe_body_json` is not an object.
+- `CBTR008`: `flow.process_tree` is missing or not an array.
+- `CBTR020`: material input is missing material type.
+- `CBTR021`: material input is missing UOM code.
+- `CBTR022`: material type was not found.
+- `CBTR023`: UOM code was not found.
+
+## Compatibility
+- Additive function.
+- Does not change `public.create_batch_from_recipe`.
+- Does not change `public.create_batch_from_recipe_release` unless a later task explicitly routes tree recipes through this function.
+- Existing flat recipes continue using the flat release path.

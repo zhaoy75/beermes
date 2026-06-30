@@ -75,6 +75,10 @@
               <div class="text-[11px] uppercase tracking-wide text-gray-500">{{ t('batch.edit.stepCode') }}</div>
               <div class="mt-0.5 text-sm font-medium text-gray-800">{{ step.step_code }}</div>
             </div>
+            <div class="rounded-lg border border-gray-200 px-3 py-2 md:col-span-2 xl:col-span-2">
+              <div class="text-[11px] uppercase tracking-wide text-gray-500">{{ t('batch.edit.stepHierarchy') }}</div>
+              <div class="mt-0.5 text-sm text-gray-700">{{ selectedStepHierarchyText }}</div>
+            </div>
             <div class="rounded-lg border border-gray-200 px-3 py-2">
               <div class="text-[11px] uppercase tracking-wide text-gray-500">{{ t('batch.edit.stepTemplate') }}</div>
               <div class="mt-0.5 text-sm text-gray-700">{{ step.step_template_code || '—' }}</div>
@@ -877,6 +881,7 @@ import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { checkLotChronology, lotChronologyViolationMessage } from '@/lib/lotChronology'
+import { formatProcessPath } from '@/lib/recipeProcessTree'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
@@ -1196,6 +1201,10 @@ const selectedStepInstructionsText = computed(() =>
   safeText(step.value?.snapshot_json?.instructions)
   || safeText(step.value?.planned_params?.instructions)
   || '—',
+)
+
+const selectedStepHierarchyText = computed(() =>
+  formatProcessPath(asRecord(step.value?.planned_params?.hierarchy) ?? asRecord(step.value?.snapshot_json?.hierarchy)) || '—',
 )
 
 const hasBackflushPlannedMaterials = computed(() =>

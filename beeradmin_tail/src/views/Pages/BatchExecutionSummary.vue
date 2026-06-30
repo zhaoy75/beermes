@@ -57,6 +57,34 @@
           </div>
         </section>
 
+        <section v-if="hierarchyGroups.length" class="bg-white rounded-xl shadow border border-gray-200 px-4 py-5">
+          <header class="mb-4">
+            <h2 class="text-lg font-semibold text-gray-800">{{ t('batch.edit.executionSummaryTree') }}</h2>
+          </header>
+          <div class="overflow-x-auto border border-gray-200 rounded-lg">
+            <table class="min-w-full text-sm divide-y divide-gray-200">
+              <thead class="bg-gray-50 text-xs uppercase text-gray-600">
+                <tr>
+                  <th class="px-3 py-2 text-left">{{ t('batch.edit.stepHierarchy') }}</th>
+                  <th class="px-3 py-2 text-left">{{ t('batch.edit.stepStatus') }}</th>
+                  <th class="px-3 py-2 text-right">{{ t('batch.edit.executionProgress') }}</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100">
+                <tr v-for="group in hierarchyGroups" :key="group.path">
+                  <td class="px-3 py-2 font-medium text-gray-900" :style="{ paddingLeft: `${12 + group.depth * 18}px` }">
+                    {{ group.path }}
+                  </td>
+                  <td class="px-3 py-2">
+                    <span :class="stepStatusClass(group.status)">{{ stepStatusLabel(group.status) }}</span>
+                  </td>
+                  <td class="px-3 py-2 text-right text-gray-700">{{ group.completed }} / {{ group.total }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <section class="bg-white rounded-xl shadow border border-gray-200 px-4 py-5">
           <header class="mb-4">
             <h2 class="text-lg font-semibold text-gray-800">{{ t('batch.edit.executionSummaryStepTable') }}</h2>
@@ -68,6 +96,7 @@
                   <th class="px-3 py-2 text-left">{{ t('batch.edit.stepNo') }}</th>
                   <th class="px-3 py-2 text-left">{{ t('batch.edit.stepCode') }}</th>
                   <th class="px-3 py-2 text-left">{{ t('batch.edit.stepName') }}</th>
+                  <th class="px-3 py-2 text-left">{{ t('batch.edit.stepHierarchy') }}</th>
                   <th class="px-3 py-2 text-left">{{ t('batch.edit.stepStatus') }}</th>
                   <th class="px-3 py-2 text-left">{{ t('batch.edit.stepStartedAt') }}</th>
                   <th class="px-3 py-2 text-left">{{ t('batch.edit.stepEndedAt') }}</th>
@@ -83,6 +112,7 @@
                   <td class="px-3 py-2 text-gray-700">{{ step.step_no }}</td>
                   <td class="px-3 py-2 text-gray-700">{{ step.step_code }}</td>
                   <td class="px-3 py-2 font-medium text-gray-900">{{ step.step_name }}</td>
+                  <td class="px-3 py-2 text-xs text-gray-600">{{ step.hierarchy_path }}</td>
                   <td class="px-3 py-2">
                     <span :class="stepStatusClass(step.status)">{{ stepStatusLabel(step.status) }}</span>
                   </td>
@@ -99,7 +129,7 @@
                   </td>
                 </tr>
                 <tr v-if="steps.length === 0">
-                  <td class="px-3 py-6 text-center text-gray-500" colspan="11">{{ t('batch.edit.executionEmpty') }}</td>
+                  <td class="px-3 py-6 text-center text-gray-500" colspan="12">{{ t('batch.edit.executionEmpty') }}</td>
                 </tr>
               </tbody>
             </table>
@@ -116,6 +146,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
+import { formatProcessPath } from '@/lib/recipeProcessTree'
 import { supabase } from '@/lib/supabase'
 
 type ExecutionStep = {
@@ -126,10 +157,20 @@ type ExecutionStep = {
   status: string
   started_at: string | null
   ended_at: string | null
+  hierarchy_path: string
+  hierarchy_depth: number
   material_plan_count: number
   material_actual_count: number
   equipment_assignment_count: number
   open_deviation_count: number
+}
+
+type ExecutionGroup = {
+  path: string
+  depth: number
+  status: string
+  completed: number
+  total: number
 }
 
 const route = useRoute()
@@ -145,6 +186,29 @@ const detail = ref<Record<string, unknown> | null>(null)
 const batch = computed(() => asRecord(detail.value?.batch) ?? {})
 const summary = computed(() => asRecord(detail.value?.execution_summary) ?? {})
 const steps = computed<ExecutionStep[]>(() => asArray(detail.value?.steps).map(normalizeStep))
+const hierarchyGroups = computed<ExecutionGroup[]>(() => {
+  const groups = new Map<string, ExecutionStep[]>()
+  for (const step of steps.value) {
+    if (!step.hierarchy_path || step.hierarchy_path === '—') continue
+    const parts = step.hierarchy_path.split(' / ').map((part) => part.trim()).filter(Boolean)
+    const groupDepth = Math.max(parts.length - 1, 1)
+    for (let index = 0; index < groupDepth; index += 1) {
+      const key = parts.slice(0, index + 1).join(' / ')
+      const list = groups.get(key) ?? []
+      list.push(step)
+      groups.set(key, list)
+    }
+  }
+  return Array.from(groups.entries())
+    .map(([path, groupSteps]) => ({
+      path,
+      depth: Math.max(path.split(' / ').length - 1, 0),
+      status: deriveGroupStatus(groupSteps),
+      completed: groupSteps.filter(isCompleteLikeStatus).length,
+      total: groupSteps.length,
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path))
+})
 const batchCodeText = computed(() => safeText(batch.value.batch_code) || '—')
 const batchStatusText = computed(() => humanizeToken(batch.value.status))
 const totalStepCount = computed(() => Number(summary.value.step_count ?? steps.value.length))
@@ -219,6 +283,7 @@ async function openStep(step: ExecutionStep) {
 
 function normalizeStep(value: unknown): ExecutionStep {
   const row = asRecord(value) ?? {}
+  const hierarchy = asRecord(asRecord(row.planned_params)?.hierarchy) ?? asRecord(asRecord(row.snapshot_json)?.hierarchy)
   return {
     id: String(row?.id ?? ''),
     step_no: Number(row?.step_no ?? 0),
@@ -227,11 +292,27 @@ function normalizeStep(value: unknown): ExecutionStep {
     status: String(row?.status ?? 'open'),
     started_at: toNullableString(row.started_at),
     ended_at: toNullableString(row.ended_at),
+    hierarchy_path: formatProcessPath(hierarchy) || '—',
+    hierarchy_depth: Number(hierarchy?.depth ?? 0),
     material_plan_count: Number(row?.material_plan_count ?? row?.planned_material_count ?? 0),
     material_actual_count: Number(row?.material_actual_count ?? row?.actual_material_count ?? 0),
     equipment_assignment_count: Number(row?.equipment_assignment_count ?? 0),
     open_deviation_count: Number(row?.open_deviation_count ?? row?.deviation_count ?? 0),
   }
+}
+
+function deriveGroupStatus(groupSteps: ExecutionStep[]) {
+  if (groupSteps.length === 0) return 'pending'
+  if (groupSteps.every(isCompleteLikeStatus)) return 'completed'
+  if (groupSteps.some((step) => step.status === 'hold' || step.open_deviation_count > 0)) return 'attention'
+  if (groupSteps.some((step) => step.status === 'in_progress')) return 'in_progress'
+  if (groupSteps.some((step) => step.status === 'ready')) return 'ready'
+  if (groupSteps.some(isCompleteLikeStatus)) return 'in_progress'
+  return 'pending'
+}
+
+function isCompleteLikeStatus(step: ExecutionStep) {
+  return ['completed', 'skipped', 'cancelled'].includes(step.status)
 }
 
 function formatDateTime(value: string | null | undefined) {
@@ -255,6 +336,10 @@ function stepStatusLabel(status: string | null | undefined) {
       return t('batch.edit.stepStatusOptions.hold')
     case 'completed':
       return t('batch.edit.stepStatusOptions.completed')
+    case 'attention':
+      return t('batch.edit.stepStatusOptions.attention')
+    case 'pending':
+      return t('batch.edit.stepStatusOptions.pending')
     case 'skipped':
       return t('batch.edit.stepStatusOptions.skipped')
     case 'cancelled':
@@ -273,7 +358,10 @@ function stepStatusClass(status: string | null | undefined) {
     case 'ready':
       return 'inline-flex rounded-full bg-indigo-100 px-2 py-1 text-xs font-medium text-indigo-700'
     case 'hold':
+    case 'attention':
       return 'inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700'
+    case 'pending':
+      return 'inline-flex rounded-full bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700'
     case 'skipped':
       return 'inline-flex rounded-full bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700'
     case 'cancelled':

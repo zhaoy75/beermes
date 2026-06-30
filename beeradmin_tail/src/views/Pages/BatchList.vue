@@ -271,6 +271,7 @@ import {
   normalizeDateOnly,
 } from '@/lib/dateOnly'
 import { DEVELOPMENT_MODE_ENABLED } from '@/lib/devMode'
+import { isProcessTreeRecipeBody } from '@/lib/recipeProcessTree'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import {
@@ -316,8 +317,11 @@ type RecipeOption = {
   id: string
   name: string
   code: string
+  currentVersionId: string
   versionNo: number | null
   versionStatus: string | null
+  schemaCode: string | null
+  hasProcessTree: boolean
 }
 
 type SortKey = 'batch_code' | 'status' | 'planned_start' | 'planned_end' | `attr-${number}`
@@ -754,6 +758,45 @@ function isMissingColumnError(error: unknown, columnName: string) {
   )
 }
 
+function asRecord(value: unknown): Record<string, any> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, any> : null
+}
+
+async function resolveRecipeOption(recipeId: string): Promise<RecipeOption | null> {
+  const existing = recipes.value.find((recipe) => recipe.id === recipeId)
+  if (existing?.currentVersionId) return existing
+
+  const tenant = await ensureTenant()
+  const { data: recipeRow, error: recipeError } = await mesClient()
+    .from('mst_recipe')
+    .select('id, recipe_name, recipe_code, current_version_id, status')
+    .eq('tenant_id', tenant)
+    .eq('id', recipeId)
+    .single()
+  if (recipeError || !recipeRow) throw recipeError ?? new Error(t('batch.create.recipeRequired'))
+
+  const currentVersionId = String((recipeRow as any).current_version_id ?? '').trim()
+  if (!currentVersionId) return null
+
+  const { data: versionRow, error: versionError } = await mesClient()
+    .from('mst_recipe_version')
+    .select('id, version_no, status, schema_code, recipe_body_json')
+    .eq('id', currentVersionId)
+    .single()
+  if (versionError || !versionRow) throw versionError
+
+  return {
+    id: String((recipeRow as any).id),
+    name: String((recipeRow as any).recipe_name ?? (recipeRow as any).recipe_code ?? recipeId),
+    code: String((recipeRow as any).recipe_code ?? ''),
+    currentVersionId,
+    versionNo: typeof (versionRow as any).version_no === 'number' ? (versionRow as any).version_no : Number((versionRow as any).version_no ?? 0),
+    versionStatus: ((versionRow as any).status as string | null) ?? null,
+    schemaCode: ((versionRow as any).schema_code as string | null) ?? null,
+    hasProcessTree: isProcessTreeRecipeBody((versionRow as any).recipe_body_json, ((versionRow as any).schema_code as string | null) ?? null),
+  }
+}
+
 async function fetchRecipes() {
   if (!showRecipeSelection) {
     recipes.value = []
@@ -775,17 +818,19 @@ async function fetchRecipes() {
       .map((row: any) => String(row.current_version_id ?? '').trim())
       .filter(Boolean)
 
-    const versionMap = new Map<string, { version_no: number | null, status: string | null }>()
+    const versionMap = new Map<string, { version_no: number | null, status: string | null, schema_code: string | null, recipe_body_json: unknown }>()
     if (versionIds.length > 0) {
       const { data: versionRows, error: versionError } = await mesClient()
         .from('mst_recipe_version')
-        .select('id, version_no, status')
+        .select('id, version_no, status, schema_code, recipe_body_json')
         .in('id', versionIds)
       if (versionError) throw versionError
       for (const row of versionRows ?? []) {
         versionMap.set(String((row as any).id), {
           version_no: typeof (row as any).version_no === 'number' ? (row as any).version_no : Number((row as any).version_no ?? 0),
           status: ((row as any).status as string | null) ?? null,
+          schema_code: ((row as any).schema_code as string | null) ?? null,
+          recipe_body_json: (row as any).recipe_body_json,
         })
       }
     }
@@ -796,8 +841,11 @@ async function fetchRecipes() {
         id: String(row.id),
         name: String(row.recipe_name ?? row.recipe_code ?? row.id),
         code: String(row.recipe_code ?? ''),
+        currentVersionId: String(row.current_version_id ?? ''),
         versionNo: version?.version_no ?? null,
         versionStatus: version?.status ?? null,
+        schemaCode: version?.schema_code ?? null,
+        hasProcessTree: isProcessTreeRecipeBody(version?.recipe_body_json, version?.schema_code),
       }
     })
   } catch (err) {
@@ -1480,16 +1528,47 @@ async function handleCreate(payload: BatchCreatePayload) {
     const plannedStart = normalizeDateOnly(payload.plannedStart) || null
     let createdBatchId = ''
     if (showRecipeSelection && payload.recipeId) {
-      const { data, error } = await supabase.rpc('create_batch_from_recipe_release', {
-        p_doc: {
-          recipe_id: payload.recipeId,
-          batch_code: batchCode,
-          planned_start: plannedStart,
-          notes: payload.notes,
-        },
-      })
-      if (error) throw error
-      createdBatchId = typeof data?.batch_id === 'string' ? data.batch_id : ''
+      const selectedRecipe = await resolveRecipeOption(payload.recipeId)
+      if (!selectedRecipe?.currentVersionId) throw new Error(t('batch.create.recipeRequired'))
+
+      if (selectedRecipe.hasProcessTree) {
+        const { data: previewData, error: previewError } = await supabase.rpc('recipe_process_tree_preview', {
+          p_recipe_version_id: selectedRecipe.currentVersionId,
+        })
+        if (previewError) throw previewError
+
+        const preview = asRecord(previewData) ?? {}
+        const errors = Array.isArray(preview.errors) ? preview.errors : []
+        const warnings = Array.isArray(preview.warnings) ? preview.warnings : []
+        if (errors.length > 0 || preview.can_release === false) {
+          throw new Error(t('batch.create.processTreeBlocked'))
+        }
+        if (warnings.length > 0) {
+          toast.warning(t('batch.create.processTreeWarnings', { count: warnings.length }))
+        }
+
+        const { data, error } = await supabase.rpc('create_batch_from_recipe_tree_release', {
+          p_doc: {
+            recipe_id: payload.recipeId,
+            batch_code: batchCode,
+            planned_start: plannedStart,
+            notes: payload.notes,
+          },
+        })
+        if (error) throw error
+        createdBatchId = typeof data?.batch_id === 'string' ? data.batch_id : ''
+      } else {
+        const { data, error } = await supabase.rpc('create_batch_from_recipe_release', {
+          p_doc: {
+            recipe_id: payload.recipeId,
+            batch_code: batchCode,
+            planned_start: plannedStart,
+            notes: payload.notes,
+          },
+        })
+        if (error) throw error
+        createdBatchId = typeof data?.batch_id === 'string' ? data.batch_id : ''
+      }
     } else {
       const { data, error } = await supabase.rpc('create_batch_from_recipe', {
         _tenant_id: tenant,

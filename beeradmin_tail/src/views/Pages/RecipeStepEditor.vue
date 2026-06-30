@@ -48,7 +48,7 @@
           </div>
           <div class="rounded-lg border border-gray-200 bg-gray-50 p-4 md:col-span-2">
             <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{ t('recipe.itemEditor.routeContext') }}</p>
-            <dl class="mt-2 grid grid-cols-1 gap-2 text-sm text-gray-700 md:grid-cols-3">
+            <dl class="mt-2 grid grid-cols-1 gap-2 text-sm text-gray-700 md:grid-cols-4">
               <div>
                 <dt class="text-xs text-gray-500">{{ t('recipe.edit.group') }}</dt>
                 <dd>{{ sectionLabel }}</dd>
@@ -60,6 +60,10 @@
               <div>
                 <dt class="text-xs text-gray-500">{{ t('recipe.edit.schemaCode') }}</dt>
                 <dd class="font-mono">{{ activeVersion?.schema_code || DEFAULT_SCHEMA_KEY }}</dd>
+              </div>
+              <div v-if="isProcessTreeMode">
+                <dt class="text-xs text-gray-500">{{ t('recipe.edit.hierarchyPath') }}</dt>
+                <dd>{{ currentProcessPathText }}</dd>
               </div>
             </dl>
             <p v-if="schemaError" class="mt-3 text-sm text-amber-700">{{ schemaError }}</p>
@@ -81,7 +85,8 @@
           <div class="grid grid-cols-1 gap-3 p-3 md:grid-cols-4 xl:grid-cols-6">
             <div class="md:col-span-1">
               <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.stepNo') }}<span class="text-red-600">*</span></label>
-              <input v-model.number="stepForm.step_no" type="number" min="1" class="h-[40px] w-full rounded border px-3" />
+              <input v-model.number="stepForm.step_no" type="number" min="1" class="h-[40px] w-full rounded border px-3 disabled:bg-gray-50 disabled:text-gray-500" :disabled="isProcessTreeMode" />
+              <p v-if="isProcessTreeMode" class="mt-1 text-xs text-gray-500">{{ t('recipe.itemEditor.stepNoGeneratedHint') }}</p>
               <p v-if="stepErrors.step_no" class="mt-1 text-xs text-red-600">{{ stepErrors.step_no }}</p>
             </div>
             <div class="md:col-span-1">
@@ -447,10 +452,21 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { openTypeDefGraph, type TypeDefGraphSelection } from '@/composables/useTypeDefGraphModal'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
+import {
+  buildCompatibilityStepsFromProcessTree,
+  findProcessNode,
+  flattenProcessTree,
+  formatProcessPath,
+  isProcessTreeRecipeBody,
+  normalizeProcessTree,
+  replaceProcessNode,
+  type RecipeProcessNode,
+} from '@/lib/recipeProcessTree'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 
 const DEFAULT_SCHEMA_KEY = 'recipe_body_v1'
+const PROCESS_TREE_SCHEMA_KEY = 'recipe_body_v2'
 const FALLBACK_STEP_TYPES = ['process', 'prep', 'transfer', 'inspection', 'packaging', 'other']
 const INPUT_BASIS_OPTIONS = ['per_base', 'fixed_per_batch', 'yield_based']
 const CONSUMPTION_MODE_OPTIONS = ['exact', 'estimate', 'backflush']
@@ -536,6 +552,7 @@ interface RecipeQualityCheck {
 }
 
 interface RecipeFlowStep {
+  node_id?: string
   step_code: string
   step_name: string
   step_no: number
@@ -567,6 +584,8 @@ interface RecipeBody {
   }
   flow: {
     steps: RecipeFlowStep[]
+    process_tree?: RecipeProcessNode[]
+    dependencies?: JsonObject[]
   }
   quality: {
     global_checks: unknown[]
@@ -645,6 +664,7 @@ const loadError = ref('')
 const schemaError = ref('')
 
 const stepSource = ref<RecipeFlowStep | null>(null)
+const processNodeSource = ref<RecipeProcessNode | null>(null)
 const stepForm = reactive({
   step_no: 1,
   step_code: '',
@@ -674,14 +694,16 @@ const equipmentTypeInputRefs = new Map<string, HTMLInputElement>()
 
 const recipeId = computed(() => (typeof route.params.recipeId === 'string' ? route.params.recipeId : ''))
 const versionId = computed(() => (typeof route.params.versionId === 'string' ? route.params.versionId : ''))
+const routeNodeId = computed(() => (typeof route.params.nodeId === 'string' ? route.params.nodeId : ''))
 const routeIndex = computed<number | null>(() => {
   if (typeof route.params.index !== 'string') return null
   const parsed = Number(route.params.index)
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : null
 })
+const isProcessNodeRoute = computed(() => route.name === 'recipeStepNodeEditor' || Boolean(routeNodeId.value))
 
 const pageTitle = computed(() => (
-  routeIndex.value === null ? t('recipe.itemEditor.stepCreateTitle') : t('recipe.itemEditor.stepEditTitle')
+  routeIndex.value === null && !routeNodeId.value ? t('recipe.itemEditor.stepCreateTitle') : t('recipe.itemEditor.stepEditTitle')
 ))
 const pageSubtitle = computed(() => t('recipe.itemEditor.stepPageHint'))
 const editorModeLabel = computed(() => t('recipe.itemEditor.modeStep'))
@@ -690,6 +712,10 @@ const editModeLabel = computed(() => (
 ))
 const sectionLabel = computed(() => t('recipe.schemaSections.flow'))
 const activeSchemaKey = computed(() => activeVersion.value?.schema_code || DEFAULT_SCHEMA_KEY)
+const isProcessTreeMode = computed(() => isProcessTreeRecipeBody(recipeBody.value, activeSchemaKey.value) || isProcessNodeRoute.value)
+const processTreeRows = computed(() => flattenProcessTree(recipeBody.value.flow.process_tree ?? []))
+const currentProcessTreeRow = computed(() => processTreeRows.value.find((row) => row.node.node_id === routeNodeId.value) ?? null)
+const currentProcessPathText = computed(() => currentProcessTreeRow.value ? formatProcessPath(currentProcessTreeRow.value) : '—')
 const schemaStepTypes = computed(() => extractSchemaStepTypes(recipeSchema.value))
 const usesSchemaStepOptions = computed(() => schemaStepTypes.value.length > 0)
 const stepTypeOptions = computed(() => {
@@ -776,8 +802,14 @@ function deepCloneJson<T>(value: T): T {
 }
 
 function createDefaultRecipeBody(schemaCode: string, industryType: string): RecipeBody {
+  const isProcessTreeSchema = schemaCode === PROCESS_TREE_SCHEMA_KEY
+  const flow: RecipeBody['flow'] = {
+    steps: [],
+  }
+  if (isProcessTreeSchema) flow.process_tree = []
+
   return {
-    schema_version: schemaCode === DEFAULT_SCHEMA_KEY ? 'recipe_body_v1' : 'recipe_body_v1',
+    schema_version: isProcessTreeSchema ? PROCESS_TREE_SCHEMA_KEY : 'recipe_body_v1',
     recipe_info: {
       recipe_type: 'process_manufacturing',
       industry_type: industryType || '',
@@ -796,9 +828,7 @@ function createDefaultRecipeBody(schemaCode: string, industryType: string): Reci
       required: [],
       optional: [],
     },
-    flow: {
-      steps: [],
-    },
+    flow,
     quality: {
       global_checks: [],
       release_criteria: {},
@@ -952,9 +982,24 @@ function normalizeRecipeBody(raw: unknown, industryType: string, schemaCode: str
   const base = isJsonObject(raw) ? raw : {}
   const normalized = createDefaultRecipeBody(schemaCode, industryType)
   const flow = isJsonObject(base.flow) ? base.flow : {}
+  const steps = Array.isArray(flow.steps)
+    ? flow.steps.map(normalizeFlowStep).filter((item): item is RecipeFlowStep => Boolean(item))
+    : []
+  const processTree = normalizeProcessTree(flow.process_tree)
+  const processTreeMode = isProcessTreeRecipeBody(base, schemaCode)
   const quality = isJsonObject(base.quality) ? base.quality : {}
   const outputs = isJsonObject(base.outputs) ? base.outputs : {}
   const materials = isJsonObject(base.materials) ? base.materials : {}
+  const normalizedFlow: RecipeBody['flow'] = {
+    ...deepCloneJson(flow),
+    steps,
+  }
+  if (processTreeMode) {
+    normalizedFlow.process_tree = processTree.length > 0 ? processTree : []
+    normalizedFlow.steps = buildCompatibilityStepsFromProcessTree(normalizedFlow.process_tree) as RecipeFlowStep[]
+  } else {
+    delete normalizedFlow.process_tree
+  }
 
   return {
     ...deepCloneJson(base),
@@ -970,11 +1015,7 @@ function normalizeRecipeBody(raw: unknown, industryType: string, schemaCode: str
       required: Array.isArray(materials.required) ? deepCloneJson(materials.required) : [],
       optional: Array.isArray(materials.optional) ? deepCloneJson(materials.optional) : [],
     },
-    flow: {
-      steps: Array.isArray(flow.steps)
-        ? flow.steps.map(normalizeFlowStep).filter((item): item is RecipeFlowStep => Boolean(item))
-        : [],
-    },
+    flow: normalizedFlow,
     quality: {
       global_checks: Array.isArray(quality.global_checks) ? deepCloneJson(quality.global_checks) : [],
       release_criteria: isJsonObject(quality.release_criteria) ? deepCloneJson(quality.release_criteria) : {},
@@ -1151,6 +1192,7 @@ function resetStepErrors() {
 
 function resetStepForm() {
   stepSource.value = null
+  processNodeSource.value = null
   stepForm.step_no = recipeBody.value.flow.steps.length > 0 ? Math.max(...recipeBody.value.flow.steps.map((item) => item.step_no)) + 10 : 10
   stepForm.step_code = ''
   stepForm.step_name = ''
@@ -1172,6 +1214,67 @@ function resetStepForm() {
 
 function initializeStepEditor() {
   resetStepForm()
+  if (isProcessTreeMode.value) {
+    if (!routeNodeId.value) throw new Error(t('recipe.itemEditor.targetNotFound'))
+    const found = findProcessNode(recipeBody.value.flow.process_tree ?? [], routeNodeId.value)
+    if (!found) throw new Error(t('recipe.itemEditor.targetNotFound'))
+    const node = found.node
+    processNodeSource.value = deepCloneJson(node)
+    const generatedStep = recipeBody.value.flow.steps.find((step) => step.node_id === node.node_id)
+    stepForm.step_no = generatedStep?.step_no ?? 10
+    stepForm.step_code = node.node_code
+    stepForm.step_name = node.node_name
+    stepForm.step_type = node.step_type || node.node_type || stepTypeOptions.value[0] || FALLBACK_STEP_TYPES[0]
+    stepForm.step_template_code = node.step_template_code || ''
+    stepForm.duration_sec = node.duration_sec != null ? String(node.duration_sec) : ''
+    stepForm.instructions = node.instructions || ''
+    stepForm.notes = node.notes || ''
+    inputMaterialRows.value = ((node.material_inputs ?? []) as unknown as RecipeStepMaterialInput[]).map((row) => createInputMaterialRow({
+      material_type: row.material_type,
+      qty: String(row.qty),
+      uom_code: row.uom_code,
+      basis: row.basis || '',
+      consumption_mode: row.consumption_mode || '',
+      notes: row.notes || '',
+    }))
+    outputMaterialRows.value = ((node.material_outputs ?? []) as unknown as RecipeStepMaterialOutput[]).map((row) => createOutputMaterialRow({
+      output_material_type: row.output_material_type,
+      output_name: row.output_name,
+      output_type: row.output_type,
+      qty: String(row.qty),
+      uom_code: row.uom_code,
+      notes: row.notes || '',
+    }))
+    equipmentRows.value = ((node.equipment_requirements ?? []) as unknown as RecipeEquipmentRequirement[]).map((row) => createEquipmentRow({
+      equipment_type_code: row.equipment_type_code,
+      equipment_template_code: row.equipment_template_code || '',
+      quantity: row.quantity == null ? '' : String(row.quantity),
+      capability_rules: row.capability_rules ? JSON.stringify(row.capability_rules, null, 2) : '',
+      notes: row.notes || '',
+    }))
+    parameterRows.value = ((node.parameters ?? []) as unknown as RecipeParameterTarget[]).map((row) => createParameterRow({
+      parameter_code: row.parameter_code,
+      parameter_name: row.parameter_name || '',
+      target: row.target == null ? '' : String(row.target),
+      min: row.min == null ? '' : String(row.min),
+      max: row.max == null ? '' : String(row.max),
+      setpoint: row.setpoint == null ? '' : String(row.setpoint),
+      uom_code: row.uom_code || '',
+      required: row.required ?? false,
+      sampling_frequency: row.sampling_frequency || '',
+      notes: row.notes || '',
+    }))
+    qualityRows.value = ((node.quality_checks ?? []) as unknown as RecipeQualityCheck[]).map((row) => createQualityRow({
+      check_code: row.check_code,
+      check_name: row.check_name || '',
+      sampling_point: row.sampling_point || '',
+      frequency: row.frequency || '',
+      required: row.required ?? false,
+      acceptance_criteria: row.acceptance_criteria ? JSON.stringify(row.acceptance_criteria, null, 2) : '',
+      notes: row.notes || '',
+    }))
+    return
+  }
   if (routeIndex.value === null) return
 
   const step = recipeBody.value.flow.steps[routeIndex.value]
@@ -1557,6 +1660,13 @@ async function initializePage() {
 
 async function persistRecipeBody() {
   if (!activeVersion.value) throw new Error(t('recipe.itemEditor.saveFailed'))
+  if (isProcessTreeMode.value) {
+    recipeBody.value.schema_version = PROCESS_TREE_SCHEMA_KEY
+    recipeBody.value.flow.process_tree = normalizeProcessTree(recipeBody.value.flow.process_tree)
+    recipeBody.value.flow.steps = buildCompatibilityStepsFromProcessTree(recipeBody.value.flow.process_tree) as RecipeFlowStep[]
+  } else {
+    delete recipeBody.value.flow.process_tree
+  }
   const { error } = await mesClient()
     .from('mst_recipe_version')
     .update({
@@ -1601,7 +1711,33 @@ async function saveEditor() {
     notes: stepForm.notes.trim() || undefined,
   }
 
-  if (routeIndex.value === null) {
+  if (isProcessTreeMode.value) {
+    if (!routeNodeId.value || !processNodeSource.value) {
+      stepErrors.step_code = t('recipe.itemEditor.targetNotFound')
+      return
+    }
+    const updatedNode: RecipeProcessNode = {
+      ...processNodeSource.value,
+      node_code: step.step_code,
+      node_name: step.step_name,
+      node_type: step.step_type || processNodeSource.value.node_type || 'operation',
+      execution_mode: 'executable',
+      step_type: step.step_type,
+      step_template_code: step.step_template_code,
+      instructions: step.instructions,
+      duration_sec: step.duration_sec,
+      material_inputs: step.material_inputs as unknown as JsonObject[],
+      material_outputs: step.material_outputs as unknown as JsonObject[],
+      equipment_requirements: step.equipment_requirements as unknown as JsonObject[],
+      parameters: step.parameters as unknown as JsonObject[],
+      quality_checks: step.quality_checks as unknown as JsonObject[],
+      hold_constraints: step.hold_constraints,
+      notes: step.notes,
+    }
+    delete updatedNode.children
+    recipeBody.value.flow.process_tree = replaceProcessNode(recipeBody.value.flow.process_tree ?? [], routeNodeId.value, updatedNode)
+    recipeBody.value.flow.steps = buildCompatibilityStepsFromProcessTree(recipeBody.value.flow.process_tree) as RecipeFlowStep[]
+  } else if (routeIndex.value === null) {
     recipeBody.value.flow.steps.push(step)
   } else {
     recipeBody.value.flow.steps.splice(routeIndex.value, 1, step)
@@ -1633,7 +1769,7 @@ onMounted(async () => {
 })
 
 watch(
-  () => [route.params.recipeId, route.params.versionId, route.params.index],
+  () => [route.params.recipeId, route.params.versionId, route.params.index, route.params.nodeId],
   async (next, previous) => {
     if (JSON.stringify(next) === JSON.stringify(previous)) return
     await initializePage()

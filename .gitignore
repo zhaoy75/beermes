@@ -5,3 +5,7 @@ docker/supabase/.env
 scripts/prod_version
 scripts/test_version
 docker/
+beeradmin_tail/node_modules/
+beeradmin_tail/dist/
+beeradmin_tail/build/
+beeradmin_tail/target/

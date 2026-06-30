@@ -184,8 +184,11 @@ type RecipeOption = {
   id: string
   name: string
   code: string
+  currentVersionId: string
   versionNo: number | null
   versionStatus: string | null
+  schemaCode: string | null
+  hasProcessTree: boolean
 }
 
 type AttrInputField = {
@@ -269,7 +272,8 @@ function handleEnterShortcut(event: KeyboardEvent) {
 
 function recipeLabel(recipe: RecipeOption) {
   const versionText = recipe.versionNo == null ? '' : ` / v${recipe.versionNo}`
-  return `${recipe.name} (${recipe.code})${versionText}`
+  const modeText = recipe.hasProcessTree ? ` / ${t('batch.create.processTreeRecipe')}` : ''
+  return `${recipe.name} (${recipe.code})${versionText}${modeText}`
 }
 
 function resetAttrValues() {

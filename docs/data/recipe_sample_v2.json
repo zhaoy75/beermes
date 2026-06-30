@@ -1,0 +1,229 @@
+{
+  "schema_version": "recipe_body_v2",
+  "recipe_info": {
+    "recipe_type": "process_manufacturing",
+    "industry_type": "beer",
+    "description": "Nested process-tree example for a beer recipe.",
+    "batch_strategy": "fixed"
+  },
+  "base": {
+    "quantity": 1000,
+    "uom_code": "L",
+    "scaling_method": "linear"
+  },
+  "outputs": {
+    "primary": [
+      {
+        "output_material_type": "BEER_LAGER_330",
+        "output_name": "Lager Beer 330mL",
+        "output_type": "primary",
+        "qty": 3000,
+        "uom_code": "PCS",
+        "basis": "per_base"
+      }
+    ]
+  },
+  "materials": {
+    "required": [
+      {
+        "material_type": "WATER_BREW",
+        "material_role": "process_water",
+        "qty": 1200,
+        "uom_code": "L",
+        "basis": "per_base"
+      },
+      {
+        "material_type": "MALT_BASE",
+        "material_role": "main_substrate",
+        "qty": 180,
+        "uom_code": "KG",
+        "basis": "per_base"
+      }
+    ],
+    "optional": []
+  },
+  "flow": {
+    "process_tree": [
+      {
+        "node_id": "node-brew",
+        "node_code": "BREW",
+        "node_name": "Brewing",
+        "node_type": "process_group",
+        "sequence": 10,
+        "execution_mode": "group",
+        "children": [
+          {
+            "node_id": "node-mash",
+            "node_code": "MASH",
+            "node_name": "Mashing",
+            "node_type": "phase",
+            "sequence": 10,
+            "execution_mode": "group",
+            "children": [
+              {
+                "node_id": "node-mash-in",
+                "node_code": "MASH_IN",
+                "node_name": "Mash In",
+                "node_type": "operation",
+                "sequence": 10,
+                "execution_mode": "executable",
+                "step_template_code": "STEP_MASH_IN",
+                "instructions": "Charge water and malt.",
+                "duration_sec": 1800,
+                "material_inputs": [
+                  {
+                    "material_type": "WATER_BREW",
+                    "qty": 800,
+                    "uom_code": "L",
+                    "basis": "per_base",
+                    "consumption_mode": "estimate"
+                  },
+                  {
+                    "material_type": "MALT_BASE",
+                    "qty": 180,
+                    "uom_code": "KG",
+                    "basis": "per_base",
+                    "consumption_mode": "estimate"
+                  }
+                ],
+                "parameters": [
+                  {
+                    "parameter_code": "MASH_TEMP",
+                    "target": 65,
+                    "min": 63,
+                    "max": 67,
+                    "uom_code": "C",
+                    "required": true
+                  }
+                ],
+                "quality_checks": [
+                  {
+                    "check_code": "QC_PH_MASH",
+                    "sampling_point": "end_of_step",
+                    "frequency": "per_batch",
+                    "required": true
+                  }
+                ]
+              },
+              {
+                "node_id": "node-lauter",
+                "node_code": "LAUTER",
+                "node_name": "Lauter",
+                "node_type": "operation",
+                "sequence": 20,
+                "execution_mode": "executable",
+                "step_template_code": "STEP_LAUTER",
+                "instructions": "Separate sweet wort from grain bed.",
+                "duration_sec": 3600,
+                "material_outputs": [
+                  {
+                    "output_material_type": "SWEET_WORT",
+                    "output_name": "Sweet Wort",
+                    "output_type": "intermediate",
+                    "qty": 760,
+                    "uom_code": "L"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "steps": [
+      {
+        "node_id": "node-mash-in",
+        "step_no": 10,
+        "step_code": "MASH_IN",
+        "step_name": "Mash In",
+        "step_type": "operation",
+        "step_template_code": "STEP_MASH_IN",
+        "instructions": "Charge water and malt.",
+        "duration_sec": 1800,
+        "material_inputs": [
+          {
+            "material_type": "WATER_BREW",
+            "qty": 800,
+            "uom_code": "L",
+            "basis": "per_base",
+            "consumption_mode": "estimate"
+          },
+          {
+            "material_type": "MALT_BASE",
+            "qty": 180,
+            "uom_code": "KG",
+            "basis": "per_base",
+            "consumption_mode": "estimate"
+          }
+        ],
+        "parameters": [
+          {
+            "parameter_code": "MASH_TEMP",
+            "target": 65,
+            "min": 63,
+            "max": 67,
+            "uom_code": "C",
+            "required": true
+          }
+        ],
+        "quality_checks": [
+          {
+            "check_code": "QC_PH_MASH",
+            "sampling_point": "end_of_step",
+            "frequency": "per_batch",
+            "required": true
+          }
+        ],
+        "hierarchy": {
+          "path": ["BREW", "MASH", "MASH_IN"],
+          "path_names": ["Brewing", "Mashing", "Mash In"],
+          "display_sequence": "10.10.10",
+          "depth": 2,
+          "parent_node_code": "MASH",
+          "root_node_code": "BREW"
+        }
+      },
+      {
+        "node_id": "node-lauter",
+        "step_no": 20,
+        "step_code": "LAUTER",
+        "step_name": "Lauter",
+        "step_type": "operation",
+        "step_template_code": "STEP_LAUTER",
+        "instructions": "Separate sweet wort from grain bed.",
+        "duration_sec": 3600,
+        "material_outputs": [
+          {
+            "output_material_type": "SWEET_WORT",
+            "output_name": "Sweet Wort",
+            "output_type": "intermediate",
+            "qty": 760,
+            "uom_code": "L"
+          }
+        ],
+        "hierarchy": {
+          "path": ["BREW", "MASH", "LAUTER"],
+          "path_names": ["Brewing", "Mashing", "Lauter"],
+          "display_sequence": "10.10.20",
+          "depth": 2,
+          "parent_node_code": "MASH",
+          "root_node_code": "BREW"
+        }
+      }
+    ],
+    "dependencies": [
+      {
+        "from_node_id": "node-mash-in",
+        "to_node_id": "node-lauter",
+        "from_node_code": "MASH_IN",
+        "to_node_code": "LAUTER",
+        "relation_type": "finish_start"
+      }
+    ]
+  },
+  "quality": {
+    "global_checks": [],
+    "release_criteria": {}
+  },
+  "documents": []
+}

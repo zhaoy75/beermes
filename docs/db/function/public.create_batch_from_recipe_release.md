@@ -3,6 +3,7 @@
 ## Purpose
 - Provide an additive batch creation wrapper for released recipe execution.
 - Preserve the current `public.create_batch_from_recipe` compatibility contract.
+- Handle flat `recipe_body_v1` / `flow.steps[]` release only unless a later task explicitly routes tree recipes elsewhere.
 
 ## Signature
 ```sql
@@ -22,6 +23,8 @@ public.create_batch_from_recipe_release(
 ## Security / Validation
 - Require tenant-admin authority with `public._assert_tenant_admin()` and derive tenant server-side.
 - Reject normal authenticated tenant users while recipe-based release creation remains hidden.
+- This is the hidden-validation authorization contract.
+- If recipe-based release is promoted beyond tenant-admin users, this spec and SQL implementation must be updated together with an explicit permission decision.
 - Validate recipe belongs to tenant.
 - By default require selected recipe version to be `approved`.
 - If `allow_draft = true`, allow draft/current-version workflows only for gated validation use.
@@ -33,3 +36,5 @@ public.create_batch_from_recipe_release(
 
 ## Compatibility
 - Additive function. Existing batch creation function remains unchanged.
+- For nested `recipe_body_v2` recipes with `flow.process_tree[]`, use `public.create_batch_from_recipe_tree_release` instead of this flat wrapper.
+- Do not silently flatten tree recipes inside this wrapper until that behavior is approved in a separate compatibility task.

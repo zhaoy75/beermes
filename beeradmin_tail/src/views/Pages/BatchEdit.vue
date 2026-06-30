@@ -208,6 +208,7 @@
                 <th class="px-3 py-2 text-left">{{ t('batch.edit.stepNo') }}</th>
                 <th class="px-3 py-2 text-left">{{ t('batch.edit.stepCode') }}</th>
                 <th class="px-3 py-2 text-left">{{ t('batch.edit.stepName') }}</th>
+                <th class="px-3 py-2 text-left">{{ t('batch.edit.stepHierarchy') }}</th>
                 <th class="px-3 py-2 text-left">{{ t('batch.edit.stepStatus') }}</th>
                 <th class="px-3 py-2 text-right">{{ t('batch.edit.stepDuration') }}</th>
                 <th class="px-3 py-2 text-left">{{ t('batch.edit.stepStartedAt') }}</th>
@@ -223,6 +224,7 @@
                 <td class="px-3 py-2 text-gray-700">{{ step.step_no }}</td>
                 <td class="px-3 py-2 text-gray-700">{{ step.step_code }}</td>
                 <td class="px-3 py-2 text-gray-800 font-medium">{{ step.step_name }}</td>
+                <td class="px-3 py-2 text-xs text-gray-600">{{ stepHierarchyPath(step) }}</td>
                 <td class="px-3 py-2">
                   <span :class="stepStatusClass(step.status)">{{ stepStatusLabel(step.status) }}</span>
                 </td>
@@ -239,7 +241,7 @@
                 </td>
               </tr>
               <tr v-if="executionSteps.length === 0">
-                <td class="px-3 py-6 text-center text-gray-500" colspan="11">{{ t('batch.edit.executionEmpty') }}</td>
+                <td class="px-3 py-6 text-center text-gray-500" colspan="12">{{ t('batch.edit.executionEmpty') }}</td>
               </tr>
             </tbody>
           </table>
@@ -601,6 +603,7 @@ import {
   parseJstDateTimeInputToIso,
 } from '@/lib/jstDateTime'
 import { DEVELOPMENT_MODE_ENABLED } from '@/lib/devMode'
+import { formatProcessPath } from '@/lib/recipeProcessTree'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
@@ -951,6 +954,10 @@ const executionCurrentStepText = computed(() => {
   if (!currentExecutionStep.value) return t('batch.edit.executionNoCurrentStep')
   return `${currentExecutionStep.value.step_no}. ${currentExecutionStep.value.step_name}`
 })
+
+function stepHierarchyPath(step: Pick<BatchExecutionStepRow, 'planned_params' | 'snapshot_json'>) {
+  return formatProcessPath(asRecord(step.planned_params?.hierarchy) ?? asRecord(step.snapshot_json?.hierarchy)) || '—'
+}
 
 function resolveUomCode(value: string | null | undefined) {
   if (!value) return null

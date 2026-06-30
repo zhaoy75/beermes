@@ -1,190 +1,178 @@
 # Current Task
 
 ## Goal
-- Continue implementing production-safe slices of `specs/mes-execution-inventory-grand-design.md`.
-- Wire existing gated recipe-based batch creation to the additive release wrapper.
-- Wire Batch Edit execution status display to the additive execution detail read model.
-- Add a gated read-only batch execution summary page.
-- Add a gated intermediate inventory route pair and batch-step intermediate output posting.
-- Preserve current production functions and normal-user feature visibility.
+- Finish the programming needed for recipes with nested process steps.
+- Keep `flow.process_tree[]` as the canonical authoring model for `recipe_body_v2`.
+- Keep batch execution flat by releasing only executable tree leaves into `mes.batch_step`.
+- Wire the already added database preview/release RPCs into the hidden development-mode UI.
 
 ## Scope
-- Update specs/docs for the changed page and every new stored function.
-- Reuse new additive SQL files from the previous slice:
-  - `public.create_batch_from_recipe_release(jsonb)`
-  - `public.batch_execution_detail_get(uuid)`
-  - `public.batch_step_save_execution(uuid, jsonb)`
-  - `public.batch_step_save_material_actuals(uuid, jsonb)`
-  - `public.batch_step_post_inventory_outputs(uuid, jsonb)`
-  - `public.batch_step_complete_backflush_release(uuid, jsonb)`
-- All additive SQL functions:
-  - derive tenant server-side and enforce hidden-feature authorization with `public._assert_tenant_admin()`
-  - use explicit `security definer`
-  - set a constrained `search_path`
-  - revoke execution from `public` / `anon`
-  - grant execution to `authenticated` / `service_role`, with tenant-admin authority checked inside the function
-- Update `BatchList.vue` gated recipe-based creation path to call `public.create_batch_from_recipe_release`.
-- Update `BatchEdit.vue` execution status loading to call `public.batch_execution_detail_get`.
-- Add gated `BatchExecutionSummary.vue` and route `/batches/:batchId/execution-summary`.
-- Add gated intermediate inventory routes that reuse existing movement-led inventory pages with the `INTERMEDIATE_PRODUCT` type root.
-- Add `public.batch_step_post_inventory_outputs(uuid, jsonb)` and a step output-tab posting action.
-- Keep `BatchStepExecution.vue` changes from the previous slice.
-- Keep current feature gating; do not expose new pages/actions to normal users.
+- Review existing docs/specs and relevant page source before editing code.
+- Preserve the completed DB slice:
+  - `DB/dml/registry_def/recipe_body_schema_v2.sql`
+  - `DB/function/104_public.recipe_process_tree_preview.sql`
+  - `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
+- Add shared frontend process-tree utilities for:
+  - normalizing `flow.process_tree[]`
+  - flattening executable leaves into generated `flow.steps[]`
+  - tree row display, insert, duplicate, delete, move, and node lookup/update
+- Update recipe authoring UI:
+  - show nested process-tree rows for `recipe_body_v2`
+  - edit group/milestone nodes in a compact node form
+  - edit executable nodes through the existing step editor by stable `node_id`
+  - regenerate compatibility `flow.steps[]` before save/version-up
+- Update batch creation UI:
+  - detect selected recipe current-version body shape
+  - preview tree recipes before release
+  - call `create_batch_from_recipe_tree_release` for tree recipes
+  - keep flat/no-recipe creation behavior unchanged
+- Update execution display:
+  - show hierarchy path context on batch edit, step execution, and execution summary pages
+  - derive execution-summary group status from child executable rows, including terminal skipped/cancelled and open-deviation attention states
+- Keep implementation compatible with current release/execution behavior:
+  - recipe body stored in `mes.mst_recipe_version.recipe_body_json`
+  - existing flat release through `public.create_batch_from_recipe` and `public.create_batch_from_recipe_release`
+  - executable rows stored in `mes.batch_step`
+  - material plans stored in `mes.batch_material_plan`
+- Keep tree support additive and hidden:
+  - derive tenant server-side
+  - enforce tenant-admin authority while hidden
+  - do not change existing production RPC signatures
 
 ## Non-Goals
-- Do not refactor existing pages.
-- Do not change authorization or RLS policy behavior.
-- Do not change released production routes without explicit implementation approval.
-- Do not modify existing production SQL functions/RPCs as part of the proposed implementation path; new behavior must be additive through new functions or wrappers.
-- Do not expose unfinished recipe, batch execution, HACCP, summary, or intermediate-inventory features to normal users.
-- Do not replace the existing `public.batch_step_complete_backflush` inventory flow in this slice.
-- Do not promote recipe, step execution, summary, or intermediate inventory routes to normal users.
-- Do not invent correction/void behavior for posted batch-step intermediate receipts.
-- Do not create material master records from batch output names.
+- Do not edit DDL table definitions in this turn.
+- Do not expose recipe or batch-step execution features to normal users.
+- Do not refactor unrelated recipe, batch, inventory, tax, or master-data pages.
+- Do not replace the current movement-led inventory model.
+- Do not change existing production RPC signatures or behavior.
+- Do not introduce a full discrete-manufacturing BOM/routing model.
+- Do not add process-tree relational tables.
+- Do not implement parallel/dependency state-machine execution; dependency metadata is previewed and stored only.
 
 ## Affected Files
 - `specs/current-task.md`
+- `specs/recipe-nested-process-step-grand-design.md`
 - `specs/mes-execution-inventory-grand-design.md`
-- `docs/UI/batch_step_execution.md`
-- `docs/UI/batchlist.md`
-- `docs/UI/batchedit.md`
+- `docs/mes_recipe.md`
+- `docs/data/recipe_schema_v2.json`
+- `docs/data/recipe_sample_v2.json`
 - `docs/UI/batch_execution_summary.md`
-- `docs/UI/intermediate_inventory.md`
-- `docs/db/function/public.create_batch_from_recipe_release.md`
+- `docs/UI/batch_step_execution.md`
+- `docs/UI/batchedit.md`
+- `docs/UI/batchlist.md`
+- `docs/UI/mes/recipe_step_editor.md`
+- `docs/UI/mes/recipeedit.md`
+- `docs/UI/mes/recipelist.md`
+- `docs/UI/recipeedit.md`
+- `DB/dml/registry_def/recipe_body_schema_v2.sql`
+- `DB/function/104_public.recipe_process_tree_preview.sql`
+- `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
+- `docs/db/function/README.md`
 - `docs/db/function/public.batch_execution_detail_get.md`
-- `docs/db/function/public.batch_step_save_execution.md`
-- `docs/db/function/public.batch_step_save_material_actuals.md`
-- `docs/db/function/public.batch_step_post_inventory_outputs.md`
-- `docs/db/function/public.batch_step_complete_backflush_release.md`
-- `DB/function/97_public.batch_step_save_execution.sql`
-- `DB/function/98_public.batch_step_save_material_actuals.sql`
-- `DB/function/101_public.create_batch_from_recipe_release.sql`
-- `DB/function/102_public.batch_execution_detail_get.sql`
-- `DB/function/100_public.batch_step_post_inventory_outputs.sql`
-- `DB/function/103_public.batch_step_complete_backflush_release.sql`
-- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
-- `beeradmin_tail/src/views/Pages/BatchList.vue`
-- `beeradmin_tail/src/views/Pages/BatchEdit.vue`
-- `beeradmin_tail/src/views/Pages/BatchExecutionSummary.vue`
-- `beeradmin_tail/src/views/Pages/RawMaterialInventory.vue`
-- `beeradmin_tail/src/views/Pages/RawMaterialInventoryEdit.vue`
+- `docs/db/function/public.create_batch_from_recipe_release.md`
+- `docs/db/function/public.recipe_process_tree_preview.md`
+- `docs/db/function/public.create_batch_from_recipe_tree_release.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `beeradmin_tail/src/lib/recipeProcessTree.ts`
 - `beeradmin_tail/src/router/tenant-routes.ts`
+- `beeradmin_tail/src/views/Pages/RecipeEdit.vue`
+- `beeradmin_tail/src/views/Pages/RecipeStepEditor.vue`
+- `beeradmin_tail/src/views/Pages/BatchList.vue`
+- `beeradmin_tail/src/views/Pages/components/BatchCreateDialog.vue`
+- `beeradmin_tail/src/views/Pages/BatchEdit.vue`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/views/Pages/BatchExecutionSummary.vue`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
 
 ## Data Model / API Changes
-- Existing production RPCs are treated as compatibility contracts and should remain untouched in the implementation plan.
-- No table definition change in this slice.
-- New additive RPCs reuse:
-  - `mes.mst_recipe`, `mes.mst_recipe_version`
+- Add registry DML:
+  - `public.registry_def(kind = 'recipe_schema', def_key = 'recipe_body_v2')`
+  - `spec` matches accepted `docs/data/recipe_schema_v2.json`
+- Add API:
+  - `public.recipe_process_tree_preview(p_recipe_version_id uuid) returns jsonb`
+  - `public.create_batch_from_recipe_tree_release(p_doc jsonb) returns jsonb`
+- No table definition changes.
+- Tree release writes existing tables only:
   - `public.mes_batches`
+  - `entity_attr_set`
   - `mes.batch_step`
-  - `mes.batch_material_plan`, `mes.batch_material_actual`
-  - `mes.batch_equipment_assignment`, `mes.equipment_reservation`
-  - `mes.batch_execution_log`, `mes.batch_deviation`
-  - `public.lot`
-- `BatchStepExecution.vue` switches non-backflush step save to `public.batch_step_save_execution`.
-- `BatchStepExecution.vue` switches material actual row save to `public.batch_step_save_material_actuals`.
-- `BatchList.vue` uses `public.create_batch_from_recipe_release` only when gated recipe selection is enabled and a recipe is selected; existing non-recipe batch creation behavior remains unchanged.
-- `BatchEdit.vue` uses `public.batch_execution_detail_get` for execution detail read model instead of direct scatter reads.
-- `BatchExecutionSummary.vue` uses `public.batch_execution_detail_get` for read-only summary.
-- `BatchExecutionSummary.vue` shows linked posted inventory movement count from `public.batch_execution_detail_get`.
-- `BatchStepExecution.vue` can call `public.batch_step_post_inventory_outputs` for positive intermediate output rows.
-- `BatchStepExecution.vue` uses `public.batch_step_complete_backflush_release` for backflush completion so required HACCP validation applies before delegating to the existing backflush function.
-- Intermediate inventory list/edit routes reuse the existing movement-led raw-material inventory components with `INTERMEDIATE_PRODUCT` as the type root.
-- Equipment assignment remains on the existing server RPC.
-- Existing `public.batch_step_complete_backflush` remains untouched; the gated UI calls additive wrapper `public.batch_step_complete_backflush_release`.
+  - `mes.batch_material_plan`
+- Tree release stores hierarchy metadata in JSON:
+  - `mes.batch_step.planned_params.hierarchy`
+  - `mes.batch_step.snapshot_json.hierarchy`
+  - `public.mes_batches.released_reference_json.process_tree_summary`
+- Frontend route addition:
+  - `/recipeEdit/:recipeId/:versionId/step-node/:nodeId?`
+  - uses stable process-tree `node_id` for executable node editing.
+- No new table definitions or production RPC signature changes.
 
 ## Validation Plan
-- Review specs/docs before implementation.
-- Run:
-  - `npm run type-check`
-  - focused `npx eslint` for changed Vue/route files
-  - `npm run build`, if type-check and lint pass
+- Validate JSON seed source:
+  - `jq empty docs/data/recipe_schema_v2.json docs/data/recipe_sample_v2.json`
+- Validate SQL syntax where tooling is available.
+- Run static checks:
   - `git diff --check`
-- Security review:
-  - verify new SQL functions derive tenant server-side through tenant-admin authorization
-  - verify direct client-supplied ownership fields are rechecked server-side
-  - verify existing production functions are not modified
+- Run frontend checks:
+  - `npm run type-check` in `beeradmin_tail`
+  - `npm run lint -- --max-warnings=0` or the project lint command if practical; if repo-wide pre-existing lint remains, report the blocker precisely.
+- If local DB access is available, apply only the new DML/function files with `psql -v ON_ERROR_STOP=1`.
+- If local DB access is not available, report that limitation and complete static validation.
 
 ## Final Decisions
-- Implementation slice chosen:
-  - additive stored functions
-  - gated batch step execution page write hardening
-  - gated batch creation wrapper use
-  - gated execution detail and summary read model use
-  - no changes to current production RPC files
-  - no normal-user route/menu promotion
-- Added additive SQL functions:
-  - `public.create_batch_from_recipe_release(jsonb)`
-  - `public.batch_execution_detail_get(uuid)`
-  - `public.batch_step_save_execution(uuid, jsonb)`
-  - `public.batch_step_save_material_actuals(uuid, jsonb)`
-  - `public.batch_step_post_inventory_outputs(uuid, jsonb)`
-  - `public.batch_step_complete_backflush_release(uuid, jsonb)`
-- Updated gated `BatchStepExecution.vue`:
-  - non-backflush step save now calls `public.batch_step_save_execution`
-  - material actual save now calls `public.batch_step_save_material_actuals`
-  - parameter, quality, and material result rows can carry equipment assignment links in JSON payloads/snapshots
-  - positive intermediate output rows can be posted to inventory through `public.batch_step_post_inventory_outputs`
-  - backflush completion now calls additive `public.batch_step_complete_backflush_release`
-- Kept existing production RPC files untouched:
-  - `public.create_batch_from_recipe`
-  - `public.batch_get_detail`
-  - `public.batch_step_complete_backflush`
-  - `public.batch_step_save_equipment_assignments`
-- Backflush completion remains on existing `public.batch_step_complete_backflush` for this slice.
-- Completed validation:
-  - `npm run type-check`
-  - `npx eslint src/views/Pages/BatchList.vue src/views/Pages/BatchEdit.vue src/views/Pages/BatchExecutionSummary.vue src/views/Pages/BatchStepExecution.vue src/router/tenant-routes.ts`
-  - `npx eslint src/views/Pages/RawMaterialInventory.vue src/views/Pages/RawMaterialInventoryEdit.vue`
-  - `npm run build`
-  - local DB apply check with `psql -v ON_ERROR_STOP=1` for additive SQL files 97, 98, 100, 101, 102, and 103
-  - static security review with grep for tenant derivation / tenant predicates
-  - `git diff --check`
-- Added gated `BatchExecutionSummary.vue`:
-  - route `/batches/:batchId/execution-summary`
-  - `requiresDevelopmentMode: true`
-  - read-only source is `public.batch_execution_detail_get`
-  - shows linked posted inventory movement count
-- Updated `BatchList.vue`:
-  - development-mode recipe creation calls `public.create_batch_from_recipe_release`
-  - non-recipe/normal creation keeps the existing `public.create_batch_from_recipe` path
-- Updated `BatchEdit.vue`:
-  - compact execution section now reads through `public.batch_execution_detail_get`
-  - execution summary navigation remains development-mode gated
-- Updated `BatchStepExecution.vue` HACCP handling:
-  - quality-check rows preserve HACCP/CCP metadata in the save payload
-  - QA table shows HACCP/CCP badge and critical-limit context
-  - required HACCP missing-result blocking remains enforced server-side by `public.batch_step_save_execution`
-- Added gated intermediate inventory routes:
-  - `/intermediateInventory`
-  - `/intermediateInventory/edit/:lotId?`
-  - both use `requiresDevelopmentMode: true`
-  - existing raw-material routes remain unchanged
-- Added `public.batch_step_post_inventory_outputs`:
-  - posts append-only `production_receipt` movements for intermediate outputs
-  - creates lots, movement lines, lot edges, and inventory projection rows
-  - links movement metadata to batch and batch step
-  - returns existing posted movement for idempotency
-- Security check note:
-  - `npm audit --audit-level=high` could not be completed in this environment because registry access is blocked; escalation was rejected because it would send dependency metadata to npm.
-- Security hardening follow-up:
-  - Hidden release RPCs now use `public._assert_tenant_admin()` so normal authenticated tenant users cannot call them directly while the features remain unreleased.
-
-## Remaining Issues
-- Open review items remain for the next slice:
-  - remove intermediate-inventory query-param bypass on existing raw-material routes
-  - align `public.batch_step_complete_backflush_release` with the full execution state machine
-  - expand execution summary detail if the grand-design summary scope is still required
-
-## Remaining Non-Goals For This Slice
-- Do not expose intermediate inventory routes to normal users; they must use `requiresDevelopmentMode`.
-- Do not invent correction/void behavior for posted batch-step intermediate receipts.
-- Do not create material master records from batch output names; output posting must resolve an existing active `mes.mst_material` or fail clearly.
-
-## Ambiguities
-- HACCP failed critical-limit policy is still open:
-  - block completion
-  - allow completion only with deviation
-  - auto-create deviation
-- Intermediate inventory policy is still open:
-  - exact correction/void rules for posted batch-step receipts
+- Current programming-completion decisions:
+  - implement tree authoring as additive UI behavior for `recipe_body_v2`
+  - keep `recipe_body_v1` flat-step editing unchanged
+  - regenerate compatibility `flow.steps[]` from tree executable leaves before saving v2 recipe bodies
+  - keep tree release explicitly selected by body-shape detection in batch creation rather than changing flat wrapper behavior
+  - show hierarchy metadata in execution displays without changing the execution state machine
+- Implemented programming slice follows the already chosen architecture:
+  - hierarchical recipe authoring through `flow.process_tree[]`
+  - flat executable release into `mes.batch_step`
+  - group nodes used for organization and summary, not direct execution rows
+  - executable leaf nodes carry hierarchy metadata in `snapshot_json` and `planned_params`
+- Compatibility path:
+  - keep current `flow.steps[]` and existing release RPCs unchanged during migration
+  - generate `flow.steps[]` from tree leaves while transition code still needs flat steps
+  - convert flat `flow.steps[]` into `flow.process_tree[]` only while loading an old v2 body that has no explicit `process_tree`; never resurrect tree nodes from generated compatibility steps after the user clears/deletes the tree
+  - add tree-aware preview/release RPCs instead of modifying production RPCs directly
+- This implementation now includes the DB slice, documentation/spec alignment, and the hidden frontend programming slice:
+  - added `recipe_body_v2` registry DML
+  - added `public.recipe_process_tree_preview`
+  - added `public.create_batch_from_recipe_tree_release`
+  - added shared frontend process-tree utilities
+  - added tree authoring in `RecipeEdit.vue`
+  - added stable `step-node/:nodeId` executable-node editing in `RecipeStepEditor.vue`
+  - added tree-aware preview/release routing in `BatchList.vue`
+  - added hierarchy path display in batch edit, step execution, and execution summary
+  - updated function docs/index/error catalog to reflect implemented SQL
+- Review-fix decisions:
+  - explicit empty `flow.process_tree[]` is preserved as empty and is not rehydrated from generated `flow.steps[]`
+  - execution-summary group status uses complete-like terminal states (`completed`, `skipped`, `cancelled`) and returns attention when any child has hold status or open deviations
+  - stale grand-design wording was updated to distinguish the earlier DB/docs slice from the completed programming slice
+- No DDL table definitions or production RPC signatures are changed in this slice.
+- Validation results:
+  - `jq empty docs/data/recipe_schema_v2.json docs/data/recipe_sample_v2.json` passed.
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json` passed.
+  - `recipe_body_schema_v2.sql` embedded JSON matches `docs/data/recipe_schema_v2.json`.
+  - `git diff --check -- . ':!todo.txt'` passed for the implementation diff.
+  - Full `git diff --check` is blocked by unrelated trailing whitespace in the pre-existing dirty `todo.txt` change.
+  - Stored-function version/grant/comment static checks for the new functions passed.
+  - Final spec/docs stale-reference scan found no open planned-state wording for the implemented DB slice.
+  - `npm run type-check` in `beeradmin_tail` passed.
+  - `npx eslint` on the changed frontend files passed with `--max-warnings=0`.
+  - `npm run build` in `beeradmin_tail` passed; Vite reported only the existing large-chunk warning.
+  - Review-fix validation rerun passed:
+    - `npm run type-check`
+    - `npx eslint src/views/Pages/RecipeEdit.vue src/views/Pages/BatchExecutionSummary.vue --max-warnings=0`
+    - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json docs/data/recipe_schema_v2.json docs/data/recipe_sample_v2.json`
+    - `git diff --check -- . ':!todo.txt'`
+    - `npm run build`; Vite reported only the existing large-chunk warning
+  - `npx eslint src/views/Pages/RecipeEdit.vue src/views/Pages/BatchExecutionSummary.vue src/locales/en.json src/locales/ja.json --max-warnings=0` was not usable because the project ESLint config ignores JSON files and reports ignored-file warnings as failures under `--max-warnings=0`; JSON files were validated with `jq` instead.
+  - SQL transactional apply could not run locally because no PostgreSQL server was listening on `/tmp/.s.PGSQL.5432`.
+  - No unit-test script was present in the available package manifests.
+  - Full `npx eslint . --max-warnings=0` in `beeradmin_tail` failed on pre-existing repo-wide issues, mainly generated `playwright-report` assets, one recorded E2E unused import, and existing Vue lint violations unrelated to this nested-process programming slice.
+- Remaining risk:
+  - The new SQL files still need execution against a development database because this workspace has `psql` installed but no reachable local PostgreSQL server.
+  - Browser-level route testing was not run because this task was validated with static checks and production build only.
+  - Audit compliance is partial: tree batch release writes a backend audit event, but recipe authoring still updates `mes.mst_recipe` and `mes.mst_recipe_version` directly from the frontend, so recipe edit/version changes are not audit-log compliant if recipe authoring is classified as an audited business mutation.

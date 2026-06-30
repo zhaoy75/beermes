@@ -7,6 +7,11 @@
 - MES -> Recipe Management -> Recipe List
 
 ## Users and Permissions
+- While recipe management is hidden:
+  - only development-mode users with tenant-admin or release-gated validation access can create, copy, edit, or delete recipes
+  - normal tenant users must not see recipe management navigation or direct routes
+- After recipe management is promoted:
+  - the tenant-user permissions below become the target behavior
 - Tenant user:
   - can browse recipe headers and versions
   - can create a new recipe
@@ -88,6 +93,8 @@
   - from `mes.mst_recipe_version.schema_code`
   - fallback:
     - `recipe_body_v1`
+  - nested-process recipes should use:
+    - `recipe_body_v2`
 - `Updated`
   - from recipe-version `updated_at`
   - fallback to recipe-header update time
@@ -102,6 +109,10 @@
   - `Recipe Category` optional
   - `Industry Type` optional
   - `Schema Key` required
+- Default schema choice:
+  - keep `recipe_body_v1` available for flat recipes
+  - allow `recipe_body_v2` for nested process-tree recipes
+  - do not silently upgrade existing flat recipes on create/copy
 - Save behavior:
   - create `mes.mst_recipe`
   - create initial `mes.mst_recipe_version`
@@ -118,6 +129,11 @@
   - create a new recipe header
   - clone the selected source version body into version `1`
   - set the new header `current_version_id`
+- Copy behavior for schema changes:
+  - copying v1 to v1 keeps `flow.steps[]`
+  - copying v2 to v2 keeps `flow.process_tree[]` and generated `flow.steps[]`
+  - converting v1 to v2 should create a default process tree from the flat steps only when an explicit conversion action is implemented
+  - converting v2 to v1 should be blocked or require an explicit flatten-only conversion
 
 ## Actions
 ### Refresh
@@ -156,6 +172,17 @@
   - version status `draft`
   - version number `1`
 - Schema selection belongs to registry-managed configuration in `registry_def`.
+- `recipe_body_v2` must exist in `registry_def` before it is offered as a valid schema option:
+  - `kind = 'recipe_schema'`
+  - `def_key = 'recipe_body_v2'`
+  - seed file: `DB/dml/registry_def/recipe_body_schema_v2.sql`
+- If `public.recipe_schema_get('recipe_body_v2')` fails, the UI must not create a v2 recipe body.
+- For `recipe_body_v2`, the initial recipe body must include:
+  - `flow.process_tree: []`
+  - `flow.steps: []`
+- `flow.process_tree[]` is canonical for nested authoring.
+- `flow.steps[]` is a generated compatibility view for release paths that still read flat steps.
+- Any v2 create/copy/conversion path that changes `flow.process_tree[]` must regenerate `flow.steps[]` before schema validation and persistence.
 
 ## Data Handling
 - Recipe header:
@@ -170,3 +197,4 @@
 ## Notes
 - This page is intentionally lightweight.
 - Detailed editing of materials and flow steps belongs to the recipe edit page.
+- Recipe list does not validate process tree details beyond schema-key lookup; tree validation belongs to the recipe editor and `public.recipe_process_tree_preview`.

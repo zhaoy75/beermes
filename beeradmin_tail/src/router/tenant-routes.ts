@@ -41,6 +41,16 @@ export const tenantRoutes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/recipeEdit/:recipeId/:versionId/step-node/:nodeId?',
+    name: 'recipeStepNodeEditor',
+    component: () => import('@/views/Pages/RecipeStepEditor.vue'),
+    meta: {
+      title: 'Recipe Step Node Editor',
+      requiresAuth: true,
+      requiresDevelopmentMode: true,
+    },
+  },
+  {
     path: '/recipeList',
     name: 'レシピ管理',
     component: () => import('@/views/Pages/RecipeList.vue'),

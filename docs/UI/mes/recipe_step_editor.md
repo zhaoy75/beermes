@@ -1,5 +1,5 @@
 ## Purpose
-- Edit one recipe flow-step row on a dedicated page.
+- Edit one executable recipe step or executable process-tree node on a dedicated page.
 - Persist the edited step back into `mes.mst_recipe_version.recipe_body_json`.
 
 ## Entry Points
@@ -9,15 +9,42 @@
 
 ## Route
 - `/recipeEdit/:recipeId/:versionId/step/:index?`
+- Existing route supports flat `flow.steps[]` editing by index.
+- For `recipe_body_v2`, add or migrate to a node-address route before implementation:
+  - `/recipeEdit/:recipeId/:versionId/step-node/:nodeId?`
+  - or an equivalent query route such as `/recipeEdit/:recipeId/:versionId/step-node?nodeId=...`
+- Use stable `node_id` as the route key.
+- Show hierarchy path as display context only; do not pass slash-delimited paths as ordinary route params.
 
 ## Modes
 ### Create Mode
-- route has no `index`
-- creates one new `flow.steps[]` row
+- v1 flat recipe:
+  - route has no `index`
+  - creates one new `flow.steps[]` row
+- v2 nested recipe:
+  - creates one executable node under the selected parent process node
+  - updates `flow.process_tree[]`
+  - regenerates compatibility `flow.steps[]`
 
 ### Edit Mode
-- route has `index`
-- edits one existing `flow.steps[]` row
+- v1 flat recipe:
+  - route has `index`
+  - edits one existing `flow.steps[]` row
+- v2 nested recipe:
+  - route has stable `node_id`
+  - edits one executable `flow.process_tree[]` node
+  - regenerates compatibility `flow.steps[]`
+
+### Group Node Editing
+- Group and milestone nodes do not need the full step editor.
+- They should use a compact node editor in Recipe Edit or a separate node editor with only:
+  - node code
+  - node name
+  - node type
+  - sequence
+  - execution mode
+  - notes/instructions
+- Group nodes must not expose material actuals, parameters, or QC execution fields unless they are converted to executable nodes.
 
 ## Layout
 ### Header
@@ -32,6 +59,8 @@
   - `instructions` and `notes` sit side by side on wide screens
   - mobile keeps the fields stacked
 - `step_no`
+  - v1 flat source field
+  - v2 generated executable order; not the canonical tree order
 - `step_type`
 - `step_code`
 - `step_name`
@@ -42,9 +71,11 @@
 
 ### Section 2: Input Materials / Output Materials
 - input material editor:
-  - `flow.steps[].material_inputs`
+  - v1: `flow.steps[].material_inputs`
+  - v2: executable process node `material_inputs`
 - output material editor:
-  - `flow.steps[].material_outputs`
+  - v1: `flow.steps[].material_outputs`
+  - v2: executable process node `material_outputs`
 - this section edits step-level material consumption and step-level material/output results
 - UI flow
   - material_inputs
@@ -56,7 +87,8 @@
 
 ### Section 3: Equipments
 - array editor for:
-  - `flow.steps[].equipment_requirements`
+  - v1: `flow.steps[].equipment_requirements`
+  - v2: executable process node `equipment_requirements`
 - this section stays step-level only
 - it does not reintroduce top-level `recipe_body_json.equipment`
 - UI 
@@ -67,11 +99,13 @@
 
 ### Section 4: Parameters
 - array editor for:
-  - `flow.steps[].parameters`
+  - v1: `flow.steps[].parameters`
+  - v2: executable process node `parameters`
 
 ### Section 5: QA
 - array editor for:
-  - `flow.steps[].quality_checks`
+  - v1: `flow.steps[].quality_checks`
+  - v2: executable process node `quality_checks`
 
 ## Data Sources
 - `mes.mst_recipe`
@@ -85,12 +119,20 @@
 ## Save Behavior
 - save updates the target version row in `mes.mst_recipe_version`
 - only `recipe_body_json` is updated
+- v1 save updates `recipe_body_json.flow.steps[]`
+- v2 save updates the selected executable node in `recipe_body_json.flow.process_tree[]`
+- v2 save regenerates `recipe_body_json.flow.steps[]` as compatibility output
+- v2 save must regenerate `flow.steps[]` before schema validation and before persisting the version row
 - after save:
   - navigate back to `レシピ編集`
 
 ## JSON Handling
-- target array:
-  - `recipe_body_json.flow.steps`
+- target structure:
+  - v1: `recipe_body_json.flow.steps`
+  - v2: `recipe_body_json.flow.process_tree`
+- compatibility array:
+  - v2: `recipe_body_json.flow.steps` is generated from executable process-tree nodes
+  - generated rows include source executable `node_id`
 - edited on this page:
   - scalar step fields
   - `material_inputs`
@@ -102,9 +144,20 @@
   - `hold_constraints`
 
 ## Validation
-- `step_no` must be a positive integer
-- `step_code` is required
-- `step_name` is required
+- v1:
+  - `step_no` must be a positive integer
+  - `step_code` is required
+  - `step_name` is required
+- v2:
+  - executable node `node_id` is required
+  - `node_id` values must be unique within the recipe version
+  - executable node `node_code` is required
+  - executable node `node_name` is required
+  - sibling `node_code` values must be unique
+  - executable leaf codes must be unique within the recipe version
+  - `sequence` must be a positive integer
+  - executable nodes should not have children in the first implementation
+  - generated `step_no` must be a positive integer
 
 ## Notes
 - step-type options use schema enum values when available
@@ -119,3 +172,8 @@
 - current recipe field names on this page are:
   - `flow.steps[].material_inputs[].material_type`
   - `flow.steps[].material_outputs[].output_material_type`
+- nested recipe field names on this page are:
+  - executable process node `material_inputs[].material_type`
+  - executable process node `material_outputs[].output_material_type`
+  - executable process node `parameters[]`
+  - executable process node `quality_checks[]`

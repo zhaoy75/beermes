@@ -12,7 +12,11 @@
 - Normal users must not see this page or related navigation while the feature is hidden.
 
 ## Users and Permissions
-- Tenant User: input and maintain step execution data
+- While step execution is hidden:
+  - route/menu/action access requires development mode plus tenant-admin or release-gated validation access
+  - normal tenant users must not see the page or call hidden execution RPCs directly
+- After step execution is promoted:
+  - Tenant User can input and maintain step execution data according to the promoted backend policy
 
 ## Page Layout
 - batch / step context
@@ -50,6 +54,12 @@
 - batch code
 - product name
 - released recipe link summary
+- hierarchy path when available
+  - source:
+    - `mes.batch_step.planned_params.hierarchy.path_names`
+    - fallback `mes.batch_step.snapshot_json.hierarchy.path_names`
+  - example display:
+    - `Brewing / Mashing / Mash In`
 - step no
 - step code
 - step name
@@ -77,11 +87,17 @@
   - find next step by `step_no`
   - if next step status is `open`, set it to `ready`
   - update batch status to `in_progress`, `hold`, or `finished` when the transition clearly implies it
+- nested recipe behavior:
+  - this page still owns exactly one executable `mes.batch_step`
+  - group nodes from `flow.process_tree[]` do not get their own execution page
+  - previous/next behavior follows generated flat `step_no`, not tree display sequence
+  - hierarchy path is display context only
 
 ## Parameters
 - planned source:
   - `mes.batch_step.planned_params.parameters`
   - fallback `mes.batch_step.snapshot_json.parameters`
+- for tree-released recipes, these arrays come from the executable process-tree node selected during release
 - actual result input:
   - actual value
   - comment
@@ -94,6 +110,7 @@
 - planned source:
   - `mes.batch_step.quality_checks_json`
   - fallback `mes.batch_step.snapshot_json.quality_checks`
+- for tree-released recipes, planned quality checks come from the executable process-tree node selected during release
 - editable:
   - result status
   - result value
@@ -188,3 +205,7 @@
 - this page is the owner of step auto-progression in the current UI phase
 - existing production RPC files are not modified by this implementation slice
 - normal-user visibility remains unchanged because this route is still gated
+- nested recipe support must not change the execution table contract:
+  - one route for one executable `mes.batch_step`
+  - one status per executable step
+  - group status is derived by summary pages, not saved here

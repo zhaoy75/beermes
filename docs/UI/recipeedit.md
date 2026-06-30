@@ -1,47 +1,16 @@
-create a recipe edit page, related tables are below 1. The requirement are as below:
-1. steps in process should be trade as a section
-2. field of each step should be dynamically generated based on step_key information
-3. list in each step should be freely editable, addable and deletable
-4. qc field is optional, if exist, should be editable, addable and deletable
+# Recipe Edit Legacy Note
 
-1. recipt related table
+This file is retained as a compatibility pointer for older references.
 
+Current recipe edit specification:
+- [docs/UI/mes/recipeedit.md](/Users/zhao/dev/other/beer/docs/UI/mes/recipeedit.md)
 
-create an recipt list page, 
+Nested process-step grand design:
+- [specs/recipe-nested-process-step-grand-design.md](/Users/zhao/dev/other/beer/specs/recipe-nested-process-step-grand-design.md)
 
-ビール設計（Recipe）
-　IN: 過去のビール設計書をコピー
-　Process　
-　　-AVB,IBU,SRM,OG,FGの設定
-　　-原材料の設定
-  　-各工程の設定
-　　計算式あり。
-　Out：
-　　ビール設計書　
-原材料仮見積
-　IN: ビール設計書＋エキス実績
-　Process：
-　　-原材料の種類と量を特定
-　　-エキス実績に基づく原材料のコスト計算
-　　-必要な原材料のリストを作成
-　Out: 仕込原材料
-在庫確認
-　IN: 仕込原材料
-　Process：
-　　-在庫の有無を確認
-　Out: 確定仕込原材料
-発注
-  IN: 確定仕込原材料
-  Process：
-    -発注書の作成
-    -発注の実行
-  Out: 発注書
-LOT管理
-　STEPs
-　　原材料リスト
-　　生産物リスト
-　　　廃棄、移動
-　　加工装置
-　　作業指示書
-　　加工予定時間
-　　QCデータ
+Current direction:
+- `recipe_body_v1` keeps flat `flow.steps[]`.
+- `recipe_body_v2` uses canonical `flow.process_tree[]`.
+- `flow.steps[]` remains a generated compatibility view for executable leaf nodes during migration.
+- Recipe authoring may be tree-structured.
+- Batch execution remains flat by releasing only executable leaves to `mes.batch_step`.

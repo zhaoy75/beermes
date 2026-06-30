@@ -8,6 +8,10 @@
 
 ## Users and Permissions
 - Admin / tenant admin: can edit batches and can run controlled cancellation for batches with movement/business history.
+- Recipe-backed batch creation is hidden while recipe release is under validation:
+  - normal tenant users keep the existing batch-header creation behavior
+  - recipe selection and tree release actions require development mode plus tenant-admin or release-gated access
+  - backend release RPCs must enforce this even if a client crafts a request
 - Tenant User:
   - can physically delete only batches with no movement history, no tax report refs, no active tax corrections, and no MES execution/business history
   - cannot delete/cancel a batch with movements or other business history
@@ -68,9 +72,23 @@
   recipe selection is hidden when `VITE_DEVELOPMENT_MODE` is off because recipe functions are still under development
   when selected, current released version should be derived from `mes.mst_recipe.current_version_id`
   when not selected, batch header only is created
+  recipe option loading must include or refetch:
+    - `mes.mst_recipe.current_version_id`
+    - `mes.mst_recipe_version.status`
+    - `mes.mst_recipe_version.schema_code`
+    - enough `mes.mst_recipe_version.recipe_body_json` shape to detect `flow.process_tree[]`
+  selected recipe version should be inspected for recipe body shape:
+    - flat v1 / no `flow.process_tree[]`: use flat release path
+    - nested v2 / has `flow.process_tree[]`: use tree-aware release path after preview validation
   after user fill the form and click confirm button:
-    - if development mode is on and a recipe is selected, call additive wrapper `create_batch_from_recipe_release`
-    - otherwise keep the existing `create_batch_from_recipe` path unchanged
+    - if development mode is on and a flat recipe is selected, call additive wrapper `create_batch_from_recipe_release`
+    - if development mode is on and a nested process-tree recipe is selected, call `create_batch_from_recipe_tree_release`
+    - if no recipe is selected, keep the existing batch-header creation path unchanged
+  before tree release:
+    - call `recipe_process_tree_preview`
+    - block release if preview returns release-blocking errors
+    - show flattened executable step order and hierarchy path when validation warnings exist
+  if the current recipe list state does not include schema/body-shape data, confirm must refetch the selected current version before choosing a release RPC
   active batch attribute fields should be shown and saved to `entity_attr` after the batch is created
   at create time, do not force any batch attribute as required
 
@@ -127,9 +145,23 @@
 - selected recipe source:
   - `mes.mst_recipe`
   - `mes.mst_recipe_version`
-- batch release function expands `mes.mst_recipe_version.recipe_body_json` into:
+- recipe selector data contract:
+  - recipe id/code/name
+  - current version id
+  - version number/status
+  - `schema_code`
+  - `recipe_body_json.flow.process_tree` presence or a backend-computed equivalent shape flag
+- never route a selected recipe to the flat wrapper solely because the page did not load `recipe_body_json`
+- flat batch release function expands `mes.mst_recipe_version.recipe_body_json.flow.steps[]` into:
   - `mes.batch_step`
   - `mes.batch_material_plan`
+- tree batch release function expands executable leaves from `mes.mst_recipe_version.recipe_body_json.flow.process_tree[]` into:
+  - `mes.batch_step`
+  - `mes.batch_material_plan`
+- tree release stores hierarchy metadata in:
+  - `mes.batch_step.planned_params.hierarchy`
+  - `mes.batch_step.snapshot_json.hierarchy`
+  - `mes_batches.released_reference_json.process_tree_summary`
 - other attribute stored in entity_attr
 - batch create attribute fields:
   - read active `attr_set`, `attr_set_rule`, and `attr_def` rows for domain `batch`

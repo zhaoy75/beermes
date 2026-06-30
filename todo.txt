@@ -1211,4 +1211,92 @@ openssl s_client \
   6/8 18:00　打ち合わせ
 　
 
+You are working in an existing production-style codebase. we have release first version of the system, 
+but there are still some features not implemented and some bugs need to be fixed. Please follow the 
+instructions below to complete the remaining work.
+
+Goal:
+- Refine the recipe editor to allow user to create and edit recipe
+- Refine the create batch from recipe function to allow user to create batch based on recipe and link the batch with the recipe
+  - complete the control state machine for batch execution 
+  - refine the equipment assignment function in batch step execution page
+  - complete the batch step execution page to show the assigned equipment and allow user to update the assigned equipment
+  - complete the batch step so user can record the execution result and link the execution result with the assigned equipment
+  - implate haccp check in batch step execution page
+- implement a summary page show the batch execution result 
+- implement inventory management page to show the inventory of raw material and intermediate product, allow user to maintain the inventory and link the inventory with the batch execution
+
+Important constraints:
+- Make minimal changes, because the system is already in production and we want to avoid introducing new bugs.
+- Do not modify unrelated files.
+- Preserve existing behavior unless the task requires a change.
+- Add or update tests when behavior changes.
+- For authorization/security logic, do not trust client input.
+
+Execution loop:
+1. Inspect the relevant files.
+2. Explain the plan briefly and write specs for the implementation.
+3. Give a high-level grand design for the implementation, including any new data models, API endpoints, UI changes, and how they interact with existing components.
+4. review the design and identify any potential issues or edge cases. refine the design until important issues are resolved. 
+
+
+
+Final output:
+- A grand design document for the implementation, including:
+  - data models modification 
+  - possible file changes
+  - UI changes and how they integrate with existing components
+  - Specification need user input
+
+
+
+You are working in an existing production-style codebase. we have release first version of the system, 
+but there are still some features not implemented and some bugs need to be fixed. Please follow the 
+instructions below to complete the remaining work.
+
+
+Goal:
+implement features according to the requirement in the mes-execution-inventory-grand-design.md file, including
+
+Important constraints:
+- Make minimal changes, because the system is already in production and we want to avoid introducing new bugs.
+- Do not modify unrelated files.
+- Preserve existing behavior unless the task requires a change.
+- Add or update tests when behavior changes.
+- For authorization/security logic, do not trust client input.
+- following coding rule for current code base like 
+ - error handling, logging, naming convention, code structure and code style.
+ - date and time usage
+ - 
+
+Execution loop:
+1. Inspect the relevant files.
+2. Explain the plan briefly and write or modify (if there is existing one) specs/doc for every page and stored function. 
+3. review specs/doc and fix your finding you are sured
+4. write the source follow Coding and domain Rules designed in AGENTS.md 
+5. review the source and compare the current implementation with the requirement, identify the gap and propose a solution to fill the gap.
+6. Run the relevant checks:
+   - lint
+   - typecheck
+   - check security issues
+   - build, if applicable
+7. If any check fails, fix the root cause and rerun.
+8. Repeat until checks pass or explain the blocker.
+
+
+Final output:
+- source
+- file changed
+- isuue list 
+- ambiguity list
+
+
+
+
+
+要件定義
+1回目　7/1  レシピ＆バッチ（仕込み）　
+2回目　  レシピ＆バッチ（仕込み）　＋　タンク装置
+3回目　  タンク装置 + 原材料
+4回目　　業務フロー、機能一覧確認１
 

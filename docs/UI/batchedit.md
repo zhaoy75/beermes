@@ -9,7 +9,13 @@
 - 製造管理 -> バッチ管理　→　追加 -> 作成
 
 ## Users and Permissions
-- Tenant User: edit all batch information
+- Normal tenant users keep the existing production Batch Edit behavior.
+- While execution-detail features are hidden:
+  - step execution status, execution summary navigation, and tree hierarchy display remain development-mode gated
+  - actions that call hidden execution RPCs require tenant-admin or release-gated validation access
+  - normal tenant users must not see hidden execution controls or call their RPCs directly
+- After execution features are promoted:
+  - Tenant User: edit allowed batch information according to the promoted backend policy
 
 ## Page Layout
 ### Header: バッチ管理
@@ -89,6 +95,11 @@
         open deviation count
       do not show a dedicated large execution summary block
       source should be additive read model RPC `public.batch_execution_detail_get`
+      while hidden, this RPC requires tenant-admin or release-gated authorization; after promotion, tenant-user access requires an explicit backend permission update
+      if steps were released from a nested process tree, show hierarchy context from:
+        - `mes.batch_step.planned_params.hierarchy`
+        - `mes.batch_step.snapshot_json.hierarchy`
+      display step path as compact text such as `Brewing / Mashing / Mash In`
       state machine is not executed on this page
       when a step is completed or skipped on 工程実行 page, this page only reflects the updated step statuses
       show a compact link to the dedicated execution summary page only when development mode is on
@@ -137,6 +148,8 @@
     this is replaced by read-only execution status / step execution visibility
     batch page does not edit recipe steps
     batch page shows released execution-side steps
+    released execution-side steps are always flat `mes.batch_step` rows, even when the recipe was authored as a tree
+    group/process nodes from the recipe tree can appear only as display grouping, not as editable execution rows
     step detail should not open in a drawer
     clicking a step row or 詳細 button should move to dedicated page `/batches/:batchId/step/:stepId`
 
@@ -189,6 +202,7 @@
 - released recipe snapshot stored in `mes_batches.recipe_json` and `mes_batches.released_reference_json`
 - execution status stored in `mes.batch_step` and related execution tables
 - batch edit execution section reads execution details through `public.batch_execution_detail_get`
+- nested recipe hierarchy display reads hierarchy metadata from released step snapshots and does not re-read mutable recipe draft data
 
 ## other
 - this page should be multilanguage (english and japanese)

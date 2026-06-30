@@ -42,6 +42,8 @@
   - `public.batch_step_save_equipment_assignments`
   - `public.batch_step_complete_backflush`
   - raw-material inventory transactional commands in `db/function/94_public.raw_material_transactional_commands.sql`
+- Current recipe body v1 uses flat `flow.steps[]`.
+- Nested recipe body v2 should use canonical `flow.process_tree[]` plus a generated flat `flow.steps[]` compatibility view during migration.
 - Inventory source of truth is movement-led:
   - `public.inv_movements`
   - `public.inv_movement_lines`
@@ -102,6 +104,8 @@
   - `batchExecutionSummary`
   - `intermediateInventory`
 - If the app keeps using the current `DEVELOPMENT_MODE_ENABLED` gate, do not replace it during the first implementation. Add narrower feature flags only when release needs differ by feature.
+- Page specs that list `Tenant User` access describe the post-promotion target behavior.
+- During hidden validation, recipe authoring, tree preview/release, step execution, and execution summary actions require development-mode plus tenant-admin or release-gated backend authorization.
 
 ## Usability Review
 - Recipe editor:
@@ -161,7 +165,7 @@
 - Continue storing editable recipe design in:
   - `mes.mst_recipe`
   - `mes.mst_recipe_version.recipe_body_json`
-- Extend the recipe JSON schema by convention rather than table columns:
+- For flat `recipe_body_v1`, extend the recipe JSON schema by convention rather than table columns:
   - `flow.steps[].quality_checks[].haccp`
   - `flow.steps[].quality_checks[].haccp_ccp_id`
   - `flow.steps[].quality_checks[].critical_limit_min`
@@ -169,9 +173,21 @@
   - `flow.steps[].equipment_requirements[]`
   - `flow.steps[].material_inputs[].consumption_mode`
   - `flow.steps[].material_outputs[]`
+- For nested `recipe_body_v2`, store the same executable-step fields on process tree nodes where `execution_mode = executable`:
+  - `flow.process_tree[].children[]...node_id`
+  - `flow.process_tree[].children[]...quality_checks[]`
+  - `flow.process_tree[].children[]...equipment_requirements[]`
+  - `flow.process_tree[].children[]...material_inputs[]`
+  - `flow.process_tree[].children[]...material_outputs[]`
+- During migration, maintain generated `flow.steps[]` as a compatibility projection of executable tree leaves.
+- `recipe_body_v2` must be seeded into `public.registry_def` before it is offered by schema selection:
+  - `kind = 'recipe_schema'`
+  - `def_key = 'recipe_body_v2'`
+  - `spec` matches the accepted `docs/data/recipe_schema_v2.json`
 - Reasoning:
   - existing `recipe_schema.json` and `batch_schema.json` already include HACCP-compatible fields
-  - `create_batch_from_recipe` already snapshots step quality checks, material inputs, and equipment requirements into batch-step rows.
+  - `create_batch_from_recipe` already snapshots flat step quality checks, material inputs, and equipment requirements into batch-step rows
+  - tree-aware release can write the same batch-step fields while adding hierarchy metadata.
 
 ### Batch Header
 - Reuse `public.mes_batches`:
@@ -192,6 +208,19 @@
   - `quality_checks_json`
   - `snapshot_json`
   - `notes`
+- For tree-released recipes, `mes.batch_step` remains flat and represents executable leaf nodes only.
+- Store hierarchy metadata in JSON first:
+  - `planned_params.hierarchy.node_id`
+  - `planned_params.hierarchy.path`
+  - `planned_params.hierarchy.path_names`
+  - `planned_params.hierarchy.display_sequence`
+  - `snapshot_json.hierarchy`
+- Do not store group nodes as executable `mes.batch_step` rows in the first implementation.
+- Optional later columns, only when reporting/filtering needs require them:
+  - `hierarchy_path`
+  - `display_sequence`
+  - `depth`
+  - `parent_step_code`
 - Proposed JSON convention inside `quality_checks_json`:
   - planned fields stay from recipe snapshot
   - result fields:
@@ -319,6 +348,37 @@
   - duplicate batch codes remain allowed because `mes_batches.id` is canonical
   - recipe-less batch creation remains supported for compatibility
   - missing material type or UOM in recipe should fail early with a specific error.
+
+### New `public.recipe_process_tree_preview`
+- Purpose:
+  - validate nested `recipe_body_v2.flow.process_tree[]` before release.
+- Signature:
+  - `public.recipe_process_tree_preview(p_recipe_version_id uuid) returns jsonb`
+- Responsibilities:
+  - derive tenant server-side
+  - require tenant-admin or release-gated authorization while hidden
+  - validate recipe version ownership
+  - validate node shape, duplicate executable codes, circular dependencies, empty groups, and missing executable leaves
+  - return a flattened executable preview without writing batch rows
+  - return warnings separately from release-blocking errors.
+
+### New `public.create_batch_from_recipe_tree_release`
+- Purpose:
+  - release nested process-tree recipes without changing existing flat recipe release functions.
+- Signature:
+  - `public.create_batch_from_recipe_tree_release(p_doc jsonb) returns jsonb`
+- Responsibilities:
+  - require gated tenant-admin/release authorization while hidden
+  - select the approved recipe version by default
+  - traverse `flow.process_tree[]` depth-first by `sequence`
+  - insert only executable leaf nodes into `mes.batch_step`
+  - preserve source executable `node_id` in step snapshot/hierarchy metadata
+  - write hierarchy metadata into `planned_params` and `snapshot_json`
+  - generate `mes.batch_material_plan` rows from executable-node `material_inputs`
+  - set the first executable step to `ready`.
+- Compatibility:
+  - if `flow.process_tree[]` is absent, callers should use the current flat release path
+  - do not silently reinterpret flat recipes as trees inside the existing production function.
 
 ### Existing `public.batch_get_detail`
 - No change.
@@ -448,6 +508,7 @@
 
 ### Recipe List / Recipe Editor
 - Keep recipe pages hidden from normal users until recipe create/edit validation is hardened and the release flag is approved.
+- `RecipeList.vue` schema selection must validate `recipe_body_v2` through `public.recipe_schema_get`; if the registry seed is absent, the option must not be offered as a valid create/copy choice.
 - Keep existing editor sections:
   - header/version
   - materials
@@ -473,6 +534,15 @@
 - When enabled for development/admin users, show recipe selection with version status and version number.
 - Show recipe version status and version number.
 - Default to current approved version.
+- The recipe selector must carry or refetch the selected current version before confirm:
+  - `mst_recipe.current_version_id`
+  - `mst_recipe_version.status`
+  - `mst_recipe_version.schema_code`
+  - enough `mst_recipe_version.recipe_body_json` shape to distinguish `flow.process_tree[]` from flat `flow.steps[]`
+- Confirm behavior:
+  - flat v1 or missing `flow.process_tree[]`: call `public.create_batch_from_recipe_release`
+  - nested v2 with `flow.process_tree[]`: call `public.recipe_process_tree_preview` first, then `public.create_batch_from_recipe_tree_release` if `can_release = true`
+  - if the UI cannot determine shape from loaded data, refetch the selected version instead of defaulting to the flat wrapper
 - After creation:
   - navigate to `/batches/:batchId`
   - show released recipe link in `BatchEdit.vue`
@@ -563,10 +633,19 @@
 ### Specs / Docs
 - `specs/current-task.md`
 - `specs/mes-execution-inventory-grand-design.md`
+- `specs/recipe-nested-process-step-grand-design.md`
+- `docs/mes_recipe.md`
+- `docs/data/recipe_schema_v2.json`
+- `docs/data/recipe_sample_v2.json`
+- `docs/UI/mes/recipelist.md`
 - `docs/UI/mes/recipeedit.md`
 - `docs/UI/mes/recipe_step_editor.md`
+- `docs/UI/batchlist.md`
 - `docs/UI/batchedit.md`
 - `docs/UI/batch_step_execution.md`
+- `docs/UI/batch_execution_summary.md`
+- `docs/db/function/public.recipe_process_tree_preview.md`
+- `docs/db/function/public.create_batch_from_recipe_tree_release.md`
 - `specs/raw-material-inventory-page.md`
 - `specs/raw-material-inventory-edit-page.md`
 
@@ -583,7 +662,10 @@
 - new `DB/function/101_public.create_batch_from_recipe_release.sql`
 - new `DB/function/102_public.batch_execution_detail_get.sql`
 - possible new `DB/function/103_public.batch_step_complete_backflush_release.sql`
-- possible new `DB/function/104_public.batch_step_save_equipment_assignments_release.sql`
+- possible future `batch_step_save_equipment_assignments_release.sql` file, with a new non-conflicting function number if implemented
+- new `DB/function/104_public.recipe_process_tree_preview.sql`
+- new `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
+- new `DB/dml/registry_def/recipe_body_schema_v2.sql`
 - optional DDL only if strong relational links are approved:
   - `db/ddl/mes_recipe.sql`
 

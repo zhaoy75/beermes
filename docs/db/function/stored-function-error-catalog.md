@@ -26,8 +26,8 @@ Example:
 
 - Source scanned: `DB/function/*.sql`
 - Pattern scanned: active lines starting with `raise exception`
-- Current scan count: 253 active `raise exception` statements
-- Current same-line coded count: 202 statements using a `CODE: message` prefix
+- Current scan count: 537 active `raise exception` statements
+- Current same-line coded count: 468 statements using a `CODE: message` prefix
 - Current issue: several coded exceptions are multi-line, and several helper functions still raise uncoded messages.
 
 Re-scan command:
@@ -87,6 +87,7 @@ These codes have one clear user meaning. They can receive locale entries now. Co
 | `BLB001`-`BLB003` | `05_public._assert_live_batch_for_write.sql` | Ready | Live-batch write guard. `BLB003` blocks new history on archived/cancelled batches. |
 | `BSEA001`-`BSEA015` | `73_public.batch_step_save_equipment_assignments.sql` | Ready / Ready + details | Equipment assignment validation. `BSEA010`, `BSEA014`, `BSEA015` should eventually include equipment/time detail. |
 | `BSBC001`-`BSBC027` | `72_public.batch_step_complete_backflush.sql` | Ready / Ready + details | Backflush validation. Codes with lot/material placeholders should move values to JSON detail. |
+| `CBTR001`-`CBTR008`, `CBTR020`-`CBTR023` | `105_public.create_batch_from_recipe_tree_release.sql` | Ready / Ready + details | Nested process-tree release validation. `CBTR006` carries preview detail; material/UOM errors carry JSON `DETAIL`. |
 | `DRC001`, `DRC002`, `DRC004`-`DRC008` | `70_public.domestic_removal_complete.sql` | Ready / Ready + details | Domestic removal checks. `DRC006`, `DRC008` need details for status/tax type. |
 | `EDCS001` | `69_public.ensure_dummy_domestic_customer_site.sql` | Ready + details | Tenant id should be detail, not shown by default. |
 | `GTR001`-`GTR005` | `66_public.get_current_tax_rate.sql` | Ready | Tax-rate lookup/master-data errors. `GTR005` repeats with the same meaning. |
@@ -102,6 +103,7 @@ These codes have one clear user meaning. They can receive locale entries now. Co
 | `PP002`, `PP003`, `PP005`-`PP008` | `42_public.product_produce.sql` | Ready | Production validation and duplicate document errors. |
 | `PPR002`, `PPR005`, `PPR007` | `45_public.product_produce_rollback.sql` | Ready / Ready + details | Produce rollback target missing, downstream block, duplicate doc. |
 | `PU003`, `PU006`, `PU008`, `PU009`, `PU010` | `71_public.product_unpacking.sql` | Ready / Ready + details | Unpacking target/source/doc validation. |
+| `RPTP001`-`RPTP004`, `RPTP010`-`RPTP020`, `RPTP022`, `RPTP023` | `104_public.recipe_process_tree_preview.sql` | Ready / Ready + details | Nested process-tree preview validation. Returned preview errors include structured node/dependency context. |
 | `RSG001`-`RSG003` | `68_public.recipe_schema_get.sql` | Ready | Recipe schema errors. |
 | `TRG001`, `TRG003`, `TRG004`, `TRG005` | `74_public.tax_report_generate.sql` | Ready / Ready + details | Tax report generation validation. `TRG005` includes period detail for empty-period creation. |
 | `TRM001`, `TRM002` | `76_public.tax_report_mark_stale_for_movement.sql` | Ready + details | `TRM002` already translated in UI; should eventually expose report status/year/month as JSON detail. |
@@ -161,6 +163,8 @@ These codes can be translated, but complete messages need structured values from
 | `PF005`, `PFR005`, `PFR006`, `PPR005`, `PPR006`, `PU005`, `PM007` | `lot_id`, `lot_no`, `site_id`, `required_qty`, `available_qty`, `uom_id`, `movement_id` |
 | `PM004`, `PM005`, `PM011`, `PM012` | `movement_intent`, `edge_type`, `tax_decision_code`, `dst_site_type`, nested tax-rate error |
 | `PMF500` | `segment_index`, nested `business_code`, nested `message` |
+| `CBTR006` | full preview payload in `DETAIL`; UI should show the first blocking preview error and keep full detail expandable |
+| `CBTR020`-`CBTR023` | `step_code`, `node_id`, `material_type`, `uom_code`, source section |
 | `RSG002` | `def_key` |
 | `TRM002` | `status`, `tax_year`, `tax_month`, `tax_report_id` |
 
@@ -308,6 +312,40 @@ These exceptions need stable codes before they can participate in the translatio
 | `68_public.recipe_schema_get.sql:18-47` | `RSG001`-`RSG003` | recipe schema lookup/definition validation | Ready |
 | `69_public.ensure_dummy_domestic_customer_site.sql:39` | `EDCS001` | dummy customer site type missing | Ready + details |
 | `70_public.domestic_removal_complete.sql:28-148` | `DRC001`-`DRC008` | domestic removal validation | Mixed; `DRC003` ambiguous |
+
+### Recipe Tree Preview And Release
+
+| Source | Code | Raw message variants | Classification |
+|---|---|---|---|
+| `104_public.recipe_process_tree_preview.sql` | `RPTP001` | recipe version id required | Ready |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP002` | recipe version not found | Ready |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP003` | recipe body is not an object | Ready |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP004` | process tree is missing or not an array | Ready |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP010` | node required field missing | Ready + details |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP011` | duplicate node id | Ready + details |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP012` | duplicate sibling node code | Ready + details |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP013` | duplicate executable node code | Ready + details |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP014` | executable node has children | Ready + details |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP015` | no executable leaf exists | Ready |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP016` | dependency shape or relation type invalid | Ready + details |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP017` | dependency endpoint is not executable | Ready + details |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP018` | dependency cycle | Ready + details |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP019` | empty group node | Ready + details |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP020` | node sequence invalid | Ready + details |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP022` | children must be an array | Ready + details |
+| `104_public.recipe_process_tree_preview.sql` | `RPTP023` | execution mode invalid | Ready + details |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR001` | release payload must be an object | Ready |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR002` | recipe id required or invalid | Ready |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR003` | batch code required | Ready |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR004` | recipe version not found | Ready |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR005` | selected recipe version must be approved | Ready |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR006` | process tree validation failed | Ready + details |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR007` | recipe body is not an object | Ready |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR008` | process tree is missing or not an array | Ready |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR020` | material input missing material type | Ready + details |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR021` | material input missing UOM code | Ready + details |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR022` | material type not found | Ready + details |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR023` | UOM code not found | Ready + details |
 
 ## Recommended Cleanup Order
 

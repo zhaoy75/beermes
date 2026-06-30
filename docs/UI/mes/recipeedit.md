@@ -9,12 +9,18 @@
   - `/recipeEdit/:recipeId/:versionId`
 
 ## Users and Permissions
+- While recipe management is hidden:
+  - route/menu/action access requires development mode plus tenant-admin or release-gated validation access
+  - normal tenant users must not reach the page through navigation or direct URL
+  - preview validation calls must follow the same hidden-feature backend authorization
+- After recipe management is promoted:
+  - the tenant-user permissions below become the target behavior
 - Tenant user:
   - can edit recipe header fields
   - can edit recipe version metadata
   - can edit outputs in recipe-body JSON
   - can edit materials in recipe-body JSON
-  - can edit flow steps in recipe-body JSON
+  - can edit process tree nodes and executable steps in recipe-body JSON
   - can edit global quality checks and release criteria in recipe-body JSON
   - can edit document references in recipe-body JSON
   - can version up
@@ -43,9 +49,10 @@
   - maintain `recipe_body_json.outputs.co_products`
   - maintain `recipe_body_json.outputs.waste`
 
-### Section 4: Flow Steps
+### Section 4: Process Tree / Flow Steps
 - Purpose:
-  - maintain `recipe_body_json.flow.steps`
+  - maintain `recipe_body_json.flow.process_tree` for nested recipes
+  - maintain or regenerate `recipe_body_json.flow.steps` as a compatibility flat executable-step view during migration
 
 ### Section 5: Quality
 - Purpose:
@@ -65,7 +72,7 @@
 - Supported sections:
   - `Materials`
   - `Outputs`
-  - `Flow Steps`
+  - `Process Tree / Flow Steps`
   - `Quality`
   - `Documents`
 - When the switch is turned off:
@@ -167,19 +174,60 @@
 - Add/edit behavior:
   - add and edit actions open the dedicated recipe item editor page
 
-### Flow Steps Grid
+### Process Tree / Flow Steps Grid
 - Source:
-  - `recipe_body_json.flow.steps`
-- Main fields:
-  - `step_no`
-  - `step_code`
-  - `step_name`
-  - `step_type`
-  - `duration_sec`
+  - canonical for `recipe_body_v2`:
+    - `recipe_body_json.flow.process_tree`
+  - compatibility for `recipe_body_v1` and migration:
+    - `recipe_body_json.flow.steps`
+- Main fields for tree rows:
+  - display sequence
+  - node code
+  - node name
+  - node type
+  - execution mode
+  - depth/path
+  - executable flag
+  - duration
   - parameter count
   - quality-check count
+- Tree controls:
+  - expand/collapse group nodes
+  - add child node
+  - add sibling node
+  - duplicate node
+  - move up/down within siblings
+  - delete node
+  - convert group to executable only when validation allows it
 - Add/edit behavior:
-  - add and edit actions open the dedicated step editor page
+  - group and milestone nodes may be edited in a compact node editor
+  - executable nodes open the dedicated step editor page
+  - existing flat v1 recipes may continue to open steps by flat index until migrated
+  - v2 tree editing must use stable `node_id`, not array index or slash-delimited hierarchy path
+
+### Compatibility Flat Steps
+- For `recipe_body_v2`, `recipe_body_json.flow.steps` is not the authoring source of truth.
+- It is generated from executable process-tree nodes for compatibility with current release code.
+- Generated flat rows should contain:
+  - `node_id`: source executable process node id
+  - `step_no`: dense integer execution order
+  - `step_code`: executable node code
+  - `step_name`: executable node name
+  - existing step fields
+  - `hierarchy` metadata copied from the process tree path
+- The UI must make clear that group nodes do not become executable steps.
+
+### Process Tree Validation / Preview
+- The page should offer preview validation before release.
+- Preview source:
+  - `public.recipe_process_tree_preview(p_recipe_version_id uuid)`
+- While hidden, the preview action is visible only to users that can call the gated preview RPC.
+- Post-promotion tenant-user preview access requires a matching backend permission change.
+- Preview output should show:
+  - flattened executable step order
+  - hierarchy path for each executable step
+  - warnings for empty groups
+  - errors for duplicate executable codes, missing executable leaves, invalid dependencies, and circular dependencies
 
 ### Step Editor Page
 - Detailed flow-step editing is handled by:
@@ -252,8 +300,9 @@
 ### Add Output / Edit Output / Delete Output
 - Edit top-level recipe outputs directly inside body JSON.
 
-### Add Step / Edit Step / Delete Step
-- Edit recipe flow steps directly inside body JSON.
+### Add Node / Edit Node / Delete Node
+- For v2 recipes, edit process tree nodes directly inside body JSON.
+- For v1 recipes, edit flat recipe flow steps directly inside body JSON.
 - No separate `mes_recipe_steps` table is used.
 
 ### Add Global Quality Check / Edit Global Quality Check / Delete Global Quality Check
@@ -276,9 +325,17 @@
   - `public.mst_materials`
   - `public.mst_category`
 - Materials and steps are JSON-body structures, not relational child tables.
+- Nested process tree nodes are JSON-body structures, not relational child tables.
 - Schema remains registry-managed configuration loaded by RPC.
 - The page may use fallback step-type options when the schema does not define machine-readable enums.
 - Section display on/off is UI state only. It folds or expands the editor section and does not delete recipe-body JSON data.
+- `recipe_body_v2.flow.process_tree[]` is canonical for nested recipes.
+- `recipe_body_v2.flow.steps[]` is generated compatibility data and must not be treated as the canonical authoring tree.
+- Because `flow.steps[]` is required in the persisted v2 schema, every v2 create/save path must:
+  - update `flow.process_tree[]`
+  - regenerate `flow.steps[]` from executable nodes
+  - run schema validation after regeneration
+  - persist the combined body only after both structures are present
 
 ## Data Handling
 - Recipe header:
@@ -308,7 +365,10 @@
 - `recipe_body_json.outputs.waste`
   - array of waste output objects
 - `recipe_body_json.flow.steps`
-  - array of flow-step objects
+  - array of flow-step objects for v1
+  - generated executable-step compatibility array for v2
+- `recipe_body_json.flow.process_tree`
+  - tree of process nodes for v2 nested recipes
 - `recipe_body_json.quality.global_checks`
   - array of global quality-check objects
 - `recipe_body_json.quality.release_criteria`
@@ -316,12 +376,16 @@
 - `recipe_body_json.documents`
   - array of document-reference objects
 - step parameters
-  - stored in `flow.steps[].parameters`
+  - stored in `flow.steps[].parameters` for v1
+  - stored in executable `flow.process_tree[]` nodes for v2, then copied to generated flat steps
 - quality checks
-  - stored in `flow.steps[].quality_checks`
+  - stored in `flow.steps[].quality_checks` for v1
+  - stored in executable `flow.process_tree[]` nodes for v2, then copied to generated flat steps
 
 ## Notes
 - This page is already aligned to the `mes` schema model rather than the deleted legacy recipe tables.
 - Top-level schema sections `outputs`, `quality`, and `documents` now have editable UI sections in addition to schema badges.
 - Detailed flow-step editing is documented separately in:
   - [recipe_step_editor.md](/Users/zhao/dev/other/beer/docs/UI/mes/recipe_step_editor.md)
+- Nested process-tree design is documented in:
+  - [recipe-nested-process-step-grand-design.md](/Users/zhao/dev/other/beer/specs/recipe-nested-process-step-grand-design.md)

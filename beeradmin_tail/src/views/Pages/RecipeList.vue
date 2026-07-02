@@ -600,15 +600,10 @@ function createInitialRecipeBody(schema: JsonObject | null, industryType: string
 function buildTemplateProcessTree(templateSpec: JsonObject) {
   const definitions = isJsonObject(templateSpec.definitions) ? templateSpec.definitions : {}
   const stepTemplateMap = new Map<string, JsonObject>()
-  const dataCaptureMap = new Map<string, JsonObject>()
 
   for (const template of objectArray(definitions.step_templates)) {
     const code = asTrimmedString(template.template_code)
     if (code) stepTemplateMap.set(code, template)
-  }
-  for (const template of objectArray(definitions.data_capture_templates)) {
-    const code = asTrimmedString(template.template_code)
-    if (code) dataCaptureMap.set(code, template)
   }
 
   const resolveNode = (node: RecipeProcessNode): RecipeProcessNode => {
@@ -638,16 +633,6 @@ function buildTemplateProcessTree(templateSpec: JsonObject) {
 
     if (dataCaptureCodes.length > 0) {
       next.data_capture_template_codes = dataCaptureCodes
-      const existingTemplates = objectArray(next.data_capture_templates)
-      const existingCodes = new Set(existingTemplates.map((value) => asTrimmedString(value.template_code)).filter(Boolean))
-      const resolvedTemplates = dataCaptureCodes
-        .filter((code) => !existingCodes.has(code))
-        .map((code) => dataCaptureMap.get(code))
-        .filter((value): value is JsonObject => Boolean(value))
-        .map((value) => deepCloneJson(value))
-      if (existingTemplates.length > 0 || resolvedTemplates.length > 0) {
-        next.data_capture_templates = [...existingTemplates, ...resolvedTemplates]
-      }
     }
 
     if (Array.isArray(next.children)) {

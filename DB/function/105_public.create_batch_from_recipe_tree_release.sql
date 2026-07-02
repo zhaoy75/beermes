@@ -23,6 +23,10 @@ declare
   v_selected_version_status text;
   v_recipe_body jsonb;
   v_resolved_reference jsonb;
+  v_batch_template_key text;
+  v_batch_template_spec jsonb;
+  v_batch_template_data_capture_templates jsonb;
+  v_batch_template_step_capture_rules jsonb;
   v_preview jsonb;
   v_executable_steps jsonb;
   v_process_tree_summary jsonb;
@@ -37,6 +41,11 @@ declare
   v_step_no integer;
   v_step_code text;
   v_step_name text;
+  v_step_data_capture_template_codes jsonb;
+  v_step_data_capture_templates jsonb;
+  v_unresolved_data_capture_template_codes jsonb;
+  v_step_planned_params jsonb;
+  v_step_snapshot_json jsonb;
   v_step_count integer := 0;
   v_material jsonb;
   v_material_type_code text;
@@ -142,6 +151,92 @@ begin
     raise exception 'CBTR008: recipe_body_json.flow.process_tree must be an array';
   end if;
 
+  v_batch_template_key := coalesce(
+    nullif(btrim(coalesce(v_doc ->> 'batch_template_key', '')), ''),
+    nullif(btrim(coalesce(v_recipe_body ->> 'batch_template_key', '')), ''),
+    nullif(btrim(coalesce(v_recipe_body ->> 'default_batch_template_key', '')), ''),
+    nullif(btrim(coalesce(v_recipe_body -> 'batch_template_ref' ->> 'def_key', '')), ''),
+    nullif(btrim(coalesce(v_recipe_body -> 'execution' ->> 'batch_template_key', '')), ''),
+    nullif(btrim(coalesce(v_recipe_body -> 'recipe_info' ->> 'batch_template_key', '')), '')
+  );
+
+  if v_batch_template_key is null
+     and lower(nullif(btrim(coalesce(v_recipe_body -> 'recipe_info' ->> 'industry_type', '')), '')) = 'craft_beer' then
+    v_batch_template_key := 'craft_beer_batch_execution_v1';
+  end if;
+
+  if v_batch_template_key is not null then
+    select r.spec
+      into v_batch_template_spec
+    from public.registry_def r
+    where r.kind = 'batch_template'
+      and r.def_key = v_batch_template_key
+      and r.is_active = true
+      and (
+        r.scope = 'system'
+        or (r.scope = 'tenant' and r.owner_id = v_tenant)
+      )
+    order by case when r.scope = 'tenant' then 0 else 1 end, r.updated_at desc
+    limit 1;
+
+    if v_batch_template_spec is null then
+      raise exception 'CBTR024: batch template not found'
+        using detail = jsonb_build_object('batch_template_key', v_batch_template_key)::text;
+    end if;
+
+    if jsonb_typeof(v_batch_template_spec) <> 'object' then
+      raise exception 'CBTR025: invalid batch template definition'
+        using detail = jsonb_build_object('batch_template_key', v_batch_template_key)::text;
+    end if;
+
+    if coalesce(jsonb_typeof(v_batch_template_spec -> 'data_capture_templates'), 'null') not in ('array', 'null') then
+      raise exception 'CBTR025: invalid batch template definition'
+        using detail = jsonb_build_object(
+          'batch_template_key', v_batch_template_key,
+          'path', 'data_capture_templates',
+          'reason', 'must_be_array'
+        )::text;
+    end if;
+
+    if coalesce(jsonb_typeof(v_batch_template_spec -> 'step_capture_rules'), 'null') not in ('array', 'null') then
+      raise exception 'CBTR025: invalid batch template definition'
+        using detail = jsonb_build_object(
+          'batch_template_key', v_batch_template_key,
+          'path', 'step_capture_rules',
+          'reason', 'must_be_array'
+        )::text;
+    end if;
+
+    v_batch_template_data_capture_templates := case
+      when jsonb_typeof(v_batch_template_spec -> 'data_capture_templates') = 'array'
+        then v_batch_template_spec -> 'data_capture_templates'
+      else '[]'::jsonb
+    end;
+
+    v_batch_template_step_capture_rules := case
+      when jsonb_typeof(v_batch_template_spec -> 'step_capture_rules') = 'array'
+        then v_batch_template_spec -> 'step_capture_rules'
+      else '[]'::jsonb
+    end;
+
+    if exists (
+      select 1
+      from jsonb_array_elements(v_batch_template_step_capture_rules) with ordinality as rule_row(value, ord)
+      where coalesce(jsonb_typeof(rule_row.value -> 'data_capture_template_codes'), 'null') not in ('array', 'null')
+    ) then
+      raise exception 'CBTR025: invalid batch template definition'
+        using detail = jsonb_build_object(
+          'batch_template_key', v_batch_template_key,
+          'path', 'step_capture_rules[].data_capture_template_codes',
+          'reason', 'must_be_array'
+        )::text;
+    end if;
+  else
+    v_batch_template_spec := '{}'::jsonb;
+    v_batch_template_data_capture_templates := '[]'::jsonb;
+    v_batch_template_step_capture_rules := '[]'::jsonb;
+  end if;
+
   v_preview := public.recipe_process_tree_preview(v_selected_version_id);
 
   if not coalesce((v_preview ->> 'can_release')::boolean, false) then
@@ -223,6 +318,9 @@ begin
       'recipe_version_id', v_selected_version_id,
       'version_no', v_selected_version_no,
       'version_label', v_selected_version_label,
+      'batch_template_key', v_batch_template_key,
+      'batch_template_code', nullif(btrim(coalesce(v_batch_template_spec ->> 'template_code', '')), ''),
+      'batch_template_version', v_batch_template_spec -> 'template_version',
       'released_at', now(),
       'released_by_function', 'public.create_batch_from_recipe_tree_release',
       'process_tree_summary', v_process_tree_summary
@@ -268,6 +366,168 @@ begin
         )::text;
     end if;
 
+    with requested_codes as (
+      select
+        code,
+        min(sort_order) as sort_order
+      from (
+        select
+          code.value as code,
+          code.ord::integer as sort_order
+        from jsonb_array_elements_text(
+          case
+            when jsonb_typeof(v_node -> 'data_capture_template_codes') = 'array'
+              then v_node -> 'data_capture_template_codes'
+            else '[]'::jsonb
+          end
+        ) with ordinality as code(value, ord)
+
+        union all
+
+        select
+          rule_code.value as code,
+          (1000 + rule_row.ord::integer * 100 + rule_code.ord::integer) as sort_order
+        from jsonb_array_elements(v_batch_template_step_capture_rules) with ordinality as rule_row(value, ord)
+        cross join lateral jsonb_array_elements_text(
+          case
+            when jsonb_typeof(rule_row.value -> 'data_capture_template_codes') = 'array'
+              then rule_row.value -> 'data_capture_template_codes'
+            else '[]'::jsonb
+          end
+        ) with ordinality as rule_code(value, ord)
+        where (
+          nullif(btrim(coalesce(rule_row.value -> 'match' ->> 'node_code', '')), '') is not null
+          and nullif(btrim(coalesce(rule_row.value -> 'match' ->> 'node_code', '')), '') = nullif(btrim(coalesce(v_node ->> 'node_code', v_step_code, '')), '')
+        )
+        or (
+          nullif(btrim(coalesce(rule_row.value -> 'match' ->> 'step_code', '')), '') is not null
+          and nullif(btrim(coalesce(rule_row.value -> 'match' ->> 'step_code', '')), '') = v_step_code
+        )
+        or (
+          nullif(btrim(coalesce(rule_row.value -> 'match' ->> 'step_template_code', '')), '') is not null
+          and nullif(btrim(coalesce(rule_row.value -> 'match' ->> 'step_template_code', '')), '') = nullif(btrim(coalesce(v_node ->> 'step_template_code', '')), '')
+        )
+        or (
+          coalesce((rule_row.value -> 'match' ->> 'has_material_actions')::boolean, false)
+          and exists (
+            select 1
+            from jsonb_array_elements(
+              case
+                when jsonb_typeof(v_node -> 'material_requirements') = 'array'
+                  then v_node -> 'material_requirements'
+                else '[]'::jsonb
+              end
+            ) as req(value)
+            where jsonb_typeof(req.value -> 'execution') = 'object'
+              and nullif(btrim(coalesce(req.value ->> 'material_type_code', req.value ->> 'material_type', '')), '') is not null
+              and coalesce(lower(nullif(btrim(coalesce(req.value -> 'execution' ->> 'action_type', '')), '')), 'consume') <> 'produce'
+          )
+        )
+      ) all_codes
+      where nullif(btrim(code), '') is not null
+      group by code
+    )
+    select coalesce(jsonb_agg(to_jsonb(code) order by sort_order), '[]'::jsonb)
+      into v_step_data_capture_template_codes
+    from requested_codes;
+
+    select coalesce(jsonb_agg(to_jsonb(code.value) order by code.ord), '[]'::jsonb)
+      into v_unresolved_data_capture_template_codes
+    from jsonb_array_elements_text(coalesce(v_step_data_capture_template_codes, '[]'::jsonb)) with ordinality as code(value, ord)
+    where not exists (
+      select 1
+      from jsonb_array_elements(v_batch_template_data_capture_templates) as template_row(value)
+      where nullif(btrim(coalesce(template_row.value ->> 'template_code', '')), '') = code.value
+    );
+
+    if jsonb_array_length(coalesce(v_unresolved_data_capture_template_codes, '[]'::jsonb)) > 0 then
+      raise exception 'CBTR026: unresolved data capture template code'
+        using detail = jsonb_build_object(
+          'batch_template_key', v_batch_template_key,
+          'step_code', v_step_code,
+          'node_code', nullif(btrim(coalesce(v_node ->> 'node_code', '')), ''),
+          'unresolved_data_capture_template_codes', v_unresolved_data_capture_template_codes
+        )::text;
+    end if;
+
+    with requested_codes as (
+      select
+        code.value as code,
+        code.ord::integer as sort_order
+      from jsonb_array_elements_text(coalesce(v_step_data_capture_template_codes, '[]'::jsonb)) with ordinality as code(value, ord)
+    ),
+    batch_templates as (
+      select
+        template_row.value as template_value,
+        requested_codes.sort_order,
+        template_row.ord::integer as template_order
+      from requested_codes
+      join jsonb_array_elements(v_batch_template_data_capture_templates) with ordinality as template_row(value, ord)
+        on nullif(btrim(coalesce(template_row.value ->> 'template_code', '')), '') = requested_codes.code
+    ),
+    legacy_templates as (
+      select
+        template_row.value as template_value,
+        (100000 + template_row.ord::integer) as sort_order,
+        template_row.ord::integer as template_order
+      from jsonb_array_elements(
+        case
+          when jsonb_typeof(v_node -> 'data_capture_templates') = 'array'
+            then v_node -> 'data_capture_templates'
+          else '[]'::jsonb
+        end
+      ) with ordinality as template_row(value, ord)
+      where not exists (
+        select 1
+        from batch_templates bt
+        where nullif(btrim(coalesce(bt.template_value ->> 'template_code', '')), '') = nullif(btrim(coalesce(template_row.value ->> 'template_code', '')), '')
+      )
+    )
+    select coalesce(jsonb_agg(template_value order by sort_order, template_order), '[]'::jsonb)
+      into v_step_data_capture_templates
+    from (
+      select * from batch_templates
+      union all
+      select * from legacy_templates
+    ) resolved_templates;
+
+    v_step_planned_params := jsonb_strip_nulls(jsonb_build_object(
+      'node_id', nullif(btrim(coalesce(v_node ->> 'node_id', '')), ''),
+      'step_type', nullif(btrim(coalesce(v_node ->> 'step_type', v_node ->> 'node_type', '')), ''),
+      'instructions', nullif(btrim(coalesce(v_node ->> 'instructions', '')), ''),
+      'parameters', coalesce(v_node -> 'parameters', '[]'::jsonb),
+      'material_requirements', coalesce(v_node -> 'material_requirements', '[]'::jsonb),
+      'material_outputs', coalesce(v_node -> 'material_outputs', '[]'::jsonb),
+      'equipment_requirements', coalesce(v_node -> 'equipment_requirements', '[]'::jsonb),
+      'data_capture_template_codes', case
+        when jsonb_array_length(coalesce(v_step_data_capture_template_codes, '[]'::jsonb)) > 0
+          then v_step_data_capture_template_codes
+        else null
+      end,
+      'data_capture_templates', case
+        when jsonb_array_length(coalesce(v_step_data_capture_templates, '[]'::jsonb)) > 0
+          then v_step_data_capture_templates
+        else null
+      end,
+      'batch_template_key', v_batch_template_key,
+      'hierarchy', v_hierarchy
+    ));
+
+    v_step_snapshot_json := v_node || jsonb_strip_nulls(jsonb_build_object(
+      'hierarchy', v_hierarchy,
+      'data_capture_template_codes', case
+        when jsonb_array_length(coalesce(v_step_data_capture_template_codes, '[]'::jsonb)) > 0
+          then v_step_data_capture_template_codes
+        else null
+      end,
+      'data_capture_templates', case
+        when jsonb_array_length(coalesce(v_step_data_capture_templates, '[]'::jsonb)) > 0
+          then v_step_data_capture_templates
+        else null
+      end,
+      'batch_template_key', v_batch_template_key
+    ));
+
     insert into mes.batch_step (
       tenant_id,
       batch_id,
@@ -294,18 +554,9 @@ begin
         else (v_node ->> 'duration_sec')::integer
       end,
       'open',
-      jsonb_strip_nulls(jsonb_build_object(
-        'node_id', nullif(btrim(coalesce(v_node ->> 'node_id', '')), ''),
-        'step_type', nullif(btrim(coalesce(v_node ->> 'step_type', v_node ->> 'node_type', '')), ''),
-        'instructions', nullif(btrim(coalesce(v_node ->> 'instructions', '')), ''),
-        'parameters', coalesce(v_node -> 'parameters', '[]'::jsonb),
-        'material_requirements', coalesce(v_node -> 'material_requirements', '[]'::jsonb),
-        'material_outputs', coalesce(v_node -> 'material_outputs', '[]'::jsonb),
-        'equipment_requirements', coalesce(v_node -> 'equipment_requirements', '[]'::jsonb),
-        'hierarchy', v_hierarchy
-      )),
+      v_step_planned_params,
       coalesce(v_node -> 'quality_checks', '[]'::jsonb),
-      v_node || jsonb_build_object('hierarchy', v_hierarchy),
+      v_step_snapshot_json,
       nullif(btrim(coalesce(v_node ->> 'notes', v_node ->> 'instructions', '')), '')
     )
     returning id into v_batch_step_id;
@@ -612,4 +863,4 @@ end;
 $$;
 revoke execute on function public.create_batch_from_recipe_tree_release(jsonb) from public, anon;
 grant execute on function public.create_batch_from_recipe_tree_release(jsonb) to authenticated, service_role;
-comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":3}';
+comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":5}';

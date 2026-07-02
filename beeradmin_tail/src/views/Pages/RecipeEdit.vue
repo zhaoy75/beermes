@@ -1924,13 +1924,12 @@ const showMaterialsSection = computed(() => !recipeSchema.value || schemaHasSect
 const showOutputsSection = computed(() => isDefaultRecipeBodySchema.value || !recipeSchema.value || schemaHasSection(recipeSchema.value, 'outputs') || primaryOutputs.value.length > 0 || coProductOutputs.value.length > 0 || wasteOutputs.value.length > 0)
 const showFlowSection = computed(() => !recipeSchema.value || schemaHasSection(recipeSchema.value, 'flow'))
 const showTargetMetricsSection = computed(() => isDefaultRecipeBodySchema.value || !recipeSchema.value || schemaHasSection(recipeSchema.value, 'quality') || targetMetrics.value.length > 0)
-const showQualitySection = computed(() => isDefaultRecipeBodySchema.value || !recipeSchema.value || schemaHasSection(recipeSchema.value, 'quality') || globalQualityChecks.value.length > 0 || Object.keys(recipeBody.value.quality.release_criteria ?? {}).length > 0)
+const showQualitySection = computed(() => false)
 const showDocumentsSection = computed(() => isDefaultRecipeBodySchema.value || !recipeSchema.value || schemaHasSection(recipeSchema.value, 'documents') || documentRows.value.length > 0)
 const schemaSectionBadges = computed(() => [
   { key: 'materials', label: formatSchemaSection('materials'), enabled: showMaterialsSection.value },
   { key: 'flow', label: formatSchemaSection('flow'), enabled: showFlowSection.value },
   { key: 'outputs', label: formatSchemaSection('outputs'), enabled: showOutputsSection.value },
-  { key: 'quality', label: formatSchemaSection('quality'), enabled: showQualitySection.value },
   { key: 'documents', label: formatSchemaSection('documents'), enabled: showDocumentsSection.value },
 ])
 

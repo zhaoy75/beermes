@@ -19,6 +19,7 @@ public.create_batch_from_recipe_tree_release(
 - `p_doc.process_version`: optional recipe version number.
 - `p_doc.notes`: optional notes.
 - `p_doc.allow_draft`: optional boolean, default `false`, development-gated only.
+- `p_doc.batch_template_key`: optional `registry_def(kind = 'batch_template').def_key` override for execution trace/data-capture resolution.
 
 ## Security / Validation
 - Require tenant-admin or release-gated authority while the feature remains hidden.
@@ -42,6 +43,31 @@ public.create_batch_from_recipe_tree_release(
 - Fall back to executable-node `material_inputs[]` for legacy v2 recipes.
 - Snapshot `material_requirements[]` into `mes.batch_step.snapshot_json`.
 - Derive legacy `material_inputs[]` and `material_outputs[]` snapshot fields from material requirements where needed for existing execution consumers.
+- Resolve the batch template before creating executable steps:
+  - explicit `p_doc.batch_template_key`
+  - recipe body `batch_template_key`
+  - recipe body `default_batch_template_key`
+  - recipe body `batch_template_ref.def_key`
+  - recipe body `execution.batch_template_key`
+  - recipe body `recipe_info.batch_template_key`
+  - craft-beer fallback `craft_beer_batch_execution_v1` when `recipe_info.industry_type = craft_beer`
+- Resolve step trace/data-capture templates from:
+  - executable-node `data_capture_template_codes[]`
+  - matching `batch_template.spec.step_capture_rules[]`
+  - legacy executable-node `data_capture_templates[]` only as migration fallback
+- Validate selected batch template array fields before resolving steps:
+  - `spec.data_capture_templates[]`
+  - `spec.step_capture_rules[]`
+  - `spec.step_capture_rules[].data_capture_template_codes[]`
+- Reject release when a requested step `data_capture_template_codes[]` value is not found in the selected batch template.
+- `step_capture_rules[].match.has_material_actions = true` applies only to non-`produce` material requirements that have execution metadata and can produce a planned material row.
+- Copy resolved concrete trace templates into:
+  - `mes.batch_step.planned_params.data_capture_templates`
+  - `mes.batch_step.snapshot_json.data_capture_templates`
+- Store the selected batch template key in:
+  - `public.mes_batches.released_reference_json.batch_template_key`
+  - `mes.batch_step.planned_params.batch_template_key`
+  - `mes.batch_step.snapshot_json.batch_template_key`
 - Use recipe-level material fallback only for material requirements not represented by executable nodes, matching current flat release behavior.
 - Set first executable step to `ready` and later steps to `open`.
 
@@ -77,6 +103,9 @@ public.create_batch_from_recipe_tree_release(
 - `CBTR006`: process-tree validation failed; `DETAIL` contains the preview payload.
 - `CBTR007`: `recipe_body_json` is not an object.
 - `CBTR008`: `flow.process_tree` is missing or not an array.
+- `CBTR024`: selected batch template was not found.
+- `CBTR025`: selected batch template has an invalid registry definition.
+- `CBTR026`: requested data capture template code was not found in the selected batch template.
 - `CBTR020`: material requirement/input is missing material type.
 - `CBTR021`: material requirement/input is missing UOM code.
 - `CBTR022`: material type was not found.

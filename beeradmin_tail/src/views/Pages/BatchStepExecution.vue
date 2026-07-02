@@ -258,6 +258,40 @@
                             <input v-model.trim="displayRow.row.note" type="text" class="h-[36px] w-full rounded border px-2 text-sm" />
                           </div>
                         </div>
+                        <div v-if="displayRow.actionItems.length > 0" class="mt-3 rounded-lg border border-gray-200 bg-white p-3">
+                          <div class="mb-2 text-xs font-semibold text-gray-700">{{ t('batch.edit.stepMaterialActionTitle') }}</div>
+                          <dl class="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+                            <div v-for="item in displayRow.actionItems" :key="`${displayRow.row.local_key}-${item.label}`">
+                              <dt class="text-[11px] uppercase tracking-wide text-gray-500">{{ item.label }}</dt>
+                              <dd class="mt-0.5 text-sm text-gray-800">{{ item.value }}</dd>
+                            </div>
+                          </dl>
+                          <div v-if="displayRow.requiresConfirmation" class="mt-3 grid grid-cols-1 gap-3 border-t border-gray-100 pt-3 md:grid-cols-4">
+                            <label class="flex items-center gap-2 text-sm text-gray-700">
+                              <input v-model="displayRow.row.action_confirmed" type="checkbox" class="rounded border-gray-300" />
+                              <span>{{ t('batch.edit.stepMaterialActionConfirmed') }}</span>
+                            </label>
+                            <div>
+                              <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepMaterialActionConfirmedAt') }}</label>
+                              <AppDateTimePicker v-model="displayRow.row.action_confirmed_at" mode="datetime" class="h-[36px] w-full rounded border px-2 text-sm" />
+                            </div>
+                            <div>
+                              <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepMaterialActionConfirmedBy') }}</label>
+                              <input v-model.trim="displayRow.row.action_confirmed_by" type="text" class="h-[36px] w-full rounded border px-2 text-sm" />
+                            </div>
+                            <div>
+                              <label class="mb-1 block text-xs font-medium text-gray-600">
+                                {{ t('batch.edit.stepMaterialActionReason') }}
+                                <span v-if="displayRow.requiresReason" class="text-red-600">*</span>
+                              </label>
+                              <input v-model.trim="displayRow.row.action_reason" type="text" class="h-[36px] w-full rounded border px-2 text-sm" />
+                            </div>
+                            <div class="md:col-span-4">
+                              <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepMaterialActionNote') }}</label>
+                              <input v-model.trim="displayRow.row.action_note" type="text" class="h-[36px] w-full rounded border px-2 text-sm" />
+                            </div>
+                          </div>
+                        </div>
                       </td>
                     </tr>
                   </template>
@@ -612,12 +646,33 @@
           </div>
 
           <div class="flex flex-col gap-2 border-b px-4 py-3 md:flex-row md:items-center md:justify-between">
-            <p v-if="secondaryWorkspaceTab === 'parameters' || secondaryWorkspaceTab === 'qa'" class="text-xs text-gray-500">
+            <p v-if="secondaryWorkspaceTab === 'parameters' || secondaryWorkspaceTab === 'qa' || secondaryWorkspaceTab === 'trace'" class="text-xs text-gray-500">
               {{ t('batch.edit.stepSavedWithStepInputsHint') }}
             </p>
             <div v-else />
             <div class="flex flex-wrap gap-2">
-              <template v-if="secondaryWorkspaceTab === 'logs'">
+              <template v-if="secondaryWorkspaceTab === 'trace'">
+                <select
+                  v-if="traceTemplates.length > 1"
+                  class="h-[36px] rounded border px-2 text-sm"
+                  @change="handleAddTraceTemplateChange"
+                >
+                  <option value="">{{ t('batch.edit.stepAddTraceRow') }}</option>
+                  <option v-for="template in traceTemplates" :key="template.template_code" :value="template.template_code">
+                    {{ template.template_name || template.template_code }}
+                  </option>
+                </select>
+                <button
+                  v-else
+                  class="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60"
+                  type="button"
+                  :disabled="traceTemplates.length === 0"
+                  @click="addTraceCaptureRow()"
+                >
+                  {{ t('batch.edit.stepAddTraceRow') }}
+                </button>
+              </template>
+              <template v-else-if="secondaryWorkspaceTab === 'logs'">
                 <button class="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100" type="button" @click="addExecutionLogRow">
                   {{ t('batch.edit.stepAddLog') }}
                 </button>
@@ -767,6 +822,70 @@
                   </tr>
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          <div v-else-if="secondaryWorkspaceTab === 'trace'">
+            <div v-if="traceTemplates.length === 0" class="p-4 text-sm text-gray-500">{{ t('batch.edit.stepTraceNoTemplates') }}</div>
+            <div v-else-if="traceCaptureForms.length === 0" class="p-4 text-sm text-gray-500">{{ t('common.noData') }}</div>
+            <div v-else class="space-y-3 p-3">
+              <article v-for="(row, index) in traceCaptureForms" :key="row.local_key" class="rounded-lg border border-gray-200 bg-white">
+                <div class="flex flex-col gap-2 border-b bg-gray-50 px-3 py-2 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <h4 class="text-sm font-medium text-gray-900">{{ row.template_name || row.template_code || t('batch.edit.stepTraceTitle') }}</h4>
+                    <p v-if="row.template_code" class="mt-0.5 text-xs text-gray-500">{{ row.template_code }}</p>
+                  </div>
+                  <button class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100" type="button" @click="removeTraceCaptureRow(index)">
+                    {{ t('common.delete') }}
+                  </button>
+                </div>
+                <div class="grid grid-cols-1 gap-3 p-3 md:grid-cols-2 xl:grid-cols-4">
+                  <div>
+                    <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepTraceCapturedAt') }}</label>
+                    <AppDateTimePicker v-model="row.captured_at" mode="datetime" class="h-[36px] w-full rounded border px-2 text-sm" />
+                  </div>
+                  <div>
+                    <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepTraceCapturedBy') }}</label>
+                    <input v-model.trim="row.captured_by" type="text" class="h-[36px] w-full rounded border px-2 text-sm" />
+                  </div>
+                  <template v-for="field in (traceTemplateByCode.get(row.template_code)?.fields ?? [])" :key="`${row.local_key}-${field.field_code}`">
+                    <div>
+                      <label class="mb-1 block text-xs font-medium text-gray-600">
+                        {{ field.label || field.field_code }}
+                        <span v-if="field.uom_code" class="font-normal text-gray-400">({{ field.uom_code }})</span>
+                        <span v-if="field.required" class="text-red-600">*</span>
+                      </label>
+                      <select v-if="isSelectTraceField(field)" v-model="row.fields[field.field_code]" class="h-[36px] w-full rounded border px-2 text-sm">
+                        <option value="">{{ t('common.select') }}</option>
+                        <option v-for="option in field.options" :key="option.value" :value="option.value">
+                          {{ option.label }}
+                        </option>
+                      </select>
+                      <label v-else-if="isBooleanTraceField(field)" class="flex h-[36px] items-center gap-2 text-sm text-gray-700">
+                        <input v-model="row.fields[field.field_code]" type="checkbox" class="rounded border-gray-300" />
+                        <span>{{ t('common.yes') }}</span>
+                      </label>
+                      <AppDateTimePicker
+                        v-else-if="isDateTimeTraceField(field)"
+                        v-model="row.fields[field.field_code]"
+                        mode="datetime"
+                        class="h-[36px] w-full rounded border px-2 text-sm"
+                      />
+                      <input
+                        v-else
+                        v-model.trim="row.fields[field.field_code]"
+                        :type="isNumericTraceField(field) ? 'number' : isDateTraceField(field) ? 'date' : isTimeTraceField(field) ? 'time' : 'text'"
+                        :step="isNumericTraceField(field) ? 'any' : undefined"
+                        class="h-[36px] w-full rounded border px-2 text-sm"
+                      />
+                    </div>
+                  </template>
+                  <div class="md:col-span-2 xl:col-span-4">
+                    <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepTraceNote') }}</label>
+                    <input v-model.trim="row.note" type="text" class="h-[36px] w-full rounded border px-2 text-sm" />
+                  </div>
+                </div>
+              </article>
             </div>
           </div>
 
@@ -1048,6 +1167,11 @@ type ActualMaterialFormRow = {
   consumed_at: string
   equipment_assignment_id: string
   note: string
+  action_confirmed: boolean
+  action_confirmed_at: string
+  action_confirmed_by: string
+  action_reason: string
+  action_note: string
   snapshot_json: Record<string, any>
 }
 
@@ -1069,6 +1193,36 @@ type MaterialExecutionDisplayRow = {
   planQtyLabel: string
   planUomLabel: string
   planConsumptionModeLabel: string
+  actionItems: Array<{ label: string, value: string }>
+  requiresConfirmation: boolean
+  requiresReason: boolean
+}
+
+type TraceFieldTemplate = {
+  field_code: string
+  label: string
+  data_type: string
+  uom_code: string
+  required: boolean
+  options: Array<{ value: string, label: string }>
+}
+
+type TraceTemplate = {
+  template_code: string
+  template_name: string
+  repeat_mode: string
+  required_for_completion: boolean
+  fields: TraceFieldTemplate[]
+}
+
+type TraceCaptureFormRow = {
+  local_key: string
+  template_code: string
+  template_name: string
+  captured_at: string
+  captured_by: string
+  fields: Record<string, any>
+  note: string
 }
 
 type EquipmentAssignmentFormRow = {
@@ -1113,7 +1267,7 @@ type SectionState = {
 }
 
 type MaterialWorkspaceTab = 'inputs' | 'outputs'
-type SecondaryWorkspaceTab = 'parameters' | 'qa' | 'logs' | 'deviations'
+type SecondaryWorkspaceTab = 'parameters' | 'qa' | 'trace' | 'logs' | 'deviations'
 
 const route = useRoute()
 const router = useRouter()
@@ -1144,6 +1298,7 @@ const expandedActualMaterialRowKeys = ref<string[]>([])
 const plannedMaterials = ref<BatchMaterialPlanRow[]>([])
 const parameterForms = ref<ParameterFormRow[]>([])
 const qualityCheckForms = ref<QualityCheckFormRow[]>([])
+const traceCaptureForms = ref<TraceCaptureFormRow[]>([])
 const actualMaterialForms = ref<ActualMaterialFormRow[]>([])
 const outputMaterialForms = ref<OutputMaterialFormRow[]>([])
 const equipmentAssignmentForms = ref<EquipmentAssignmentFormRow[]>([])
@@ -1304,6 +1459,16 @@ const equipmentReservationById = computed(() => {
   return map
 })
 
+const traceTemplates = computed<TraceTemplate[]>(() => step.value ? buildTraceTemplates(step.value) : [])
+
+const traceTemplateByCode = computed(() => {
+  const map = new Map<string, TraceTemplate>()
+  traceTemplates.value.forEach((row) => {
+    map.set(row.template_code, row)
+  })
+  return map
+})
+
 const linkedEquipmentAssignmentByReservationId = computed(() => {
   const map = new Map<string, EquipmentAssignmentFormRow>()
   equipmentAssignmentForms.value.forEach((row) => {
@@ -1392,6 +1557,7 @@ const plannedMaterialMap = computed(() => {
 const materialExecutionRows = computed<MaterialExecutionDisplayRow[]>(() =>
   actualMaterialForms.value.map((row) => {
     const planned = row.planned_plan_id ? plannedMaterialMap.value.get(row.planned_plan_id) ?? null : null
+    const execution = planned ? plannedMaterialExecution(planned) : null
     return {
       row,
       planTypeLabel: planned ? plannedMaterialTypeLabel(planned) : '—',
@@ -1399,6 +1565,9 @@ const materialExecutionRows = computed<MaterialExecutionDisplayRow[]>(() =>
       planQtyLabel: planned ? formatNumber(planned.planned_qty) : '—',
       planUomLabel: planned ? uomLabel(planned.uom_id) : '—',
       planConsumptionModeLabel: planned ? consumptionModeLabel(plannedMaterialConsumptionMode(planned)) : '—',
+      actionItems: planned ? materialActionDisplayItems(planned) : [],
+      requiresConfirmation: Boolean(execution?.operator_confirmation_required),
+      requiresReason: Boolean(execution?.requires_reason),
     }
   }),
 )
@@ -1411,6 +1580,7 @@ const materialWorkspaceTabs = computed(() => [
 const secondaryWorkspaceTabs = computed(() => [
   { value: 'parameters' as SecondaryWorkspaceTab, label: t('batch.edit.stepParametersTitle'), count: parameterForms.value.length },
   { value: 'qa' as SecondaryWorkspaceTab, label: t('batch.edit.stepQualityChecksTitle'), count: qualityCheckForms.value.length },
+  { value: 'trace' as SecondaryWorkspaceTab, label: t('batch.edit.stepTraceTitle'), count: traceCaptureForms.value.length },
   { value: 'logs' as SecondaryWorkspaceTab, label: t('batch.edit.stepExecutionLogsTitle'), count: executionLogForms.value.length },
   { value: 'deviations' as SecondaryWorkspaceTab, label: t('batch.edit.stepDeviationsTitle'), count: deviationForms.value.length },
 ])
@@ -1635,6 +1805,7 @@ function initializeStepForms() {
 
   parameterForms.value = buildParameterForms(step.value)
   qualityCheckForms.value = buildQualityCheckForms(step.value)
+  traceCaptureForms.value = buildTraceCaptureForms(step.value)
   outputMaterialForms.value = buildOutputMaterialForms(step.value)
 }
 
@@ -1694,19 +1865,28 @@ async function loadStepCollections(currentStepId: string) {
     snapshot_json: asRecord(row.snapshot_json) ?? {},
   }))
 
-  actualMaterialForms.value = (actualResult.data ?? []).map((row: any) => ({
-    local_key: nextLocalKey('actual-material'),
-    id: String(row.id ?? ''),
-    planned_plan_id: safeText(asRecord(row.snapshot_json)?.plan_id),
-    material_id: safeText(row.material_id),
-    lot_id: safeText(row.lot_id),
-    actual_qty: row.actual_qty != null ? String(row.actual_qty) : '',
-    uom_id: safeText(row.uom_id),
-    consumed_at: toDateTimeInputValue(row.consumed_at),
-    equipment_assignment_id: safeText(asRecord(row.snapshot_json)?.equipment_assignment_id),
-    note: safeText(row.note),
-    snapshot_json: asRecord(row.snapshot_json) ?? {},
-  }))
+  actualMaterialForms.value = (actualResult.data ?? []).map((row: any) => {
+    const snapshot = asRecord(row.snapshot_json) ?? {}
+    const confirmation = asRecord(snapshot.material_action_confirmation) ?? {}
+    return {
+      local_key: nextLocalKey('actual-material'),
+      id: String(row.id ?? ''),
+      planned_plan_id: safeText(snapshot.plan_id),
+      material_id: safeText(row.material_id),
+      lot_id: safeText(row.lot_id),
+      actual_qty: row.actual_qty != null ? String(row.actual_qty) : '',
+      uom_id: safeText(row.uom_id),
+      consumed_at: toDateTimeInputValue(row.consumed_at),
+      equipment_assignment_id: safeText(snapshot.equipment_assignment_id),
+      note: safeText(row.note),
+      action_confirmed: Boolean(confirmation.confirmed),
+      action_confirmed_at: toDateTimeInputValue(confirmation.confirmed_at),
+      action_confirmed_by: safeText(confirmation.confirmed_by),
+      action_reason: safeText(confirmation.reason),
+      action_note: safeText(confirmation.note),
+      snapshot_json: snapshot,
+    }
+  })
   synchronizeActualMaterialRows()
 
   equipmentAssignmentForms.value = (equipmentResult.data ?? []).map((row: any) => ({
@@ -1951,11 +2131,14 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
           ...(row.snapshot_json ?? {}),
           plan_id: row.planned_plan_id || null,
           planned_material_type: planned ? plannedMaterialTypeLabel(planned) : null,
+          requirement_code: planned ? plannedMaterialRequirementCode(planned) : null,
+          material_action_execution: planned ? plannedMaterialExecution(planned) : null,
           material_code: material?.code ?? null,
           material_name: material?.name ?? null,
           lot_no: lot?.lot_no ?? null,
           equipment_assignment_id: nullableText(row.equipment_assignment_id),
           equipment_id: equipmentIdForAssignment(row.equipment_assignment_id),
+          material_action_confirmation: buildMaterialActionConfirmationPayload(row),
         },
         note: nullableText(row.note),
       }
@@ -2236,6 +2419,26 @@ function removeDeviationRow(index: number) {
   deviationForms.value.splice(index, 1)
 }
 
+function addTraceCaptureRow(templateCode?: string) {
+  const template = templateCode
+    ? traceTemplateByCode.value.get(templateCode) ?? traceTemplates.value[0]
+    : traceTemplates.value[0]
+  if (!template) return
+  traceCaptureForms.value.push(createTraceCaptureRow(template))
+}
+
+function handleAddTraceTemplateChange(event: Event) {
+  const select = event.target as HTMLSelectElement | null
+  const templateCode = safeText(select?.value)
+  if (!templateCode) return
+  addTraceCaptureRow(templateCode)
+  if (select) select.value = ''
+}
+
+function removeTraceCaptureRow(index: number) {
+  traceCaptureForms.value.splice(index, 1)
+}
+
 async function saveDeviations() {
   if (!step.value || !batch.value) return
   clearSectionState(deviationState)
@@ -2371,6 +2574,115 @@ function buildQualityCheckForms(stepRow: BatchExecutionStepRow) {
   })
 }
 
+function buildTraceCaptureForms(stepRow: BatchExecutionStepRow) {
+  const templates = buildTraceTemplates(stepRow)
+  const actualRows = asArray(stepRow.actual_params?.data_capture)
+  if (actualRows.length > 0) {
+    return actualRows.map((value: any) => {
+      const row = asRecord(value) ?? {}
+      const templateCode = safeText(row.template_code)
+      const template = templates.find((candidate) => candidate.template_code === templateCode) ?? null
+      const fields = asRecord(row.fields) ?? {}
+      return createTraceCaptureRow(template ?? {
+        template_code: templateCode,
+        template_name: safeText(row.template_name),
+        repeat_mode: '',
+        required_for_completion: false,
+        fields: Object.keys(fields).map((fieldCode) => ({
+          field_code: fieldCode,
+          label: fieldCode,
+          data_type: 'text',
+          uom_code: '',
+          required: false,
+          options: [],
+        })),
+      }, {
+        capturedAt: toDateTimeInputValue(row.captured_at),
+        capturedBy: safeText(row.captured_by),
+        fields,
+        note: safeText(row.note),
+      })
+    })
+  }
+
+  return templates.map((template) => createTraceCaptureRow(template))
+}
+
+function buildTraceTemplates(stepRow: BatchExecutionStepRow): TraceTemplate[] {
+  const rows = asArray(stepRow.snapshot_json?.data_capture_templates).length
+    ? asArray(stepRow.snapshot_json?.data_capture_templates)
+    : asArray(stepRow.planned_params?.data_capture_templates)
+
+  return rows.map((value: any) => {
+    const row = asRecord(value) ?? {}
+    return {
+      template_code: safeText(row.template_code),
+      template_name: safeText(row.template_name),
+      repeat_mode: safeText(row.repeat_mode),
+      required_for_completion: Boolean(row.required_for_completion),
+      fields: asArray(row.fields).map((fieldValue: any) => {
+        const field = asRecord(fieldValue) ?? {}
+        return {
+          field_code: safeText(field.field_code),
+          label: safeText(field.label) || safeText(field.field_code),
+          data_type: safeText(field.data_type) || 'text',
+          uom_code: safeText(field.uom_code),
+          required: Boolean(field.required),
+          options: normalizeTraceFieldOptions(field.options ?? field.enum ?? field.values),
+        }
+      }).filter((field) => field.field_code),
+    }
+  }).filter((row) => row.template_code || row.fields.length > 0)
+}
+
+function normalizeTraceFieldOptions(value: unknown): Array<{ value: string, label: string }> {
+  return asArray(value).map((item: any) => {
+    if (typeof item === 'string') return { value: item, label: item }
+    const row = asRecord(item) ?? {}
+    const optionValue = safeText(row.value) || safeText(row.code) || safeText(row.id)
+    return {
+      value: optionValue,
+      label: safeText(row.label) || safeText(row.name) || optionValue,
+    }
+  }).filter((item) => item.value)
+}
+
+function createTraceCaptureRow(template: TraceTemplate, initial: {
+  capturedAt?: string
+  capturedBy?: string
+  fields?: Record<string, any>
+  note?: string
+} = {}): TraceCaptureFormRow {
+  const initialFields = initial.fields ?? {}
+  const fields: Record<string, string | boolean> = {}
+  template.fields.forEach((field) => {
+    const existing = initialFields[field.field_code]
+    fields[field.field_code] = isBooleanTraceField(field)
+      ? Boolean(existing)
+      : safeTraceFieldValue(existing)
+  })
+  Object.keys(initialFields).forEach((fieldCode) => {
+    if (fieldCode in fields) return
+    fields[fieldCode] = safeTraceFieldValue(initialFields[fieldCode])
+  })
+  return {
+    local_key: nextLocalKey('trace'),
+    template_code: template.template_code,
+    template_name: template.template_name,
+    captured_at: initial.capturedAt ?? toDateTimeInputValue(new Date().toISOString()),
+    captured_by: initial.capturedBy ?? currentUserLabel.value,
+    fields,
+    note: initial.note ?? '',
+  }
+}
+
+function safeTraceFieldValue(value: unknown) {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'boolean') return value ? 'true' : 'false'
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : ''
+  return safeText(value)
+}
+
 function buildOutputMaterialForms(stepRow: BatchExecutionStepRow) {
   const plannedRows = asArray(stepRow.snapshot_json?.material_outputs)
   const actualRows = asArray(stepRow.actual_params?.material_outputs)
@@ -2459,9 +2771,11 @@ function removeOutputMaterialRow(index: number) {
 }
 
 function buildActualParamsPayload(stepRow: BatchExecutionStepRow) {
+  validateTraceCaptureRows()
   const actualParamsBase = { ...(stepRow.actual_params ?? {}) }
   delete actualParamsBase.parameters
   delete actualParamsBase.material_outputs
+  delete actualParamsBase.data_capture
   return {
     ...actualParamsBase,
     parameters: parameterForms.value.map((row) => ({
@@ -2483,6 +2797,61 @@ function buildActualParamsPayload(stepRow: BatchExecutionStepRow) {
         uom_code: row.uom_code || null,
         actual_qty: parseNumber(row.actual_qty),
       })),
+    data_capture: traceCaptureForms.value
+      .filter((row) => !isTraceCaptureRowEmpty(row))
+      .map((row) => ({
+        template_code: row.template_code || null,
+        template_name: row.template_name || null,
+        captured_at: toIsoDateTime(row.captured_at),
+        captured_by: nullableText(row.captured_by),
+        fields: buildTraceFieldsPayload(row),
+        note: nullableText(row.note),
+      })),
+  }
+}
+
+function buildTraceFieldsPayload(row: TraceCaptureFormRow) {
+  const template = traceTemplateByCode.value.get(row.template_code)
+  const payload: Record<string, any> = {}
+  const fieldCodes = new Set([
+    ...Object.keys(row.fields),
+    ...(template?.fields ?? []).map((field) => field.field_code),
+  ])
+  fieldCodes.forEach((fieldCode) => {
+    const templateField = template?.fields.find((field) => field.field_code === fieldCode) ?? null
+    payload[fieldCode] = parseTraceFieldValue(row.fields[fieldCode], templateField)
+  })
+  return payload
+}
+
+function parseTraceFieldValue(value: unknown, field: TraceFieldTemplate | null) {
+  if (field && isBooleanTraceField(field)) return Boolean(value)
+  const text = safeText(value)
+  if (!text) return null
+  if (field && isNumericTraceField(field)) {
+    const parsed = Number(text)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return text
+}
+
+function validateTraceCaptureRows() {
+  for (const row of traceCaptureForms.value) {
+    if (isTraceCaptureRowEmpty(row)) continue
+    if (!row.captured_at) {
+      throw new Error(t('errors.required', { field: t('batch.edit.stepTraceCapturedAt') }))
+    }
+    const template = traceTemplateByCode.value.get(row.template_code)
+    for (const field of template?.fields ?? []) {
+      const value = row.fields[field.field_code]
+      const isMissing = isBooleanTraceField(field) ? false : !safeText(value)
+      if (field.required && isMissing) {
+        throw new Error(t('errors.required', { field: field.label || field.field_code }))
+      }
+      if (safeText(value) && isNumericTraceField(field) && parseNumber(safeText(value)) == null) {
+        throw new Error(t('batch.edit.stepTraceNumberInvalid', { field: field.label || field.field_code }))
+      }
+    }
   }
 }
 
@@ -2517,6 +2886,11 @@ function createActualMaterialRow(initial: {
   consumedAt?: string
   equipmentAssignmentId?: string
   note?: string
+  actionConfirmed?: boolean
+  actionConfirmedAt?: string
+  actionConfirmedBy?: string
+  actionReason?: string
+  actionNote?: string
   id?: string | null
   snapshotJson?: Record<string, any>
 } = {}): ActualMaterialFormRow {
@@ -2531,6 +2905,11 @@ function createActualMaterialRow(initial: {
     consumed_at: initial.consumedAt ?? toDateTimeInputValue(new Date().toISOString()),
     equipment_assignment_id: initial.equipmentAssignmentId ?? '',
     note: initial.note ?? '',
+    action_confirmed: initial.actionConfirmed ?? false,
+    action_confirmed_at: initial.actionConfirmedAt ?? '',
+    action_confirmed_by: initial.actionConfirmedBy ?? currentUserLabel.value,
+    action_reason: initial.actionReason ?? '',
+    action_note: initial.actionNote ?? '',
     snapshot_json: initial.snapshotJson ?? {},
   }
 }
@@ -2644,6 +3023,97 @@ function plannedMaterialTypeLabel(row: BatchMaterialPlanRow) {
     || safeText(row.snapshot_json?.material_type)
     || safeText(row.snapshot_json?.material_type_code)
     || '—'
+}
+
+function plannedMaterialRequirementCode(row: BatchMaterialPlanRow) {
+  return safeText(row.requirement_json?.requirement_code)
+    || safeText(row.snapshot_json?.requirement_code)
+    || ''
+}
+
+function plannedMaterialExecution(row: BatchMaterialPlanRow) {
+  return asRecord(row.requirement_json?.execution)
+    ?? asRecord(row.snapshot_json?.execution)
+    ?? asRecord(row.snapshot_json?.material_action_execution)
+}
+
+function materialActionDisplayItems(row: BatchMaterialPlanRow) {
+  const execution = plannedMaterialExecution(row)
+  if (!execution) return []
+  const timing = asRecord(execution.timing) ?? {}
+  const condition = asRecord(execution.condition) ?? {}
+  const items = [
+    {
+      label: t('recipe.itemEditor.materialActionType'),
+      value: materialActionTypeLabel(safeText(execution.action_type)),
+    },
+    {
+      label: t('recipe.itemEditor.materialTimingMode'),
+      value: materialTimingText(timing),
+    },
+    {
+      label: t('recipe.itemEditor.materialConditionType'),
+      value: materialConditionText(condition),
+    },
+    {
+      label: t('batch.edit.stepMaterialActionConfirmationRequired'),
+      value: execution.operator_confirmation_required ? t('common.yes') : t('common.no'),
+    },
+    {
+      label: t('batch.edit.stepMaterialActionReasonRequired'),
+      value: execution.requires_reason ? t('common.yes') : t('common.no'),
+    },
+  ]
+  return items.filter((item) => item.value && item.value !== '—')
+}
+
+function materialActionTypeLabel(value: string | null | undefined) {
+  const normalized = safeText(value)
+  if (!normalized) return '—'
+  const key = `recipe.materialActionTypes.${normalized}`
+  const translated = t(key)
+  return translated === key ? humanizeToken(normalized) : translated
+}
+
+function materialTimingText(timing: Record<string, any>) {
+  const mode = safeText(timing.mode)
+  if (!mode) return '—'
+  const key = `recipe.materialTimingModes.${mode}`
+  const translated = t(key)
+  const parts = [translated === key ? humanizeToken(mode) : translated]
+  const offset = timing.offset_sec
+  if (offset !== null && offset !== undefined && offset !== '') {
+    parts.push(`${offset}s`)
+  }
+  const source = [safeText(timing.source_template_code), safeText(timing.source_field_code)].filter(Boolean).join('.')
+  if (source) parts.push(source)
+  return parts.join(' / ')
+}
+
+function materialConditionText(condition: Record<string, any>) {
+  const type = safeText(condition.type)
+  if (!type) return '—'
+  const key = `recipe.materialConditionTypes.${type}`
+  const translated = t(key)
+  const parts = [translated === key ? humanizeToken(type) : translated]
+  const expression = safeText(condition.expression) || safeText(condition.note)
+  if (expression) parts.push(expression)
+  return parts.join(' / ')
+}
+
+function actualMaterialRowRequiresReason(row: ActualMaterialFormRow) {
+  const planned = row.planned_plan_id ? plannedMaterialMap.value.get(row.planned_plan_id) ?? null : null
+  return Boolean(planned && plannedMaterialExecution(planned)?.requires_reason)
+}
+
+function buildMaterialActionConfirmationPayload(row: ActualMaterialFormRow) {
+  return {
+    confirmed: Boolean(row.action_confirmed),
+    confirmed_at: row.action_confirmed ? (toIsoDateTime(row.action_confirmed_at) ?? new Date().toISOString()) : null,
+    confirmed_by: row.action_confirmed ? (nullableText(row.action_confirmed_by) ?? nullableText(currentUserLabel.value)) : null,
+    reason: nullableText(row.action_reason),
+    note: nullableText(row.action_note),
+  }
 }
 
 function consumptionModeLabel(value: string | null | undefined) {
@@ -2863,6 +3333,9 @@ function validateActualMaterialRows(rows: ActualMaterialFormRow[]) {
     if (!row.material_id && !row.lot_id) {
       throw new Error(t('batch.edit.stepMaterialOrLotRequired'))
     }
+    if (actualMaterialRowRequiresReason(row) && row.action_confirmed && !row.action_reason) {
+      throw new Error(t('errors.required', { field: t('batch.edit.stepMaterialActionReason') }))
+    }
   }
 }
 
@@ -2916,6 +3389,7 @@ function resetCollections() {
   plannedMaterials.value = []
   parameterForms.value = []
   qualityCheckForms.value = []
+  traceCaptureForms.value = []
   actualMaterialForms.value = []
   outputMaterialForms.value = []
   equipmentAssignmentForms.value = []
@@ -2931,6 +3405,41 @@ function resetCollections() {
 
 function isActualMaterialRowEmpty(row: ActualMaterialFormRow) {
   return !row.material_id && !row.lot_id && !row.actual_qty && !row.uom_id && !row.note
+}
+
+function isTraceCaptureRowEmpty(row: TraceCaptureFormRow) {
+  const hasFieldValue = Object.values(row.fields).some((value) => typeof value === 'boolean' ? value : Boolean(safeText(value)))
+  return !safeText(row.note) && !hasFieldValue
+}
+
+function isNumericTraceField(field: TraceFieldTemplate | null | undefined) {
+  const type = safeText(field?.data_type).toLowerCase()
+  return type === 'number' || type === 'integer' || type === 'decimal'
+}
+
+function isBooleanTraceField(field: TraceFieldTemplate | null | undefined) {
+  const type = safeText(field?.data_type).toLowerCase()
+  return type === 'boolean' || type === 'bool'
+}
+
+function isDateTraceField(field: TraceFieldTemplate | null | undefined) {
+  const type = safeText(field?.data_type).toLowerCase()
+  return type === 'date'
+}
+
+function isTimeTraceField(field: TraceFieldTemplate | null | undefined) {
+  const type = safeText(field?.data_type).toLowerCase()
+  return type === 'time'
+}
+
+function isDateTimeTraceField(field: TraceFieldTemplate | null | undefined) {
+  const type = safeText(field?.data_type).toLowerCase()
+  return type === 'timestamp' || type === 'datetime'
+}
+
+function isSelectTraceField(field: TraceFieldTemplate | null | undefined) {
+  const type = safeText(field?.data_type).toLowerCase()
+  return type === 'select' || type === 'enum' || Boolean(field?.options.length)
 }
 
 function isEquipmentAssignmentRowEmpty(row: EquipmentAssignmentFormRow) {

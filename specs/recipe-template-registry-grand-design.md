@@ -32,6 +32,10 @@ Use these `kind` values in the first implementation:
   - starter recipe/process template for an industry or product family
   - first implementation stores the full template in one record
   - first example: `craft_beer_process_v1`
+- `batch_template`
+  - starter execution template for an industry or product family
+  - owns execution trace/data-capture definitions and batch-step capture rules
+  - first example: `craft_beer_batch_execution_v1`
 - `recipe_template_rule`
   - optional validation/config rules for an industry template
   - example: required root sections for craft beer
@@ -52,6 +56,7 @@ Future extraction `kind` values:
 - examples:
   - `recipe_body_v2`
   - `craft_beer_process_v1`
+  - `craft_beer_batch_execution_v1`
   - `daily_process_observation_v1`
 
 Inside JSON, business codes can remain uppercase:
@@ -291,8 +296,8 @@ Rules:
 - Avoid two authoritative values for the same process-control target. If a process-time parameter exists, `duration_sec` should either be derived from that parameter for scheduling or treated as a non-authoritative estimate.
 - Embedded step template definitions may use `default_duration_sec`; template copy maps that value into the recipe node's `duration_sec` only as the default schedule duration.
 - `step_template_code` resolves against `definitions.step_templates[]` in the same `recipe_template` record.
-- `data_capture_template_codes[]` resolves against `definitions.data_capture_templates[]` in the same `recipe_template` record.
-- After recipe creation or approval, resolved recipe nodes should contain copied concrete definitions in `data_capture_templates[]`; release must not depend on `data_capture_template_codes[]`.
+- Trace/data-capture concrete definitions are execution concerns and should resolve from the selected `batch_template`, not from the recipe template.
+- Recipe nodes may keep lightweight `data_capture_template_codes[]` as authoring intent, but the concrete `data_capture_templates[]` copied to `mes.batch_step.snapshot_json` must come from the batch template during release.
 
 ### Embedded Step Template Definition Schema
 
@@ -325,7 +330,7 @@ Required fields:
 - `template_version`
 - `step_type`
 
-Embedded step template definitions may use `data_capture_template_codes[]` to attach embedded data-capture definitions from the same `recipe_template` record.
+Embedded step template definitions may use `data_capture_template_codes[]` to express trace intent. Those codes resolve against the selected `batch_template`, not against `recipe_template.spec.definitions`.
 
 ### Future Template Reference Schema
 
@@ -362,7 +367,7 @@ Rules:
 
 ### Embedded Data-Capture Template Definition Schema
 
-Recommended shape for objects in `recipe_template.spec.definitions.data_capture_templates[]`:
+Recommended shape for objects in `batch_template.spec.data_capture_templates[]`:
 
 ```json
 {
@@ -1027,13 +1032,14 @@ Attach by reference or by copy:
 }
 ```
 
-At recipe-version save or approval, the system should resolve local template codes and store copied template content in `recipe_body_json` so the version is self-contained. At batch release, copy the released template content from `recipe_body_json` into `mes.batch_step.snapshot_json.data_capture_templates`.
+At batch release, the system should resolve local template codes and batch-template step rules against the selected `batch_template`, then copy concrete template content into `mes.batch_step.snapshot_json.data_capture_templates`. The released batch step remains self-contained after snapshotting.
 
 Resolution rules:
 - `data_capture_template_codes[]` may exist while authoring.
-- `data_capture_templates[]` is the canonical resolved definition array after approval.
-- If both arrays exist before approval, validation must either resolve codes into `data_capture_templates[]` or reject conflicting duplicate `template_code` values.
-- Release must read `data_capture_templates[]` from the approved `recipe_body_json`; it must not resolve codes from `registry_def`.
+- `batch_template.spec.data_capture_templates[]` is the canonical reusable definition source.
+- `mes.batch_step.snapshot_json.data_capture_templates[]` is the canonical released runtime definition array.
+- If recipe nodes also contain concrete `data_capture_templates[]` during migration, release must either prefer the selected batch template or reject conflicting duplicate `template_code` values.
+- After release, execution must read trace definitions from the batch-step snapshot, not from the active registry row.
 
 ### Trace Field Runtime Rules
 
@@ -1220,7 +1226,7 @@ Validation should be layered:
 - UOM codes are compatible
 - active `recipe_body_v2` schema accepts every field emitted by template copy
 - local `step_template_code` values exist in `definitions.step_templates[]`
-- local `data_capture_template_codes[]` values exist in `definitions.data_capture_templates[]`
+- local `data_capture_template_codes[]` values exist in the selected `batch_template.spec.data_capture_templates[]`
 
 4. Semantic validation
 - process node IDs are unique within recipe version
@@ -1231,7 +1237,7 @@ Validation should be layered:
 - `quality_checks[].check_code` is unique within one process node and one released step
 - `data_capture_templates[].template_code` is unique within one process node and one released step
 - `definitions.step_templates[].template_code` values are unique within one `recipe_template` record
-- `definitions.data_capture_templates[].template_code` values are unique within one `recipe_template` record
+- `batch_template.spec.data_capture_templates[].template_code` values are unique within one `batch_template` record
 - `data_capture_template_codes[]` and `data_capture_templates[]` do not contain unresolved conflicts for the same `template_code`
 - executable nodes are leaves in the first implementation
 - group nodes do not create execution rows unless explicitly configured
@@ -1329,12 +1335,13 @@ This keeps repeated data queryable and avoids unbounded JSON mutation inside a s
   - process tree
   - embedded step template definitions
   - embedded data-capture template definitions
-- The concrete craft beer template seed lives at `DB/dml/registry_def/craft_beer_process_template_v1.sql`.
+- The concrete craft beer template seed lives at `DB/dml/registry_def/craft_beer_recipe_template_v1.sql`.
 
 ### Phase 3: Recipe Authoring
 - Add template selection to recipe creation.
 - Copy template content into `mst_recipe_version.recipe_body_json`.
-- Resolve local `step_template_code` and `data_capture_template_codes[]` into concrete recipe-node fields before or during approval.
+- Resolve local `step_template_code` into concrete recipe-node fields before or during approval.
+- Resolve local `data_capture_template_codes[]` into concrete batch-step snapshot fields during batch release from the selected batch template.
 - Keep `flow.process_tree[]` canonical.
 - Generate `flow.steps[]` from executable leaves.
 - Do not enable template copy until the active `recipe_body_v2` schema accepts the new process-node fields.

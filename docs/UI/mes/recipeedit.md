@@ -97,6 +97,9 @@
 - Purpose:
   - maintain `recipe_body_json.quality.global_checks`
   - maintain `recipe_body_json.quality.release_criteria`
+- Current UI:
+  - hidden from Recipe Edit
+  - existing JSON data is preserved on save
 
 ### Section 7: Documents
 - Purpose:
@@ -114,7 +117,6 @@
   - `Materials`
   - `Outputs`
   - `Process Tree / Flow Steps`
-  - `Quality`
   - `Documents`
 - Default state:
   - `Recipe Header`: ON

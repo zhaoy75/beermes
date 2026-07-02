@@ -23,6 +23,12 @@ values (
   "template_version": 1,
   "industry_type": "craft_beer",
   "recipe_schema_key": "recipe_body_v2",
+  "default_batch_template_key": "craft_beer_batch_execution_v1",
+  "batch_template_ref": {
+    "kind": "batch_template",
+    "def_key": "craft_beer_batch_execution_v1",
+    "link_mode": "default_for_industry"
+  },
   "description": "Starter process template for craft beer recipes. Recipe-specific materials, parameters, equipment, and quality targets are edited on the copied recipe version.",
   "base_defaults": {
     "quantity": 1000,
@@ -850,138 +856,6 @@ values (
           "DAILY_PROCESS_OBSERVATION"
         ],
         "completion_rules": {}
-      }
-    ],
-    "data_capture_templates": [
-      {
-        "template_code": "MATERIAL_ACTION_CONFIRMATION",
-        "template_name": "Material action confirmation",
-        "template_version": 1,
-        "repeat_mode": "per_action",
-        "timezone": "Asia/Tokyo",
-        "required_for_completion": false,
-        "fields": [
-          {
-            "field_code": "action_time",
-            "label": "Action Time",
-            "data_type": "timestamp",
-            "required": true
-          },
-          {
-            "field_code": "requirement_code",
-            "label": "Requirement Code",
-            "data_type": "text",
-            "required": true
-          },
-          {
-            "field_code": "action_type",
-            "label": "Action Type",
-            "data_type": "text",
-            "required": true
-          },
-          {
-            "field_code": "confirmed_qty",
-            "label": "Confirmed Qty",
-            "data_type": "number",
-            "required": false
-          },
-          {
-            "field_code": "uom_code",
-            "label": "UOM",
-            "data_type": "text",
-            "required": false
-          },
-          {
-            "field_code": "lot_code",
-            "label": "Lot Code",
-            "data_type": "text",
-            "required": false
-          },
-          {
-            "field_code": "operator_name",
-            "label": "Name",
-            "data_type": "text",
-            "required": false
-          },
-          {
-            "field_code": "memo",
-            "label": "Memo",
-            "data_type": "text",
-            "required": false
-          }
-        ]
-      },
-      {
-        "template_code": "DAILY_PROCESS_OBSERVATION",
-        "template_name": "Daily process observation",
-        "template_version": 1,
-        "repeat_mode": "daily",
-        "timezone": "Asia/Tokyo",
-        "required_for_completion": false,
-        "fields": [
-          {
-            "field_code": "business_date",
-            "label": "Date",
-            "data_type": "date",
-            "required": true
-          },
-          {
-            "field_code": "observed_time",
-            "label": "Time",
-            "data_type": "time",
-            "required": true
-          },
-          {
-            "field_code": "sample",
-            "label": "Sample",
-            "data_type": "text",
-            "required": false
-          },
-          {
-            "field_code": "tank_temp",
-            "label": "Tank Temp",
-            "data_type": "number",
-            "uom_code": "C",
-            "required": false
-          },
-          {
-            "field_code": "sample_temp",
-            "label": "Sample Temp",
-            "data_type": "number",
-            "uom_code": "C",
-            "required": false
-          },
-          {
-            "field_code": "sg",
-            "label": "S.G.",
-            "data_type": "number",
-            "required": false
-          },
-          {
-            "field_code": "extract",
-            "label": "Extract",
-            "data_type": "number",
-            "required": false
-          },
-          {
-            "field_code": "ph",
-            "label": "pH",
-            "data_type": "number",
-            "required": false
-          },
-          {
-            "field_code": "operator_name",
-            "label": "Name",
-            "data_type": "text",
-            "required": false
-          },
-          {
-            "field_code": "memo",
-            "label": "Memo",
-            "data_type": "text",
-            "required": false
-          }
-        ]
       }
     ]
   },

@@ -4,6 +4,8 @@
 - Implement the approved recipe-template/material-requirement design for `recipe_body_v2`.
 - Make the active schema, docs, sample recipes, frontend editing utilities, and tree release path understand the new model.
 - Keep `flow.process_tree[]` as the canonical nested recipe authoring structure.
+- Apply released recipe material-action and trace/data-capture definitions to the batch step execution page.
+- Introduce a first-pass craft-beer batch execution template so trace/data-capture definitions can move from recipe-template ownership to batch-template ownership.
 
 ## Scope
 - Update the current task spec before source-code changes.
@@ -54,6 +56,8 @@
 - Do not refactor unrelated recipe, batch, inventory, tax, or master-data behavior.
 - Do not delete existing recipe seed/source files or existing recipe versions as part of template population.
 - Do not remove `recipe_body_v1` support in this task; template population is scoped to new craft-beer `recipe_body_v2` creation.
+- Do not add new batch trace or material action confirmation tables in this task.
+- Do not change existing batch execution RPC signatures for this task.
 
 ## Affected Files
 - `specs/current-task.md`
@@ -67,7 +71,8 @@
 - `docs/db/function/public.create_batch_from_recipe_tree_release.md`
 - `docs/db/function/stored-function-error-catalog.md`
 - `DB/dml/registry_def/recipe_body_schema_v2.sql`
-- `DB/dml/registry_def/craft_beer_process_template_v1.sql`
+- `DB/dml/registry_def/craft_beer_recipe_template_v1.sql`
+- `DB/dml/registry_def/craft_beer_batch_template_v1.sql`
 - `DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`
 - `DB/function/104_public.recipe_process_tree_preview.sql`
 - `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
@@ -76,6 +81,8 @@
 - `beeradmin_tail/src/views/Pages/RecipeList.vue`
 - `beeradmin_tail/src/views/Pages/RecipeStepEditor.vue`
 - `beeradmin_tail/src/views/Pages/components/RecipeProcessTreeNode.vue`
+- `docs/UI/batch_step_execution.md`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
 - `beeradmin_tail/src/locales/en.json`
 - `beeradmin_tail/src/locales/ja.json`
 
@@ -114,7 +121,21 @@
 - Recipe Edit target metric rows copied from the recipe template must not allow editing `metric_code` or `label`; only recipe-specific values such as target/min/max/UOM/required remain editable.
 - Recipe Edit target metric rows copied from the recipe template must not be deletable.
 - Recipe Edit target metrics must be shown as their own top-level `目標指標` section between Recipe Header and Materials, not inside the Quality section.
+- Recipe Edit must hide the top-level `品質` section; existing `quality.global_checks` and `quality.release_criteria` data stays preserved but is not edited from this page.
 - Refresh the B0349 Highly Lively IPA #10 recipe DML so the seeded recipe matches the current craft-beer template target metric contract.
+- Batch Step Execution displays material-action execution metadata from `mes.batch_material_plan.requirement_json.execution` or `snapshot_json.execution`.
+- Batch Step Execution captures material-action confirmation fields on the actual material row and persists them as `snapshot_json.material_action_confirmation`.
+- Batch Step Execution displays trace/data-capture templates from `mes.batch_step.snapshot_json.data_capture_templates[]`.
+- Batch Step Execution persists trace/data-capture values in `mes.batch_step.actual_params.data_capture[]` through the existing step-input save path.
+- Update batch step execution so released material actions and trace/data-capture templates can be reviewed and captured during execution.
+- Batch trace capture must read the released executable step snapshot and store captured rows in `mes.batch_step.actual_params`.
+- Batch material action confirmation must stay tied to actual material rows and store confirmation metadata in `mes.batch_material_actual.snapshot_json`.
+- Add a system `registry_def(kind = 'batch_template', def_key = 'craft_beer_batch_execution_v1')` seed.
+- The craft-beer recipe template must declare its default batch template key so recipe-to-batch release can later resolve execution capture rules from the batch template.
+- `public.create_batch_from_recipe_tree_release` must resolve the selected batch template and copy matching concrete `data_capture_templates[]` into each released `mes.batch_step` snapshot.
+- Tree release must reject unresolved `data_capture_template_codes[]` instead of silently releasing incomplete step trace definitions.
+- Tree release must guard batch-template JSON array fields and raise controlled batch-template validation errors for invalid shapes.
+- Batch-template material-action capture rules must only match non-`produce` executable material actions that have a corresponding planned material row.
 
 ## Validation Plan
 - Validate JSON files:
@@ -150,7 +171,7 @@
 - Target metric JSON rows must be valid objects with `metric_code`; invalid rows block apply/save.
 - The first craft-beer template seed stores default process hierarchy and embedded step/data-capture definitions in one `registry_def` record.
 - Recipe creation copies `craft_beer_process_v1.spec.process_tree[]` into new craft-beer `recipe_body_v2` recipe bodies and regenerates `flow.steps[]`.
-- Recipe creation resolves `step_template_code` and `data_capture_template_codes[]` from embedded template definitions into concrete node fields so release does not depend on registry lookup.
+- Recipe creation resolves `step_template_code` from embedded recipe template definitions into concrete node fields and preserves `data_capture_template_codes[]` as trace intent for batch release.
 - The craft-beer template includes generic editable material-action placeholders using `material_requirements[].execution`, with zero quantities that recipe authors replace per recipe.
 - The craft-beer template includes `MATERIAL_ACTION_CONFIRMATION` as a reusable trace template for confirming material actions by `requirement_code`.
 - The craft-beer template includes `DAILY_PROCESS_OBSERVATION` as a reusable process trace template for fermentation-style time-series observations.
@@ -167,25 +188,41 @@
 - Template-provided target metric rows keep their identity locked in Recipe Edit: `コード` and `指標名` render read-only, while added custom metric rows can edit those cells.
 - Template-provided target metric rows cannot be deleted; only manually added custom target metric rows can be removed.
 - The `目標指標` editor is a separate top-level section immediately after Recipe Header and before Materials; the Quality section remains for global quality checks and release criteria.
+- The top-level `品質` section is hidden in Recipe Edit until quality-check/release-criteria editing is reintroduced.
 - Existing/current recipe source and `recipe_body_v1` compatibility are retained until a separate migration plan explicitly removes them.
 - The existing Copy action keeps copying the selected source recipe version unchanged; it does not replace source process data with the craft-beer template.
 - The Recipe Header section remains visible as a header row while its body can be folded with the same ON/OFF switch used by other sections.
 - The Process Tree / Flow Steps section is still available when supported by schema, but its body starts folded by default.
 - Top-level Recipe Edit section headers omit subtitle/detail text such as `recipe_body_json.*` storage hints.
 - The B0349 Highly Lively IPA #10 recipe seed remains recipe-specific, but its target metric rows follow the current craft-beer template identity-lock contract and include `MALT_WATER_RATIO`.
+- Batch Step Execution reads released material-action metadata from each planned material's requirement/snapshot JSON and shows it inside the expanded actual-material row.
+- Batch Step Execution persists material-action confirmation data in `mes.batch_material_actual.snapshot_json.material_action_confirmation` without adding a new table.
+- Batch Step Execution reads released trace/data-capture templates from `mes.batch_step.snapshot_json.data_capture_templates[]`.
+- Batch Step Execution persists captured trace rows in `mes.batch_step.actual_params.data_capture[]` through `public.batch_step_save_execution`.
+- Batch trace and material-action execution support uses existing RPC signatures; no DB function signature changes are required.
+- The first craft-beer batch template seed is `registry_def(kind = 'batch_template', def_key = 'craft_beer_batch_execution_v1')`.
+- Concrete trace/data-capture definitions move from `craft_beer_process_v1.spec.definitions.data_capture_templates[]` to `craft_beer_batch_execution_v1.spec.data_capture_templates[]`.
+- The craft-beer recipe template links to the batch template through `default_batch_template_key` and `batch_template_ref`.
+- `public.create_batch_from_recipe_tree_release` resolves the selected batch template and snapshots concrete `data_capture_templates[]` onto each matching released batch step.
+- Batch-template resolution order for tree release is `p_doc.batch_template_key`, recipe body `batch_template_key`, recipe body `default_batch_template_key`, recipe body `batch_template_ref.def_key`, recipe body `execution.batch_template_key`, recipe body `recipe_info.batch_template_key`, then craft-beer industry fallback `craft_beer_batch_execution_v1`.
+- Tree release snapshots resolved batch-template trace definitions into both `mes.batch_step.planned_params.data_capture_templates[]` and `mes.batch_step.snapshot_json.data_capture_templates[]`.
+- Tree release validates `batch_template.spec.step_capture_rules[]`, `batch_template.spec.data_capture_templates[]`, and each rule `data_capture_template_codes[]` shape before per-step resolution; invalid shape raises `CBTR025`.
+- Tree release raises `CBTR026` when any requested step `data_capture_template_codes[]` value cannot be resolved from the selected batch template.
+- Batch-template `has_material_actions` rules match material requirements only when they have an `execution` object, are not `produce` actions, have a material type, and will produce a planned material row.
+- Recipe creation keeps concrete trace definitions out of process nodes; `data_capture_template_codes[]` is preserved as authoring intent for batch release.
 
 ## Validation Results
 - Craft beer template seed validation:
-  - `DB/dml/registry_def/craft_beer_process_template_v1.sql` embedded JSON parses: passed.
+  - `DB/dml/registry_def/craft_beer_recipe_template_v1.sql` embedded JSON parses: passed.
   - Internal template reference check passed: 19 process nodes, 15 executable steps, 12 embedded step templates, 1 embedded data-capture template.
-  - `git diff --check -- specs/current-task.md specs/recipe-template-registry-grand-design.md docs/UI/mes/recipelist.md DB/dml/registry_def/craft_beer_process_template_v1.sql`: passed.
+  - `git diff --check -- specs/current-task.md specs/recipe-template-registry-grand-design.md docs/UI/mes/recipelist.md DB/dml/registry_def/craft_beer_recipe_template_v1.sql`: passed.
   - SQL apply test: not run because no local PostgreSQL server is listening on `/tmp/.s.PGSQL.5432`.
 - Template-populated create flow validation:
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npx eslint src/views/Pages/RecipeList.vue --max-warnings=0`: passed.
   - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
-  - `DB/dml/registry_def/craft_beer_process_template_v1.sql` embedded JSON parses: passed; 19 process nodes, 15 executable steps, 12 embedded step templates, 1 embedded data-capture template.
-  - `git diff --check -- specs/current-task.md docs/UI/mes/recipelist.md beeradmin_tail/src/views/Pages/RecipeList.vue DB/dml/registry_def/craft_beer_process_template_v1.sql`: passed.
+  - `DB/dml/registry_def/craft_beer_recipe_template_v1.sql` embedded JSON parses: passed; 19 process nodes, 15 executable steps, 12 embedded step templates, 1 embedded data-capture template.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipelist.md beeradmin_tail/src/views/Pages/RecipeList.vue DB/dml/registry_def/craft_beer_recipe_template_v1.sql`: passed.
   - Full `npm run lint` was not run because the package script is `eslint . --fix`; targeted lint was run on the changed Vue file instead.
   - Unit tests: not run because the available package scripts do not define a unit-test command.
 - Review-fix validation:
@@ -210,7 +247,7 @@
   - Internal reference check passed: all `step_template_code` and `data_capture_template_codes[]` references resolve.
   - Material requirement integrity check passed: every requirement has `requirement_code`, quantity, UOM, planning, action type, timing mode, and condition type.
   - Generated-recipe simulation passed: material actions populate executable recipe nodes, and Fermentation resolves both `MATERIAL_ACTION_CONFIRMATION` and `DAILY_PROCESS_OBSERVATION`.
-  - `git diff --check -- specs/current-task.md DB/dml/registry_def/craft_beer_process_template_v1.sql`: passed.
+  - `git diff --check -- specs/current-task.md DB/dml/registry_def/craft_beer_recipe_template_v1.sql`: passed.
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npx eslint src/views/Pages/RecipeList.vue --max-warnings=0`: passed.
 - Recipe Edit material-action editor validation:
@@ -228,10 +265,42 @@
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
   - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+- Batch-template release review-fix validation:
+  - `git diff --check -- specs/current-task.md docs/db/function/public.create_batch_from_recipe_tree_release.md docs/db/function/stored-function-error-catalog.md DB/function/105_public.create_batch_from_recipe_tree_release.sql beeradmin_tail/src/views/Pages/RecipeList.vue`: passed.
+  - `npx eslint src/views/Pages/RecipeList.vue --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+  - SQL apply/transaction test: not run because `pg_isready` reported `/tmp:5432 - no response`.
 - Recipe Edit header density validation:
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
   - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+- Batch execution material-action/trace validation:
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - `npx eslint src/views/Pages/BatchStepExecution.vue --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/batch_step_execution.md beeradmin_tail/src/views/Pages/BatchStepExecution.vue beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - Unit tests: not run because the available package scripts do not define a unit-test command.
+- Craft-beer batch template seed validation:
+  - Embedded JSON parse passed for `DB/dml/registry_def/craft_beer_recipe_template_v1.sql`.
+  - Embedded JSON parse passed for `DB/dml/registry_def/craft_beer_batch_template_v1.sql`.
+  - Confirmed `craft_beer_process_v1` has zero concrete `definitions.data_capture_templates[]` after the move.
+  - Confirmed `craft_beer_batch_execution_v1` owns two concrete `data_capture_templates[]`.
+  - `git diff --check -- specs/current-task.md specs/recipe-template-registry-grand-design.md DB/dml/registry_def/craft_beer_recipe_template_v1.sql DB/dml/registry_def/craft_beer_batch_template_v1.sql`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - Unit tests: not run because the available package scripts do not define a unit-test command.
+- Batch-template release resolution validation:
+  - Embedded JSON parse passed for `DB/dml/registry_def/craft_beer_recipe_template_v1.sql` and `DB/dml/registry_def/craft_beer_batch_template_v1.sql`.
+  - Internal reference check passed: every recipe-template `data_capture_template_codes[]` value resolves against `craft_beer_batch_execution_v1.spec.data_capture_templates[]`.
+  - Stale-reference scan passed for `not yet implemented`, `Do not wire batch-template`, old process-template filename, and recipe-template-owned `definitions.data_capture_templates[]` wording in touched docs/specs.
+  - `git diff --check -- specs/current-task.md specs/recipe-template-registry-grand-design.md docs/UI/mes/recipelist.md docs/db/function/public.create_batch_from_recipe_tree_release.md docs/db/function/stored-function-error-catalog.md DB/function/105_public.create_batch_from_recipe_tree_release.sql DB/dml/registry_def/craft_beer_recipe_template_v1.sql DB/dml/registry_def/craft_beer_batch_template_v1.sql`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - SQL apply test: not run because no local PostgreSQL server is listening on `/tmp/.s.PGSQL.5432`.
+  - Unit tests: not run because the available package scripts do not define a unit-test command.
 - Recipe Edit material-action modal add/delete validation:
   - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
   - `npm run type-check` in `beeradmin_tail`: passed.
@@ -292,7 +361,7 @@
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npx eslint src/views/Pages/RecipePreview.vue --max-warnings=0`: passed.
   - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
-  - `git diff --check -- specs/current-task.md DB/dml/registry_def/craft_beer_process_template_v1.sql beeradmin_tail/src/views/Pages/RecipePreview.vue`: passed.
+  - `git diff --check -- specs/current-task.md DB/dml/registry_def/craft_beer_recipe_template_v1.sql beeradmin_tail/src/views/Pages/RecipePreview.vue`: passed.
 - Recipe Edit target metrics UI validation:
   - Added structured table editing for `recipe_body_json.quality.target_metrics[]` in the Quality section.
   - Target metric rows support metric code, label, data type, target, min, max, UOM code, required flag, add, and delete.
@@ -334,7 +403,7 @@
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
   - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
-  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue DB/dml/registry_def/craft_beer_process_template_v1.sql`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue DB/dml/registry_def/craft_beer_recipe_template_v1.sql`: passed.
   - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
 - Recipe Edit target metrics section placement validation:
   - Moved `目標指標` out of the Quality section into its own top-level section between Recipe Header and Materials.
@@ -365,6 +434,24 @@
 - Recipe Edit section header subtitle removal validation:
   - Removed top-level section subtitle/detail lines from Recipe Header, Materials, Outputs, Quality, and Documents.
   - Confirmed `RecipeEdit.vue` no longer references `headerSubtitle`, `materialsStoredIn`, `outputsStoredIn`, `qualityStoredIn`, or `documentsStoredIn`.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+- B0349 Highly Lively IPA #10 DML refresh validation:
+  - Updated `DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql` to use `craft_beer` recipe industry metadata.
+  - Refreshed B0349 target metrics to match the current craft-beer template identity contract: all 8 target rows are present and `identity_locked: true`.
+  - Added `MALT_WATER_RATIO` with target `3` and UOM `L/kg`.
+  - Embedded recipe JSON parses and target metric integrity check passed.
+  - Local SQL apply/transaction test: not run because `pg_isready -h /tmp -p 5432` did not find a local PostgreSQL server.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue src/views/Pages/RecipePreview.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`: passed.
+- Recipe Edit Quality section hide validation:
+  - Hidden the top-level `品質` section in Recipe Edit and removed its schema-summary badge.
+  - Existing `quality.global_checks` and `quality.release_criteria` JSON remains preserved by load/save normalization.
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
   - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.

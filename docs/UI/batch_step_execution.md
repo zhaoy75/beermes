@@ -140,6 +140,19 @@
   - consumed at with shared Flatpickr date-time picker
   - assigned equipment selector when equipment assignments exist
   - note
+- material action metadata:
+  - read from `mes.batch_material_plan.requirement_json.execution`
+  - fallback to `mes.batch_material_plan.snapshot_json.execution`
+  - show action type, timing, condition, confirmation requirement, and reason requirement when present
+- material action confirmation:
+  - editable in the expanded actual-material row
+  - fields:
+    - confirmed
+    - confirmed at
+    - confirmed by
+    - reason
+    - note
+  - persisted in `mes.batch_material_actual.snapshot_json.material_action_confirmation`
 - save target:
   - `public.batch_step_save_material_actuals(p_batch_step_id uuid, p_rows jsonb)`
   - stored in `mes.batch_material_actual`
@@ -162,6 +175,32 @@
   - returns existing posted movement if the step was already posted
 - Material master creation is not done from this page; output material must resolve to an existing active material.
 - Correction / void of posted intermediate receipts is not implemented in this slice.
+
+## Trace / Data Capture
+- planned source:
+  - `mes.batch_step.snapshot_json.data_capture_templates`
+  - fallback `mes.batch_step.planned_params.data_capture_templates` when available
+- trace rows are rendered as a generic execution tab from released template fields.
+- supported first-pass field editing:
+  - number
+  - integer
+  - text / string
+  - date
+  - time
+  - timestamp / datetime
+  - boolean
+  - select / enum
+- save target:
+  - `public.batch_step_save_execution`
+  - stored in `mes.batch_step.actual_params.data_capture`
+- persisted shape:
+  - `template_code`
+  - `template_name`
+  - `captured_at`
+  - `captured_by`
+  - `fields`
+  - `note`
+- no new trace table is introduced in this slice; normalized trace storage remains a future reporting/audit enhancement.
 
 ## Equipment Assignments
 - editable rows:

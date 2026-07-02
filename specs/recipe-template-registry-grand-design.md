@@ -1329,6 +1329,7 @@ This keeps repeated data queryable and avoids unbounded JSON mutation inside a s
   - process tree
   - embedded step template definitions
   - embedded data-capture template definitions
+- The concrete craft beer template seed lives at `DB/dml/registry_def/craft_beer_process_template_v1.sql`.
 
 ### Phase 3: Recipe Authoring
 - Add template selection to recipe creation.

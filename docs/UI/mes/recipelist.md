@@ -176,13 +176,25 @@
   - `kind = 'recipe_schema'`
   - `def_key = 'recipe_body_v2'`
   - seed file: `DB/dml/registry_def/recipe_body_schema_v2.sql`
+- The craft beer starter process template is seeded separately:
+  - `kind = 'recipe_template'`
+  - `def_key = 'craft_beer_process_v1'`
+  - seed file: `DB/dml/registry_def/craft_beer_process_template_v1.sql`
 - If `public.recipe_schema_get('recipe_body_v2')` fails, the UI must not create a v2 recipe body.
-- For `recipe_body_v2`, the initial recipe body must include:
-  - `flow.process_tree: []`
-  - `flow.steps: []`
+- New recipe defaults are craft-beer focused:
+  - `industry_type = craft_beer`
+  - `schema_key = recipe_body_v2`
+- For a new craft-beer `recipe_body_v2`, the initial recipe body must copy the active system `craft_beer_process_v1` template:
+  - copy `spec.process_tree[]` into `flow.process_tree[]`
+  - resolve embedded `definitions.step_templates[]` into concrete node fields such as `parameters[]`, `quality_checks[]`, and `completion_rules`
+  - resolve embedded `definitions.data_capture_templates[]` into concrete node `data_capture_templates[]`
+  - regenerate `flow.steps[]` from `flow.process_tree[]`
+  - save `mes.mst_recipe_version.template_code` from `spec.template_code`
+- For non-template create paths, the initial recipe body may still include empty flow arrays.
 - `flow.process_tree[]` is canonical for nested authoring.
 - `flow.steps[]` is a generated compatibility view for release paths that still read flat steps.
 - Any v2 create/copy/conversion path that changes `flow.process_tree[]` must regenerate `flow.steps[]` before schema validation and persistence.
+- Existing recipe versions are never deleted or backfilled by the create flow.
 
 ## Data Handling
 - Recipe header:

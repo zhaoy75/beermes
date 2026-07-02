@@ -7,6 +7,10 @@
 
 ## Scope
 - Update the current task spec before source-code changes.
+- Add the missing system craft-beer process template seed as `registry_def(kind = 'recipe_template', def_key = 'craft_beer_process_v1')`.
+- The craft-beer template seed must contain the default process step tree in `spec.process_tree[]`.
+- New craft-beer recipe creation must populate the initial `recipe_body_v2` process tree from the system `craft_beer_process_v1` template.
+- Template population into new recipe versions resolves embedded step/data-capture template definitions into concrete process-node fields before persistence.
 - Fix source-review findings from the material-requirement implementation:
   - preserve and edit `material_type_code`-only material requirements without hiding them or releasing stale material type codes
   - preview must reject non-numeric or negative material requirement quantities before release casts them
@@ -45,6 +49,8 @@
 - Do not introduce a general-purpose expression engine.
 - Do not hardcode beer-specific fields into the industry-independent schema core.
 - Do not refactor unrelated recipe, batch, inventory, tax, or master-data behavior.
+- Do not delete existing recipe seed/source files or existing recipe versions as part of template population.
+- Do not remove `recipe_body_v1` support in this task; template population is scoped to new craft-beer `recipe_body_v2` creation.
 
 ## Affected Files
 - `specs/current-task.md`
@@ -58,11 +64,13 @@
 - `docs/db/function/public.create_batch_from_recipe_tree_release.md`
 - `docs/db/function/stored-function-error-catalog.md`
 - `DB/dml/registry_def/recipe_body_schema_v2.sql`
+- `DB/dml/registry_def/craft_beer_process_template_v1.sql`
 - `DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`
 - `DB/function/104_public.recipe_process_tree_preview.sql`
 - `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
 - `beeradmin_tail/src/lib/recipeProcessTree.ts`
 - `beeradmin_tail/src/views/Pages/RecipeEdit.vue`
+- `beeradmin_tail/src/views/Pages/RecipeList.vue`
 - `beeradmin_tail/src/views/Pages/RecipeStepEditor.vue`
 - `beeradmin_tail/src/views/Pages/components/RecipeProcessTreeNode.vue`
 - `beeradmin_tail/src/locales/en.json`
@@ -80,6 +88,9 @@
 - `public.recipe_process_tree_preview(uuid)` and `public.create_batch_from_recipe_tree_release(jsonb)` function comments are bumped after behavior changes.
 - `public.recipe_process_tree_preview(uuid)` is bumped again when material quantity validation is added after source review.
 - `public.create_batch_from_recipe_tree_release(jsonb)` is bumped again when step-level material requirement type-code precedence is corrected after source review.
+- System craft-beer default process steps are stored in `public.registry_def.spec.process_tree[]` for `def_key = 'craft_beer_process_v1'`.
+- Recipe creation may read the active system `recipe_template` row and copy its defaults into the new recipe version body.
+- No existing recipe version rows are changed by the template seed.
 
 ## Validation Plan
 - Validate JSON files:
@@ -113,8 +124,26 @@
 - Process tree material badges count `material_requirements[]` when present and use legacy material arrays only as fallback.
 - Step editing treats `material_type` and `material_type_code` as equivalent display inputs, and saves both values together for input material requirements.
 - Target metric JSON rows must be valid objects with `metric_code`; invalid rows block apply/save.
+- The first craft-beer template seed stores default process hierarchy and embedded step/data-capture definitions in one `registry_def` record.
+- Recipe creation copies `craft_beer_process_v1.spec.process_tree[]` into new craft-beer `recipe_body_v2` recipe bodies and regenerates `flow.steps[]`.
+- Recipe creation resolves `step_template_code` and `data_capture_template_codes[]` from embedded template definitions into concrete node fields so release does not depend on registry lookup.
+- Existing/current recipe source and `recipe_body_v1` compatibility are retained until a separate migration plan explicitly removes them.
+- The existing Copy action keeps copying the selected source recipe version unchanged; it does not replace source process data with the craft-beer template.
 
 ## Validation Results
+- Craft beer template seed validation:
+  - `DB/dml/registry_def/craft_beer_process_template_v1.sql` embedded JSON parses: passed.
+  - Internal template reference check passed: 19 process nodes, 15 executable steps, 12 embedded step templates, 1 embedded data-capture template.
+  - `git diff --check -- specs/current-task.md specs/recipe-template-registry-grand-design.md docs/UI/mes/recipelist.md DB/dml/registry_def/craft_beer_process_template_v1.sql`: passed.
+  - SQL apply test: not run because no local PostgreSQL server is listening on `/tmp/.s.PGSQL.5432`.
+- Template-populated create flow validation:
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeList.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `DB/dml/registry_def/craft_beer_process_template_v1.sql` embedded JSON parses: passed; 19 process nodes, 15 executable steps, 12 embedded step templates, 1 embedded data-capture template.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipelist.md beeradmin_tail/src/views/Pages/RecipeList.vue DB/dml/registry_def/craft_beer_process_template_v1.sql`: passed.
+  - Full `npm run lint` was not run because the package script is `eslint . --fix`; targeted lint was run on the changed Vue file instead.
+  - Unit tests: not run because the available package scripts do not define a unit-test command.
 - Review-fix validation:
   - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json docs/data/recipe_schema_v2.json docs/data/recipe_sample_v2.json`: passed.
   - `git diff --check -- <review-fix touched files>`: passed.

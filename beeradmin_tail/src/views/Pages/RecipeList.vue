@@ -259,11 +259,20 @@ import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
+import {
+  buildCompatibilityStepsFromProcessTree,
+  deepCloneJson,
+  normalizeProcessTree,
+  type RecipeProcessNode,
+} from '@/lib/recipeProcessTree'
 import { supabase } from '@/lib/supabase'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 
 const DEFAULT_SCHEMA_KEY = 'recipe_body_v1'
+const DEFAULT_CREATE_SCHEMA_KEY = 'recipe_body_v2'
+const DEFAULT_CREATE_INDUSTRY_TYPE = 'craft_beer'
+const DEFAULT_RECIPE_TEMPLATE_DEF_KEY = 'craft_beer_process_v1'
 const VERSION_STATUSES = ['draft', 'in_review', 'approved', 'obsolete', 'archived'] as const
 
 type JsonObject = Record<string, unknown>
@@ -316,6 +325,11 @@ interface RecipeSchemaPayload {
   schema: JsonObject
 }
 
+interface RecipeTemplateRow {
+  def_key: string
+  spec: unknown
+}
+
 const { t, locale } = useI18n()
 const router = useRouter()
 const pageTitle = computed(() => t('recipe.list.title'))
@@ -345,8 +359,8 @@ const createForm = reactive({
   recipe_code: '',
   recipe_name: '',
   recipe_category: '',
-  industry_type: '',
-  schema_key: DEFAULT_SCHEMA_KEY,
+  industry_type: DEFAULT_CREATE_INDUSTRY_TYPE,
+  schema_key: DEFAULT_CREATE_SCHEMA_KEY,
 })
 
 const copyForm = reactive({
@@ -496,6 +510,26 @@ function normalizeSchemaKey(value: string) {
   return value.trim() || DEFAULT_SCHEMA_KEY
 }
 
+function isJsonObject(value: unknown): value is JsonObject {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function asTrimmedString(value: unknown) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function objectArray(value: unknown) {
+  return Array.isArray(value)
+    ? value.filter((item): item is JsonObject => isJsonObject(item)).map((item) => deepCloneJson(item))
+    : []
+}
+
+function stringArray(value: unknown) {
+  return Array.isArray(value)
+    ? value.map((item) => asTrimmedString(item)).filter(Boolean)
+    : []
+}
+
 function buildRecipeEditLocation(row: Pick<RecipeListRow, 'recipe_id' | 'version_id' | 'schema_code'>) {
   return {
     path: `/recipeEdit/${row.recipe_id}/${row.version_id}`,
@@ -503,7 +537,7 @@ function buildRecipeEditLocation(row: Pick<RecipeListRow, 'recipe_id' | 'version
   }
 }
 
-function createInitialRecipeBody(schema: JsonObject | null, industryType: string) {
+function createInitialRecipeBody(schema: JsonObject | null, industryType: string, templateSpec: JsonObject | null = null) {
   const schemaVersion =
     typeof schema?.properties === 'object'
     && schema.properties
@@ -513,25 +547,132 @@ function createInitialRecipeBody(schema: JsonObject | null, industryType: string
       ? String(((schema.properties as JsonObject).schema_version as JsonObject).const)
       : 'recipe_body_v1'
 
+  const recipeDefaults: JsonObject = isJsonObject(templateSpec?.recipe_defaults)
+    ? deepCloneJson(templateSpec.recipe_defaults)
+    : {}
+  const recipeDefaultInfo = isJsonObject(recipeDefaults.recipe_info) ? recipeDefaults.recipe_info : {}
+  const baseDefaults = isJsonObject(templateSpec?.base_defaults) ? templateSpec.base_defaults : {}
+  const processTree = templateSpec ? buildTemplateProcessTree(templateSpec) : []
+  const flow: JsonObject = {
+    steps: processTree.length > 0 ? buildCompatibilityStepsFromProcessTree(processTree) : [],
+  }
+  if (schemaVersion === 'recipe_body_v2') {
+    flow.process_tree = processTree
+  }
+
   return {
+    ...recipeDefaults,
     schema_version: schemaVersion,
     recipe_info: {
+      ...recipeDefaultInfo,
       recipe_type: 'process_manufacturing',
       industry_type: industryType || '',
       notes: '',
     },
     base: {
-      quantity: 1,
-      uom_code: 'PCS',
+      quantity: typeof baseDefaults.quantity === 'number' ? baseDefaults.quantity : 1,
+      uom_code: asTrimmedString(baseDefaults.uom_code) || 'PCS',
     },
     materials: {
       required: [],
       optional: [],
     },
-    flow: {
-      steps: [],
-    },
+    flow,
   }
+}
+
+function buildTemplateProcessTree(templateSpec: JsonObject) {
+  const definitions = isJsonObject(templateSpec.definitions) ? templateSpec.definitions : {}
+  const stepTemplateMap = new Map<string, JsonObject>()
+  const dataCaptureMap = new Map<string, JsonObject>()
+
+  for (const template of objectArray(definitions.step_templates)) {
+    const code = asTrimmedString(template.template_code)
+    if (code) stepTemplateMap.set(code, template)
+  }
+  for (const template of objectArray(definitions.data_capture_templates)) {
+    const code = asTrimmedString(template.template_code)
+    if (code) dataCaptureMap.set(code, template)
+  }
+
+  const resolveNode = (node: RecipeProcessNode): RecipeProcessNode => {
+    const stepTemplateCode = asTrimmedString(node.step_template_code)
+    const stepTemplate = stepTemplateCode ? stepTemplateMap.get(stepTemplateCode) : null
+    const next = deepCloneJson(node)
+
+    if (stepTemplate) {
+      if (!asTrimmedString(next.step_type)) next.step_type = asTrimmedString(stepTemplate.step_type) || undefined
+      if (!asTrimmedString(next.instructions)) next.instructions = asTrimmedString(stepTemplate.description) || undefined
+      if (!Array.isArray(next.material_requirements)) next.material_requirements = objectArray(stepTemplate.material_requirements)
+      if (!Array.isArray(next.equipment_requirements)) next.equipment_requirements = objectArray(stepTemplate.equipment_requirements)
+      if (!Array.isArray(next.parameters)) next.parameters = objectArray(stepTemplate.parameters)
+      if (!Array.isArray(next.quality_checks)) next.quality_checks = objectArray(stepTemplate.quality_checks)
+      if (!isJsonObject(next.completion_rules) && isJsonObject(stepTemplate.completion_rules)) {
+        next.completion_rules = deepCloneJson(stepTemplate.completion_rules)
+      }
+      if (typeof next.duration_sec !== 'number' && typeof stepTemplate.default_duration_sec === 'number') {
+        next.duration_sec = stepTemplate.default_duration_sec
+      }
+    }
+
+    const dataCaptureCodes = [
+      ...stringArray(stepTemplate?.data_capture_template_codes),
+      ...stringArray(next.data_capture_template_codes),
+    ].filter((value, index, values) => values.indexOf(value) === index)
+
+    if (dataCaptureCodes.length > 0) {
+      next.data_capture_template_codes = dataCaptureCodes
+      const existingTemplates = objectArray(next.data_capture_templates)
+      const existingCodes = new Set(existingTemplates.map((value) => asTrimmedString(value.template_code)).filter(Boolean))
+      const resolvedTemplates = dataCaptureCodes
+        .filter((code) => !existingCodes.has(code))
+        .map((code) => dataCaptureMap.get(code))
+        .filter((value): value is JsonObject => Boolean(value))
+        .map((value) => deepCloneJson(value))
+      if (existingTemplates.length > 0 || resolvedTemplates.length > 0) {
+        next.data_capture_templates = [...existingTemplates, ...resolvedTemplates]
+      }
+    }
+
+    if (Array.isArray(next.children)) {
+      next.children = next.children.map(resolveNode)
+    }
+
+    return next
+  }
+
+  return normalizeProcessTree(templateSpec.process_tree).map(resolveNode)
+}
+
+function shouldUseDefaultRecipeTemplate(schemaKey: string, industryType: string) {
+  return normalizeSchemaKey(schemaKey) === DEFAULT_CREATE_SCHEMA_KEY
+    && industryType.trim().toLowerCase() === DEFAULT_CREATE_INDUSTRY_TYPE
+}
+
+async function loadDefaultRecipeTemplate(schemaKey: string, industryType: string) {
+  if (!shouldUseDefaultRecipeTemplate(schemaKey, industryType)) return null
+
+  const { data, error } = await supabase
+    .from('registry_def')
+    .select('def_key, spec')
+    .eq('kind', 'recipe_template')
+    .eq('def_key', DEFAULT_RECIPE_TEMPLATE_DEF_KEY)
+    .eq('scope', 'system')
+    .eq('is_active', true)
+    .maybeSingle()
+
+  if (error) throw error
+  const row = data as RecipeTemplateRow | null
+  if (!row || !isJsonObject(row.spec)) {
+    throw new Error(`Recipe template ${DEFAULT_RECIPE_TEMPLATE_DEF_KEY} is not available`)
+  }
+
+  const templateSchemaKey = asTrimmedString(row.spec.recipe_schema_key)
+  if (templateSchemaKey && templateSchemaKey !== normalizeSchemaKey(schemaKey)) {
+    throw new Error(`Recipe template ${DEFAULT_RECIPE_TEMPLATE_DEF_KEY} does not support schema ${normalizeSchemaKey(schemaKey)}`)
+  }
+
+  return row.spec
 }
 
 async function ensureSchema(schemaKey: string) {
@@ -589,8 +730,8 @@ function resetCreateForm() {
   createForm.recipe_code = ''
   createForm.recipe_name = ''
   createForm.recipe_category = ''
-  createForm.industry_type = ''
-  createForm.schema_key = DEFAULT_SCHEMA_KEY
+  createForm.industry_type = DEFAULT_CREATE_INDUSTRY_TYPE
+  createForm.schema_key = DEFAULT_CREATE_SCHEMA_KEY
   Object.keys(formErrors).forEach((key) => delete formErrors[key])
 }
 
@@ -659,7 +800,9 @@ async function createRecipe() {
   saving.value = true
   try {
     const schema = await ensureSchema(createForm.schema_key)
-    const recipeBody = createInitialRecipeBody(schema.schema, createForm.industry_type.trim())
+    const templateSpec = await loadDefaultRecipeTemplate(schema.def_key, createForm.industry_type.trim())
+    const recipeBody = createInitialRecipeBody(schema.schema, createForm.industry_type.trim(), templateSpec)
+    const templateCode = templateSpec ? asTrimmedString(templateSpec.template_code) : null
 
     const { data: recipeRow, error: recipeError } = await mesClient()
       .from('mst_recipe')
@@ -681,6 +824,7 @@ async function createRecipe() {
         version_no: 1,
         version_label: 'v1',
         schema_code: schema.def_key,
+        template_code: templateCode,
         recipe_body_json: recipeBody,
         resolved_reference_json: {},
         status: 'draft',

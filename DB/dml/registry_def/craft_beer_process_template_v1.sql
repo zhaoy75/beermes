@@ -47,11 +47,49 @@ values (
         "node_type": "operation",
         "step_type": "operation",
         "description": "Mill malt and adjunct grist for mash preparation.",
-        "material_requirements": [],
+        "material_requirements": [
+          {
+            "requirement_code": "MALT_GRAIN_BILL",
+            "requirement_name": "Malt grain bill",
+            "sequence": 10,
+            "material_type": "BASE_MALT",
+            "material_role": "grist",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "kg",
+            "basis": "per_batch",
+            "attributes": [
+              {
+                "attribute_code": "GRIST_PERCENT",
+                "label": "Grist percent",
+                "data_type": "number",
+                "value": 0,
+                "uom_code": "%"
+              }
+            ],
+            "planning": {
+              "required": true,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": {
+                "mode": "step_start"
+              },
+              "condition": {
+                "type": "always"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": false
+            }
+          }
+        ],
         "equipment_requirements": [],
         "parameters": [],
         "quality_checks": [],
-        "data_capture_template_codes": [],
+        "data_capture_template_codes": [
+          "MATERIAL_ACTION_CONFIRMATION"
+        ],
         "completion_rules": {}
       },
       {
@@ -62,7 +100,62 @@ values (
         "node_type": "operation",
         "step_type": "operation",
         "description": "Combine grist and brewing water at planned mash-in targets.",
-        "material_requirements": [],
+        "material_requirements": [
+          {
+            "requirement_code": "MASH_WATER",
+            "requirement_name": "Mash water",
+            "sequence": 10,
+            "material_type": "WATER",
+            "material_role": "process_water",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "L",
+            "basis": "per_batch",
+            "attributes": [],
+            "planning": {
+              "required": true,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": {
+                "mode": "step_start"
+              },
+              "condition": {
+                "type": "always"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": false
+            }
+          },
+          {
+            "requirement_code": "MASH_WATER_ADJUSTMENT",
+            "requirement_name": "Mash water adjustment",
+            "sequence": 20,
+            "material_type": "PROCESS_AID",
+            "material_role": "water_adjustment",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "g",
+            "basis": "per_batch",
+            "attributes": [],
+            "planning": {
+              "required": false,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "adjust",
+              "timing": {
+                "mode": "manual"
+              },
+              "condition": {
+                "type": "manual_decision"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": true
+            }
+          }
+        ],
         "equipment_requirements": [],
         "parameters": [
           {
@@ -81,7 +174,9 @@ values (
           }
         ],
         "quality_checks": [],
-        "data_capture_template_codes": [],
+        "data_capture_template_codes": [
+          "MATERIAL_ACTION_CONFIRMATION"
+        ],
         "completion_rules": {}
       },
       {
@@ -152,11 +247,41 @@ values (
         "node_type": "operation",
         "step_type": "operation",
         "description": "Transfer mash or wort through the lautering path.",
-        "material_requirements": [],
+        "material_requirements": [
+          {
+            "requirement_code": "LAUTER_PROCESS_WATER",
+            "requirement_name": "Lauter process water",
+            "sequence": 10,
+            "material_type": "WATER",
+            "material_role": "process_water",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "L",
+            "basis": "per_batch",
+            "attributes": [],
+            "planning": {
+              "required": false,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": {
+                "mode": "step_start"
+              },
+              "condition": {
+                "type": "always"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": false
+            }
+          }
+        ],
         "equipment_requirements": [],
         "parameters": [],
         "quality_checks": [],
-        "data_capture_template_codes": [],
+        "data_capture_template_codes": [
+          "MATERIAL_ACTION_CONFIRMATION"
+        ],
         "completion_rules": {}
       },
       {
@@ -205,7 +330,71 @@ values (
         "node_type": "operation",
         "step_type": "operation",
         "description": "Boil wort according to planned boil time, additions, and quality checkpoints.",
-        "material_requirements": [],
+        "material_requirements": [
+          {
+            "requirement_code": "BOIL_HOP_ADDITION",
+            "requirement_name": "Boil hop addition",
+            "sequence": 10,
+            "material_type": "HOP_PELLET",
+            "material_role": "boil_hop",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "g",
+            "basis": "per_batch",
+            "attributes": [
+              {
+                "attribute_code": "ALPHA_ACID",
+                "label": "Alpha acid",
+                "data_type": "number",
+                "value": 0,
+                "uom_code": "%"
+              }
+            ],
+            "planning": {
+              "required": false,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": {
+                "mode": "before_step_end",
+                "offset_sec": 0
+              },
+              "condition": {
+                "type": "always"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": false
+            }
+          },
+          {
+            "requirement_code": "BOIL_PROCESS_AID",
+            "requirement_name": "Boil process aid",
+            "sequence": 20,
+            "material_type": "PROCESS_AID",
+            "material_role": "process_aid",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "g",
+            "basis": "per_batch",
+            "attributes": [],
+            "planning": {
+              "required": false,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": {
+                "mode": "manual"
+              },
+              "condition": {
+                "type": "manual_decision"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": true
+            }
+          }
+        ],
         "equipment_requirements": [],
         "parameters": [
           {
@@ -262,7 +451,9 @@ values (
             }
           }
         ],
-        "data_capture_template_codes": [],
+        "data_capture_template_codes": [
+          "MATERIAL_ACTION_CONFIRMATION"
+        ],
         "completion_rules": {}
       },
       {
@@ -273,7 +464,70 @@ values (
         "node_type": "operation",
         "step_type": "operation",
         "description": "Whirlpool wort and separate trub before cooling.",
-        "material_requirements": [],
+        "material_requirements": [
+          {
+            "requirement_code": "WHIRLPOOL_HOP_ADDITION",
+            "requirement_name": "Whirlpool hop addition",
+            "sequence": 10,
+            "material_type": "HOP_PELLET",
+            "material_role": "whirlpool_hop",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "g",
+            "basis": "per_batch",
+            "attributes": [
+              {
+                "attribute_code": "ALPHA_ACID",
+                "label": "Alpha acid",
+                "data_type": "number",
+                "value": 0,
+                "uom_code": "%"
+              }
+            ],
+            "planning": {
+              "required": false,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": {
+                "mode": "manual"
+              },
+              "condition": {
+                "type": "manual_decision"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": false
+            }
+          },
+          {
+            "requirement_code": "WHIRLPOOL_FINING",
+            "requirement_name": "Whirlpool fining or clarification aid",
+            "sequence": 20,
+            "material_type": "FINING",
+            "material_role": "process_aid",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "g",
+            "basis": "per_batch",
+            "attributes": [],
+            "planning": {
+              "required": false,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": {
+                "mode": "manual"
+              },
+              "condition": {
+                "type": "manual_decision"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": true
+            }
+          }
+        ],
         "equipment_requirements": [],
         "parameters": [
           {
@@ -292,7 +546,9 @@ values (
           }
         ],
         "quality_checks": [],
-        "data_capture_template_codes": [],
+        "data_capture_template_codes": [
+          "MATERIAL_ACTION_CONFIRMATION"
+        ],
         "completion_rules": {}
       },
       {
@@ -326,7 +582,35 @@ values (
         "node_type": "operation",
         "step_type": "operation",
         "description": "Cool wort to the planned next-process temperature.",
-        "material_requirements": [],
+        "material_requirements": [
+          {
+            "requirement_code": "COOLED_WORT_TRANSFER",
+            "requirement_name": "Cooled wort transfer",
+            "sequence": 10,
+            "output_material_type": "BEER",
+            "material_role": "intermediate_output",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "L",
+            "basis": "per_batch",
+            "attributes": [],
+            "planning": {
+              "required": false,
+              "reservation_mode": "none"
+            },
+            "execution": {
+              "action_type": "transfer",
+              "timing": {
+                "mode": "step_end"
+              },
+              "condition": {
+                "type": "always"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": false
+            }
+          }
+        ],
         "equipment_requirements": [],
         "parameters": [
           {
@@ -338,7 +622,9 @@ values (
           }
         ],
         "quality_checks": [],
-        "data_capture_template_codes": [],
+        "data_capture_template_codes": [
+          "MATERIAL_ACTION_CONFIRMATION"
+        ],
         "completion_rules": {}
       },
       {
@@ -349,7 +635,127 @@ values (
         "node_type": "phase",
         "step_type": "operation",
         "description": "Hold or transform beer-in-process under controlled temperature, pressure, time, or measurement targets.",
-        "material_requirements": [],
+        "material_requirements": [
+          {
+            "requirement_code": "YEAST_PITCH",
+            "requirement_name": "Yeast pitch",
+            "sequence": 10,
+            "material_type": "DRY_YEAST",
+            "material_role": "yeast",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "g",
+            "basis": "per_batch",
+            "attributes": [],
+            "planning": {
+              "required": false,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": {
+                "mode": "step_start"
+              },
+              "condition": {
+                "type": "always"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": false
+            }
+          },
+          {
+            "requirement_code": "DRY_HOP_ADDITION",
+            "requirement_name": "Dry hop addition",
+            "sequence": 20,
+            "material_type": "HOP_PELLET",
+            "material_role": "dry_hop",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "g",
+            "basis": "per_batch",
+            "attributes": [
+              {
+                "attribute_code": "ALPHA_ACID",
+                "label": "Alpha acid",
+                "data_type": "number",
+                "value": 0,
+                "uom_code": "%"
+              }
+            ],
+            "planning": {
+              "required": false,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": {
+                "mode": "manual"
+              },
+              "condition": {
+                "type": "manual_decision"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": true
+            }
+          },
+          {
+            "requirement_code": "FERMENTATION_ADJUSTMENT",
+            "requirement_name": "Fermentation adjustment",
+            "sequence": 30,
+            "material_type": "PROCESS_AID",
+            "material_role": "process_adjustment",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "g",
+            "basis": "operator_entered",
+            "attributes": [],
+            "planning": {
+              "required": false,
+              "reservation_mode": "none"
+            },
+            "execution": {
+              "action_type": "adjust",
+              "timing": {
+                "mode": "after_observation",
+                "source_template_code": "DAILY_PROCESS_OBSERVATION",
+                "source_field_code": "ph",
+                "row_selector": "latest"
+              },
+              "condition": {
+                "type": "manual_decision"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": true
+            }
+          },
+          {
+            "requirement_code": "FERMENTED_BEER_OUTPUT",
+            "requirement_name": "Fermented beer output",
+            "sequence": 40,
+            "output_material_type": "BEER",
+            "material_role": "intermediate_output",
+            "material_code": null,
+            "qty": 0,
+            "uom_code": "L",
+            "basis": "per_batch",
+            "attributes": [],
+            "planning": {
+              "required": false,
+              "reservation_mode": "none"
+            },
+            "execution": {
+              "action_type": "produce",
+              "timing": {
+                "mode": "step_end"
+              },
+              "condition": {
+                "type": "always"
+              },
+              "operator_confirmation_required": true,
+              "requires_reason": false
+            }
+          }
+        ],
         "equipment_requirements": [],
         "parameters": [
           {
@@ -369,12 +775,71 @@ values (
         ],
         "quality_checks": [],
         "data_capture_template_codes": [
+          "MATERIAL_ACTION_CONFIRMATION",
           "DAILY_PROCESS_OBSERVATION"
         ],
         "completion_rules": {}
       }
     ],
     "data_capture_templates": [
+      {
+        "template_code": "MATERIAL_ACTION_CONFIRMATION",
+        "template_name": "Material action confirmation",
+        "template_version": 1,
+        "repeat_mode": "per_action",
+        "timezone": "Asia/Tokyo",
+        "required_for_completion": false,
+        "fields": [
+          {
+            "field_code": "action_time",
+            "label": "Action Time",
+            "data_type": "timestamp",
+            "required": true
+          },
+          {
+            "field_code": "requirement_code",
+            "label": "Requirement Code",
+            "data_type": "text",
+            "required": true
+          },
+          {
+            "field_code": "action_type",
+            "label": "Action Type",
+            "data_type": "text",
+            "required": true
+          },
+          {
+            "field_code": "confirmed_qty",
+            "label": "Confirmed Qty",
+            "data_type": "number",
+            "required": false
+          },
+          {
+            "field_code": "uom_code",
+            "label": "UOM",
+            "data_type": "text",
+            "required": false
+          },
+          {
+            "field_code": "lot_code",
+            "label": "Lot Code",
+            "data_type": "text",
+            "required": false
+          },
+          {
+            "field_code": "operator_name",
+            "label": "Name",
+            "data_type": "text",
+            "required": false
+          },
+          {
+            "field_code": "memo",
+            "label": "Memo",
+            "data_type": "text",
+            "required": false
+          }
+        ]
+      },
       {
         "template_code": "DAILY_PROCESS_OBSERVATION",
         "template_name": "Daily process observation",

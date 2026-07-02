@@ -11,6 +11,7 @@
 - The craft-beer template seed must contain the default process step tree in `spec.process_tree[]`.
 - New craft-beer recipe creation must populate the initial `recipe_body_v2` process tree from the system `craft_beer_process_v1` template.
 - Template population into new recipe versions resolves embedded step/data-capture template definitions into concrete process-node fields before persistence.
+- The craft-beer template must include generic trace/data-capture and material-action placeholders, not only process-step placeholders.
 - Fix source-review findings from the material-requirement implementation:
   - preserve and edit `material_type_code`-only material requirements without hiding them or releasing stale material type codes
   - preview must reject non-numeric or negative material requirement quantities before release casts them
@@ -127,6 +128,9 @@
 - The first craft-beer template seed stores default process hierarchy and embedded step/data-capture definitions in one `registry_def` record.
 - Recipe creation copies `craft_beer_process_v1.spec.process_tree[]` into new craft-beer `recipe_body_v2` recipe bodies and regenerates `flow.steps[]`.
 - Recipe creation resolves `step_template_code` and `data_capture_template_codes[]` from embedded template definitions into concrete node fields so release does not depend on registry lookup.
+- The craft-beer template includes generic editable material-action placeholders using `material_requirements[].execution`, with zero quantities that recipe authors replace per recipe.
+- The craft-beer template includes `MATERIAL_ACTION_CONFIRMATION` as a reusable trace template for confirming material actions by `requirement_code`.
+- The craft-beer template includes `DAILY_PROCESS_OBSERVATION` as a reusable process trace template for fermentation-style time-series observations.
 - Existing/current recipe source and `recipe_body_v1` compatibility are retained until a separate migration plan explicitly removes them.
 - The existing Copy action keeps copying the selected source recipe version unchanged; it does not replace source process data with the craft-beer template.
 
@@ -161,3 +165,11 @@
 - Unit tests: not run because the available package scripts do not define a unit-test command.
 - SQL apply/transaction test: not run because no local PostgreSQL server is listening on `/tmp/.s.PGSQL.5432`.
 - Ajv sample schema validation: not run because the installed Ajv does not support the schema's draft 2020-12 meta-schema and `ajv2020` is unavailable.
+- Craft-beer template trace/material-action validation:
+  - Embedded JSON parses: passed.
+  - Internal reference check passed: all `step_template_code` and `data_capture_template_codes[]` references resolve.
+  - Material requirement integrity check passed: every requirement has `requirement_code`, quantity, UOM, planning, action type, timing mode, and condition type.
+  - Generated-recipe simulation passed: material actions populate executable recipe nodes, and Fermentation resolves both `MATERIAL_ACTION_CONFIRMATION` and `DAILY_PROCESS_OBSERVATION`.
+  - `git diff --check -- specs/current-task.md DB/dml/registry_def/craft_beer_process_template_v1.sql`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeList.vue --max-warnings=0`: passed.

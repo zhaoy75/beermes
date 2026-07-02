@@ -180,7 +180,10 @@
 - planned source:
   - `mes.batch_step.snapshot_json.data_capture_templates`
   - fallback `mes.batch_step.planned_params.data_capture_templates` when available
-- trace rows are rendered as a generic execution tab from released template fields.
+- trace rows are rendered from released template fields.
+- `DAILY_PROCESS_OBSERVATION` is rendered as a compact editable table, with one saved `data_capture[]` row per table row.
+- `MATERIAL_ACTION_CONFIRMATION` is rendered as a compact editable table, with one saved `data_capture[]` row per table row.
+- Other trace templates keep the generic card-style field layout.
 - supported first-pass field editing:
   - number
   - integer

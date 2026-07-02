@@ -829,7 +829,80 @@
             <div v-if="traceTemplates.length === 0" class="p-4 text-sm text-gray-500">{{ t('batch.edit.stepTraceNoTemplates') }}</div>
             <div v-else-if="traceCaptureForms.length === 0" class="p-4 text-sm text-gray-500">{{ t('common.noData') }}</div>
             <div v-else class="space-y-3 p-3">
-              <article v-for="(row, index) in traceCaptureForms" :key="row.local_key" class="rounded-lg border border-gray-200 bg-white">
+              <article v-for="group in tableTraceGroups" :key="group.template.template_code" class="rounded-lg border border-gray-200 bg-white">
+                <div class="flex flex-col gap-2 border-b bg-gray-50 px-3 py-2 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <h4 class="text-sm font-medium text-gray-900">
+                      {{ group.template.template_name || group.template.template_code }}
+                    </h4>
+                    <p class="mt-0.5 text-xs text-gray-500">{{ group.template.template_code }}</p>
+                  </div>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="min-w-max divide-y divide-gray-200 text-sm">
+                    <thead class="bg-gray-50 text-xs uppercase text-gray-600">
+                      <tr>
+                        <th
+                          v-for="field in group.template.fields"
+                          :key="field.field_code"
+                          class="whitespace-nowrap px-1.5 py-1.5 text-left"
+                        >
+                          {{ field.label || field.field_code }}
+                          <span v-if="field.uom_code" class="font-normal text-gray-400">({{ field.uom_code }})</span>
+                          <span v-if="field.required" class="text-red-600">*</span>
+                        </th>
+                        <th class="whitespace-nowrap px-1.5 py-1.5 text-left">{{ t('common.delete') }}</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                      <tr v-for="{ row, index } in group.rows" :key="row.local_key">
+                        <td
+                          v-for="field in group.template.fields"
+                          :key="`${row.local_key}-${field.field_code}`"
+                          class="px-1.5 py-1.5 align-top"
+                        >
+                          <select
+                            v-if="isSelectTraceField(field)"
+                            v-model="row.fields[field.field_code]"
+                            class="h-[30px] rounded border px-1.5 text-sm"
+                            :class="tableTraceFieldInputClass(field)"
+                          >
+                            <option value="">{{ t('common.select') }}</option>
+                            <option v-for="option in field.options" :key="option.value" :value="option.value">
+                              {{ option.label }}
+                            </option>
+                          </select>
+                          <label v-else-if="isBooleanTraceField(field)" class="flex h-[30px] items-center gap-1.5 text-sm text-gray-700">
+                            <input v-model="row.fields[field.field_code]" type="checkbox" class="rounded border-gray-300" />
+                            <span>{{ t('common.yes') }}</span>
+                          </label>
+                          <AppDateTimePicker
+                            v-else-if="isDateTimeTraceField(field)"
+                            v-model="row.fields[field.field_code]"
+                            mode="datetime"
+                            :class="['h-[30px] rounded border px-1.5 text-sm', tableTraceFieldInputClass(field)]"
+                          />
+                          <input
+                            v-else
+                            v-model.trim="row.fields[field.field_code]"
+                            :type="isNumericTraceField(field) ? 'number' : isDateTraceField(field) ? 'date' : isTimeTraceField(field) ? 'time' : 'text'"
+                            :step="isNumericTraceField(field) ? 'any' : undefined"
+                            class="h-[30px] rounded border px-1.5 text-sm"
+                            :class="tableTraceFieldInputClass(field)"
+                          />
+                        </td>
+                        <td class="whitespace-nowrap px-1.5 py-1.5 align-top">
+                          <button class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100" type="button" @click="removeTraceCaptureRow(index)">
+                            {{ t('common.delete') }}
+                          </button>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+
+              <article v-for="{ row, index } in genericTraceCaptureRows" :key="row.local_key" class="rounded-lg border border-gray-200 bg-white">
                 <div class="flex flex-col gap-2 border-b bg-gray-50 px-3 py-2 md:flex-row md:items-center md:justify-between">
                   <div>
                     <h4 class="text-sm font-medium text-gray-900">{{ row.template_name || row.template_code || t('batch.edit.stepTraceTitle') }}</h4>
@@ -1468,6 +1541,27 @@ const traceTemplateByCode = computed(() => {
   })
   return map
 })
+
+const tableTraceTemplateCodes = new Set([
+  'MATERIAL_ACTION_CONFIRMATION',
+  'DAILY_PROCESS_OBSERVATION',
+])
+
+const tableTraceGroups = computed(() =>
+  [...tableTraceTemplateCodes]
+    .map((templateCode) => {
+      const template = traceTemplateByCode.value.get(templateCode)
+      if (!template) return null
+      const rows = indexedTraceCaptureRows().filter(({ row }) => row.template_code === templateCode)
+      if (rows.length === 0) return null
+      return { template, rows }
+    })
+    .filter((group): group is { template: TraceTemplate, rows: Array<{ row: TraceCaptureFormRow, index: number }> } => group !== null),
+)
+
+const genericTraceCaptureRows = computed(() =>
+  indexedTraceCaptureRows().filter(({ row }) => !tableTraceTemplateCodes.has(row.template_code)),
+)
 
 const linkedEquipmentAssignmentByReservationId = computed(() => {
   const map = new Map<string, EquipmentAssignmentFormRow>()
@@ -2437,6 +2531,10 @@ function handleAddTraceTemplateChange(event: Event) {
 
 function removeTraceCaptureRow(index: number) {
   traceCaptureForms.value.splice(index, 1)
+}
+
+function indexedTraceCaptureRows() {
+  return traceCaptureForms.value.map((row, index) => ({ row, index }))
 }
 
 async function saveDeviations() {
@@ -3440,6 +3538,26 @@ function isDateTimeTraceField(field: TraceFieldTemplate | null | undefined) {
 function isSelectTraceField(field: TraceFieldTemplate | null | undefined) {
   const type = safeText(field?.data_type).toLowerCase()
   return type === 'select' || type === 'enum' || Boolean(field?.options.length)
+}
+
+function tableTraceFieldInputClass(field: TraceFieldTemplate | null | undefined) {
+  const code = safeText(field?.field_code)
+  if (code === 'action_time') return 'w-[11rem]'
+  if (code === 'requirement_code') return 'w-[12rem]'
+  if (code === 'action_type') return 'w-[7rem]'
+  if (code === 'confirmed_qty') return 'w-[6rem]'
+  if (code === 'uom_code') return 'w-[5rem]'
+  if (code === 'lot_code') return 'w-[8rem]'
+  if (code === 'business_date') return 'w-[8.5rem]'
+  if (code === 'observed_time') return 'w-[6.5rem]'
+  if (['tank_temp', 'sample_temp', 'sg', 'extract', 'ph'].includes(code)) return 'w-[6rem]'
+  if (code === 'sample') return 'w-[7rem]'
+  if (code === 'operator_name') return 'w-[8rem]'
+  if (code === 'memo') return 'w-[10rem]'
+  if (isNumericTraceField(field)) return 'w-[6rem]'
+  if (isDateTraceField(field)) return 'w-[8.5rem]'
+  if (isTimeTraceField(field)) return 'w-[6.5rem]'
+  return 'w-[8rem]'
 }
 
 function isEquipmentAssignmentRowEmpty(row: EquipmentAssignmentFormRow) {

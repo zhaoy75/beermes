@@ -20,6 +20,7 @@
 ## Page Layout
 ### Header: バッチ管理
 - Title: バッチ実績入力
+- Primary actions include `仕込簿`, which generates and downloads the brewing ledger workbook for the current batch.
 
 ### Body: 
 - There are 4 sections
@@ -86,6 +87,27 @@
         if `mes_recipe_id` and `recipe_version_id` exist, clicking the link should move to `/recipeEdit/:recipeId/:versionId`
         do not show recipe description, base quantity, output summary, or recipe version id
         if no recipe is attached, show explicit empty state
+
+    仕込簿 export
+      button label: `仕込簿`
+      output file: `仕込簿_<batch_code>.xlsx`
+      template: `public/templates/仕込み帳簿.xlsx`
+      source data:
+        - current `mes_batches` batch header fields already loaded on the page
+        - released recipe snapshot from `mes_batches.recipe_json`
+        - released recipe reference from `mes_batches.released_reference_json`
+        - execution step summary rows from `public.batch_execution_detail_get` when available
+        - filling / packing rows already loaded on the page
+      workbook sheets:
+        - `Brewing Sheet`
+        - `Fermentation Sheet`
+      behavior:
+        - load the blank workbook template in the browser
+        - populate known cells on `Brewing Sheet` and `Fermentation Sheet`
+        - preserve template formatting where cells already exist
+        - do not write values into non-anchor cells inside merged ranges
+        - download a filled copy without changing the template asset
+      first implementation does not query step-detail actual trace rows from Batch Edit; those remain on the dedicated 工程実行 page until the Batch Edit read model exposes them.
 
     a horizontal line
       step execution section header should contain compact execution summary

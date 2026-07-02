@@ -15,6 +15,14 @@
             <button
               class="px-3 py-2 rounded border hover:bg-gray-50 disabled:opacity-50"
               type="button"
+              :disabled="brewingLedgerExporting"
+              @click="exportBrewingLedger"
+            >
+              {{ brewingLedgerExporting ? t('common.loading') : t('batch.edit.brewingLedgerButton') }}
+            </button>
+            <button
+              class="px-3 py-2 rounded border hover:bg-gray-50 disabled:opacity-50"
+              type="button"
               :disabled="!canInputActualYield"
               :title="canInputActualYield ? '' : t('batch.edit.actualYieldStatusBlocked')"
               @click="openActualYieldDialog"
@@ -602,6 +610,10 @@ import {
   normalizeJstDateOnly,
   parseJstDateTimeInputToIso,
 } from '@/lib/jstDateTime'
+import {
+  buildBrewingLedgerFileName,
+  createBrewingLedgerWorkbookBlob,
+} from '@/lib/brewingLedgerExport'
 import { DEVELOPMENT_MODE_ENABLED } from '@/lib/devMode'
 import { formatProcessPath } from '@/lib/recipeProcessTree'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
@@ -804,6 +816,7 @@ const uomOptionsRaw = ref<UomOption[]>([])
 const packingEvents = ref<PackingEvent[]>([])
 const packingNotice = ref('')
 const batchSaveError = ref('')
+const brewingLedgerExporting = ref(false)
 
 const actualYieldDialog = reactive({
   open: false,
@@ -2223,6 +2236,44 @@ function openLotDagPage() {
 
 function closeLotDagDialog() {
   lotDagDialog.open = false
+}
+
+async function exportBrewingLedger() {
+  if (!batch.value || brewingLedgerExporting.value) return
+  brewingLedgerExporting.value = true
+  try {
+    const blob = await createBrewingLedgerWorkbookBlob({
+      batch: batch.value,
+      batchForm,
+      releasedReference: releasedRecipeReference.value,
+      recipeBody: releasedRecipeBody.value,
+      executionSteps: executionSteps.value,
+      packingEvents: packingEvents.value,
+      formatDateTime,
+      formatPackingType: (event) => formatPackingType(String(event.packing_type ?? '') as PackingType),
+      formatPackingPackageInfo: (event) => formatPackingPackageInfo(event as PackingEvent),
+      formatPackingNumber: (event) => formatPackingNumber(event as PackingEvent),
+      formatPackingTotalLineVolume: (event) => formatPackingTotalLineVolume(event as PackingEvent),
+      formatPackingLoss: (event) => formatPackingLoss(event as PackingEvent),
+    })
+    downloadBlob(blob, buildBrewingLedgerFileName(batchForm.batch_code || batch.value.batch_code))
+  } catch (err) {
+    console.error(err)
+    toast.error(`${t('batch.edit.brewingLedgerExportFailed')} (${extractErrorMessage(err) || t('common.unknown')})`)
+  } finally {
+    brewingLedgerExporting.value = false
+  }
+}
+
+function downloadBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(url)
 }
 
 async function goToPackingPage(eventId?: string) {

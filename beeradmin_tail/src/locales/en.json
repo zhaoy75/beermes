@@ -475,6 +475,8 @@
       "actualYieldInputAt": "Actual input date",
       "actualYieldInputAtRequired": "Select an actual input date.",
       "actualYieldUom": "Actual yield UOM",
+      "brewingLedgerButton": "Brewing ledger",
+      "brewingLedgerExportFailed": "Failed to generate brewing ledger.",
       "actualYieldDialogButton": "Input actual yield",
       "actualYieldDialogTitle": "Batch actual yield",
       "actualYieldDialogSubtitle": "Input the actual production timestamp, quantity, and volume UOM.",

@@ -128,6 +128,9 @@
 - Batch Step Execution displays trace/data-capture templates from `mes.batch_step.snapshot_json.data_capture_templates[]`.
 - Batch Step Execution persists trace/data-capture values in `mes.batch_step.actual_params.data_capture[]` through the existing step-input save path.
 - Update batch step execution so released material actions and trace/data-capture templates can be reviewed and captured during execution.
+- Batch Step Execution renders `DAILY_PROCESS_OBSERVATION` trace rows as an editable table in the execution detail trace tab.
+- Batch Step Execution renders `MATERIAL_ACTION_CONFIRMATION` trace rows as an editable table in the execution detail trace tab.
+- Batch Edit provides a `仕込簿` export button that gathers the current batch, released recipe snapshot, execution steps, and filling data to generate an `.xlsx` workbook.
 - Batch trace capture must read the released executable step snapshot and store captured rows in `mes.batch_step.actual_params`.
 - Batch material action confirmation must stay tied to actual material rows and store confirmation metadata in `mes.batch_material_actual.snapshot_json`.
 - Add a system `registry_def(kind = 'batch_template', def_key = 'craft_beer_batch_execution_v1')` seed.
@@ -200,6 +203,9 @@
 - Batch Step Execution reads released trace/data-capture templates from `mes.batch_step.snapshot_json.data_capture_templates[]`.
 - Batch Step Execution persists captured trace rows in `mes.batch_step.actual_params.data_capture[]` through `public.batch_step_save_execution`.
 - Batch trace and material-action execution support uses existing RPC signatures; no DB function signature changes are required.
+- `DAILY_PROCESS_OBSERVATION` keeps the same `actual_params.data_capture[]` persistence shape, but the Batch Step Execution UI renders its repeated rows in one table with template fields as columns.
+- `MATERIAL_ACTION_CONFIRMATION` keeps the same `actual_params.data_capture[]` persistence shape, but the Batch Step Execution UI renders its repeated rows in one table with template fields as columns.
+- The first `仕込簿` export is generated client-side from Batch Edit by loading the supplied `仕込み帳簿.xlsx` blank workbook template, populating known cells, and downloading the filled copy.
 - The first craft-beer batch template seed is `registry_def(kind = 'batch_template', def_key = 'craft_beer_batch_execution_v1')`.
 - Concrete trace/data-capture definitions move from `craft_beer_process_v1.spec.definitions.data_capture_templates[]` to `craft_beer_batch_execution_v1.spec.data_capture_templates[]`.
 - The craft-beer recipe template links to the batch template through `default_batch_template_key` and `batch_template_ref`.
@@ -210,6 +216,8 @@
 - Tree release raises `CBTR026` when any requested step `data_capture_template_codes[]` value cannot be resolved from the selected batch template.
 - Batch-template `has_material_actions` rules match material requirements only when they have an `execution` object, are not `produce` actions, have a material type, and will produce a planned material row.
 - Recipe creation keeps concrete trace definitions out of process nodes; `data_capture_template_codes[]` is preserved as authoring intent for batch release.
+- `仕込簿` template population must not write values into non-anchor cells inside merged ranges; Excel treats those as repairable workbook damage. The exporter should preserve the template's existing cell style attributes when replacing cell values.
+- `仕込簿` cell replacement must match self-closing `<c .../>` cells before normal `<c ...>...</c>` cells. Otherwise the regex can consume adjacent cells through the next closing `</c>`, causing Excel to delete worksheet cell records during repair.
 
 ## Validation Results
 - Craft beer template seed validation:
@@ -252,6 +260,20 @@
   - `npx eslint src/views/Pages/RecipeList.vue --max-warnings=0`: passed.
 - Recipe Edit material-action editor validation:
   - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+- `仕込簿` repair validation:
+  - Root cause analysis found generated workbooks were ZIP/XML-readable, but the exporter could write values into non-anchor cells inside template merged ranges, which Excel can repair as workbook damage.
+  - Exporter patch preserves existing cell style attributes when replacing cells and skips non-anchor merged cells.
+  - Follow-up root cause analysis found the cell replacement regex could treat self-closing cells such as `<c r="A5" .../>` as an opening cell and consume adjacent cells through the next `</c>`, matching the Excel repair message `削除されたレコード: ... セル情報`.
+  - Exporter patch now matches one worksheet cell at a time by checking self-closing cells before normal cells.
+  - Generated `/private/tmp/brewing-ledger-test.xlsx` from the patched exporter: passed.
+  - `unzip -t /private/tmp/brewing-ledger-test.xlsx`: passed.
+  - `xmllint --noout` for generated `sheet1.xml` and `sheet2.xml`: passed.
+  - `openpyxl.load_workbook('/private/tmp/brewing-ledger-test.xlsx')`: passed; both workbook sheets and key populated cells were readable.
+  - Exact-cell XML check confirmed self-closing cells such as `A5`, `D7`, and `B3` remain isolated cells after population, while populated neighbors such as `B5`, `C5`, `D5`, `G3`, and `K24` are independent cell records.
+  - `npx eslint src/lib/brewingLedgerExport.ts --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/batchedit.md beeradmin_tail/src/lib/brewingLedgerExport.ts`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npx eslint src/views/Pages/RecipeEdit.vue src/views/Pages/RecipeStepEditor.vue src/views/Pages/components/RecipeProcessTreeNode.vue --max-warnings=0`: passed.
   - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
@@ -272,6 +294,24 @@
   - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
   - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
   - SQL apply/transaction test: not run because `pg_isready` reported `/tmp:5432 - no response`.
+- Batch Step Execution daily observation table validation:
+  - `git diff --check -- specs/current-task.md docs/UI/batch_step_execution.md beeradmin_tail/src/views/Pages/BatchStepExecution.vue`: passed.
+  - `npx eslint src/views/Pages/BatchStepExecution.vue --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+- Batch Step Execution material action confirmation table validation:
+  - `git diff --check -- specs/current-task.md docs/UI/batch_step_execution.md beeradmin_tail/src/views/Pages/BatchStepExecution.vue`: passed.
+  - `npx eslint src/views/Pages/BatchStepExecution.vue --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+- Batch Edit brewing ledger template export validation:
+  - Added `beeradmin_tail/public/templates/仕込み帳簿.xlsx` from the supplied blank template.
+  - Confirmed `npm run build` copies the template to `beeradmin_tail/dist/templates/仕込み帳簿.xlsx`.
+  - `jq empty beeradmin_tail/src/locales/ja.json beeradmin_tail/src/locales/en.json`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/batchedit.md beeradmin_tail/src/lib/brewingLedgerExport.ts beeradmin_tail/src/views/Pages/BatchEdit.vue beeradmin_tail/src/locales/ja.json beeradmin_tail/src/locales/en.json beeradmin_tail/public/templates/仕込み帳簿.xlsx`: passed.
+  - `npx eslint src/lib/brewingLedgerExport.ts src/views/Pages/BatchEdit.vue --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
 - Recipe Edit header density validation:
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.

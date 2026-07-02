@@ -475,6 +475,8 @@
       "actualYieldInputAt": "実績入力日",
       "actualYieldInputAtRequired": "実績入力日を選択してください。",
       "actualYieldUom": "実績生産単位",
+      "brewingLedgerButton": "仕込簿",
+      "brewingLedgerExportFailed": "仕込簿の生成に失敗しました。",
       "actualYieldDialogButton": "実績生産量を入力",
       "actualYieldDialogTitle": "バッチ実績生産量",
       "actualYieldDialogSubtitle": "実績入力日、実績生産量、単位を入力します。",

@@ -279,12 +279,14 @@ Example released snapshot metadata:
 ### Recipe Editor
 - Tenant-user editing permissions are the post-promotion target.
 - While the route is hidden, recipe list/edit/preview actions remain development-mode and tenant-admin or release-gated.
-- Replace the flat process table with a tree table:
+- Replace the flat process table with a beautified process-tree editor:
   - expand/collapse groups
   - add child node
   - add sibling node
   - duplicate node
   - move up/down within siblings
+  - drag-and-drop reorder
+  - drag-and-drop movement into group nodes
   - convert group to executable only when validation allows it
 - Show executable leaf count separately from total node count.
 - Preserve the current step editor for executable nodes.
@@ -295,6 +297,40 @@ Example released snapshot metadata:
   - sequence
   - instructions/notes
 - Do not put all child details in one huge nested form. Open one node editor at a time.
+- Tree rows should be optimized for scanning:
+  - render with a recursive process-tree node component patterned after the Site Management tree component
+  - a dedicated drag handle
+  - depth indentation and expand/collapse affordance without vertical guide/grid lines
+  - node name as the primary clickable edit entry point
+  - row-level preview warning/error icon when validation messages match the node
+  - compact separate metric columns for duration, materials, parameters, and quality checks
+  - avoid noisy repeated row labels such as node type label, child count, node code, display sequence, and full hierarchy path in the main row
+  - keep row height narrow with compact padding and controls
+  - include a compact `操作` column for duplicate and delete icons only
+- Section chrome should stay minimal:
+  - no explanatory flow subtitle under the `工程ステップ` heading
+  - no summary panel for node/group/executable/compatibility counts
+  - no expand-all/collapse-all controls in the summary area
+  - selected-parent add operations are merged into the existing right-side `工程ステップ` header action row with tree preview, root group add, subgroup add, and step add
+- Drag-and-drop rules:
+  - use stable `node_id` as identity for every move
+  - expose explicit before/after drop zones on each recursive node
+  - support only sibling reorder within the same parent group in this UI pass
+  - reject cross-group movement, drops into groups, root-level movement, and self drops
+  - resequence siblings and regenerate compatibility `flow.steps[]` after accepted moves
+  - do not show move up/down row buttons while drag-and-drop is the ordering control
+- Editing rules:
+  - do not show a separate row `Edit` button
+  - selecting a row marks the active process node for header operations
+  - clicking an executable node name opens the dedicated step editor
+  - clicking a group or milestone name opens the compact node editor in a right-side drawer
+  - add-child actions must not be duplicated in a row
+  - `グループ追加` should always create a root-level group
+  - `子グループ追加` should use the selected group/milestone row as parent and be disabled without a valid parent
+  - `ステップ追加` should use the selected group/milestone row as parent when available
+  - duplicate and delete actions should sit in each row's `操作` column with hover titles and disabled states
+  - keep the full preview result panel, but use row icons to point users to affected nodes
+- Implementation should use a proven Vue drag-and-drop library when source work starts, unless the existing frontend stack already provides an equivalent local pattern.
 
 ### Batch Edit
 - Tenant-user execution visibility is the post-promotion target.
@@ -368,6 +404,16 @@ Example released snapshot metadata:
 - Save both `process_tree[]` and generated `steps[]`.
 - Route executable node editing by `node_id`; use hierarchy path only for display.
 - Keep existing flat recipes editable by converting flat steps into a default tree on load.
+- Beautify `工程ステップ` before adding complex movement:
+  - add section summary counts and preview status
+  - distinguish group, milestone, and executable rows visually
+  - move dense node metadata into a primary row cell
+  - keep operational metrics compact and aligned
+- Add drag-and-drop in phases:
+  - phase 1: sibling reorder only
+  - phase 2: drop onto group nodes and root drop zone
+  - phase 3: keyboard parity and optional persisted expand/collapse UI state
+- Preserve current release and execution contracts while improving the authoring UI.
 
 ### Slice C: Tree Release RPC
 - Add additive release RPC.

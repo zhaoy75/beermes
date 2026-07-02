@@ -37,7 +37,11 @@ public.create_batch_from_recipe_tree_release(
 - Generate dense integer `mes.batch_step.step_no` values for execution order.
 - Preserve source executable `node_id` in each generated step snapshot and hierarchy metadata.
 - Store dotted/tree display order separately in hierarchy metadata.
-- Insert step-level material plans from executable-node `material_inputs`.
+- Insert step-level material plans from executable-node `material_requirements[]` first.
+- For step-level `material_requirements[]`, resolve material type from `material_type` before `material_type_code` so edited requirement rows do not release with stale compatibility codes.
+- Fall back to executable-node `material_inputs[]` for legacy v2 recipes.
+- Snapshot `material_requirements[]` into `mes.batch_step.snapshot_json`.
+- Derive legacy `material_inputs[]` and `material_outputs[]` snapshot fields from material requirements where needed for existing execution consumers.
 - Use recipe-level material fallback only for material requirements not represented by executable nodes, matching current flat release behavior.
 - Set first executable step to `ready` and later steps to `open`.
 
@@ -73,8 +77,8 @@ public.create_batch_from_recipe_tree_release(
 - `CBTR006`: process-tree validation failed; `DETAIL` contains the preview payload.
 - `CBTR007`: `recipe_body_json` is not an object.
 - `CBTR008`: `flow.process_tree` is missing or not an array.
-- `CBTR020`: material input is missing material type.
-- `CBTR021`: material input is missing UOM code.
+- `CBTR020`: material requirement/input is missing material type.
+- `CBTR021`: material requirement/input is missing UOM code.
 - `CBTR022`: material type was not found.
 - `CBTR023`: UOM code was not found.
 

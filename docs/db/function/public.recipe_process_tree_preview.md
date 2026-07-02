@@ -81,6 +81,12 @@ public.recipe_process_tree_preview(
   - `RPTP020`: invalid sequence.
   - `RPTP022`: `children` is not an array.
   - `RPTP023`: invalid `execution_mode`.
+  - `RPTP024`: `material_requirements` is not an array.
+  - `RPTP025`: duplicate material `requirement_code` within one process node.
+  - `RPTP026`: material requirement is missing required fields.
+  - `RPTP027`: `data_capture_templates` or `data_capture_template_codes` has an invalid shape.
+  - `RPTP028`: duplicate quality-check `check_code` within one process node.
+  - `RPTP029`: material requirement quantity is not a non-negative JSON number.
 
 ## Side Effects
 - None.

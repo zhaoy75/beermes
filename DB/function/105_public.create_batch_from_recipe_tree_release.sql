@@ -299,6 +299,7 @@ begin
         'step_type', nullif(btrim(coalesce(v_node ->> 'step_type', v_node ->> 'node_type', '')), ''),
         'instructions', nullif(btrim(coalesce(v_node ->> 'instructions', '')), ''),
         'parameters', coalesce(v_node -> 'parameters', '[]'::jsonb),
+        'material_requirements', coalesce(v_node -> 'material_requirements', '[]'::jsonb),
         'material_outputs', coalesce(v_node -> 'material_outputs', '[]'::jsonb),
         'equipment_requirements', coalesce(v_node -> 'equipment_requirements', '[]'::jsonb),
         'hierarchy', v_hierarchy
@@ -317,22 +318,48 @@ begin
 
     for v_material in
       select value
-      from jsonb_array_elements(coalesce(v_node -> 'material_inputs', '[]'::jsonb))
+      from jsonb_array_elements(coalesce(
+        (
+          select jsonb_agg(req.value order by req.ord)
+          from jsonb_array_elements(
+            case
+              when jsonb_typeof(v_node -> 'material_requirements') = 'array'
+                then v_node -> 'material_requirements'
+              else '[]'::jsonb
+            end
+          ) with ordinality as req(value, ord)
+          where nullif(btrim(coalesce(req.value ->> 'material_type_code', req.value ->> 'material_type', '')), '') is not null
+            and coalesce(req.value -> 'execution' ->> 'action_type', 'consume') <> 'produce'
+        ),
+        case
+          when jsonb_typeof(v_node -> 'material_inputs') = 'array'
+            then v_node -> 'material_inputs'
+          else '[]'::jsonb
+        end
+      ))
     loop
       v_material_type_code := coalesce(
-        nullif(btrim(coalesce(v_material ->> 'material_type_code', '')), ''),
-        nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), ''),
+        case
+          when nullif(btrim(coalesce(v_material ->> 'requirement_code', '')), '') is not null
+            then nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), '')
+          else nullif(btrim(coalesce(v_material ->> 'material_type_code', '')), '')
+        end,
+        case
+          when nullif(btrim(coalesce(v_material ->> 'requirement_code', '')), '') is not null
+            then nullif(btrim(coalesce(v_material ->> 'material_type_code', '')), '')
+          else nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), '')
+        end,
         nullif(btrim(coalesce(v_material ->> 'material_type', '')), '')
       );
       v_uom_code := nullif(btrim(coalesce(v_material ->> 'uom_code', '')), '');
       v_planned_qty := coalesce((v_material ->> 'qty')::numeric, 0);
 
       if v_material_type_code is null then
-        raise exception 'CBTR020: material input missing material_type'
+        raise exception 'CBTR020: material requirement/input missing material_type'
           using detail = jsonb_build_object('step_code', v_step_code, 'node_id', v_node ->> 'node_id')::text;
       end if;
       if v_uom_code is null then
-        raise exception 'CBTR021: material input missing uom_code'
+        raise exception 'CBTR021: material requirement/input missing uom_code'
           using detail = jsonb_build_object('step_code', v_step_code, 'node_id', v_node ->> 'node_id', 'material_type', v_material_type_code)::text;
       end if;
 
@@ -384,8 +411,13 @@ begin
         v_uom_id,
         v_material,
         jsonb_build_object(
-          'source', 'flow.process_tree.material_inputs',
+          'source', case
+            when nullif(btrim(coalesce(v_material ->> 'requirement_code', '')), '') is null
+              then 'flow.process_tree.material_inputs'
+            else 'flow.process_tree.material_requirements'
+          end,
           'node_id', v_node ->> 'node_id',
+          'requirement_code', nullif(btrim(coalesce(v_material ->> 'requirement_code', '')), ''),
           'step_code', v_step_code,
           'step_no', v_step_no,
           'hierarchy', v_hierarchy
@@ -417,10 +449,36 @@ begin
     v_exists_in_steps := exists (
       select 1
       from jsonb_array_elements(v_executable_steps) as step_row(value)
-      cross join lateral jsonb_array_elements(coalesce(step_row.value -> 'source_node' -> 'material_inputs', '[]'::jsonb)) as input_row(value)
+      cross join lateral jsonb_array_elements(coalesce(
+        (
+          select jsonb_agg(req.value order by req.ord)
+          from jsonb_array_elements(
+            case
+              when jsonb_typeof(step_row.value -> 'source_node' -> 'material_requirements') = 'array'
+                then step_row.value -> 'source_node' -> 'material_requirements'
+              else '[]'::jsonb
+            end
+          ) with ordinality as req(value, ord)
+          where nullif(btrim(coalesce(req.value ->> 'material_type_code', req.value ->> 'material_type', '')), '') is not null
+            and coalesce(req.value -> 'execution' ->> 'action_type', 'consume') <> 'produce'
+        ),
+        case
+          when jsonb_typeof(step_row.value -> 'source_node' -> 'material_inputs') = 'array'
+            then step_row.value -> 'source_node' -> 'material_inputs'
+          else '[]'::jsonb
+        end
+      )) as input_row(value)
       where coalesce(
-        nullif(btrim(coalesce(input_row.value ->> 'material_type_code', '')), ''),
-        nullif(btrim(split_part(coalesce(input_row.value ->> 'material_type', ''), ':', 1)), ''),
+        case
+          when nullif(btrim(coalesce(input_row.value ->> 'requirement_code', '')), '') is not null
+            then nullif(btrim(split_part(coalesce(input_row.value ->> 'material_type', ''), ':', 1)), '')
+          else nullif(btrim(coalesce(input_row.value ->> 'material_type_code', '')), '')
+        end,
+        case
+          when nullif(btrim(coalesce(input_row.value ->> 'requirement_code', '')), '') is not null
+            then nullif(btrim(coalesce(input_row.value ->> 'material_type_code', '')), '')
+          else nullif(btrim(split_part(coalesce(input_row.value ->> 'material_type', ''), ':', 1)), '')
+        end,
         nullif(btrim(coalesce(input_row.value ->> 'material_type', '')), '')
       ) = v_material_type_code
     );
@@ -554,4 +612,4 @@ end;
 $$;
 revoke execute on function public.create_batch_from_recipe_tree_release(jsonb) from public, anon;
 grant execute on function public.create_batch_from_recipe_tree_release(jsonb) to authenticated, service_role;
-comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":1}';
+comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":3}';

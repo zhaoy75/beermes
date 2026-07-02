@@ -3,6 +3,8 @@
   "recipe_info": {
     "recipe_type": "process_manufacturing",
     "industry_type": "beer",
+    "name": "Example Craft Beer",
+    "style": "Pale Lager",
     "description": "Nested process-tree example for a beer recipe.",
     "batch_strategy": "fixed"
   },
@@ -70,20 +72,53 @@
                 "step_template_code": "STEP_MASH_IN",
                 "instructions": "Charge water and malt.",
                 "duration_sec": 1800,
-                "material_inputs": [
+                "material_requirements": [
                   {
+                    "requirement_code": "MASH_WATER",
+                    "requirement_name": "Mash water",
                     "material_type": "WATER_BREW",
+                    "material_role": "process_water",
                     "qty": 800,
                     "uom_code": "L",
                     "basis": "per_base",
-                    "consumption_mode": "estimate"
+                    "planning": {
+                      "required": true,
+                      "reservation_mode": "planned"
+                    },
+                    "execution": {
+                      "action_type": "consume",
+                      "timing": { "mode": "step_start" },
+                      "condition": { "type": "always" },
+                      "operator_confirmation_required": true
+                    }
                   },
                   {
+                    "requirement_code": "MALT_CHARGE",
+                    "requirement_name": "Malt charge",
                     "material_type": "MALT_BASE",
+                    "material_role": "main_substrate",
                     "qty": 180,
                     "uom_code": "KG",
                     "basis": "per_base",
-                    "consumption_mode": "estimate"
+                    "attributes": [
+                      {
+                        "attribute_code": "GRIST_PERCENT",
+                        "label": "Grist percent",
+                        "data_type": "number",
+                        "value": 100,
+                        "uom_code": "PCT"
+                      }
+                    ],
+                    "planning": {
+                      "required": true,
+                      "reservation_mode": "planned"
+                    },
+                    "execution": {
+                      "action_type": "consume",
+                      "timing": { "mode": "step_start" },
+                      "condition": { "type": "always" },
+                      "operator_confirmation_required": true
+                    }
                   }
                 ],
                 "parameters": [
@@ -115,13 +150,27 @@
                 "step_template_code": "STEP_LAUTER",
                 "instructions": "Separate sweet wort from grain bed.",
                 "duration_sec": 3600,
-                "material_outputs": [
+                "material_requirements": [
                   {
+                    "requirement_code": "SWEET_WORT_OUTPUT",
+                    "requirement_name": "Sweet wort output",
                     "output_material_type": "SWEET_WORT",
+                    "material_role": "intermediate_output",
                     "output_name": "Sweet Wort",
                     "output_type": "intermediate",
                     "qty": 760,
-                    "uom_code": "L"
+                    "uom_code": "L",
+                    "basis": "target",
+                    "planning": {
+                      "required": true,
+                      "reservation_mode": "none"
+                    },
+                    "execution": {
+                      "action_type": "produce",
+                      "timing": { "mode": "step_end" },
+                      "condition": { "type": "always" },
+                      "operator_confirmation_required": true
+                    }
                   }
                 ]
               }
@@ -140,20 +189,53 @@
         "step_template_code": "STEP_MASH_IN",
         "instructions": "Charge water and malt.",
         "duration_sec": 1800,
-        "material_inputs": [
+        "material_requirements": [
           {
+            "requirement_code": "MASH_WATER",
+            "requirement_name": "Mash water",
             "material_type": "WATER_BREW",
+            "material_role": "process_water",
             "qty": 800,
             "uom_code": "L",
             "basis": "per_base",
-            "consumption_mode": "estimate"
+            "planning": {
+              "required": true,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": { "mode": "step_start" },
+              "condition": { "type": "always" },
+              "operator_confirmation_required": true
+            }
           },
           {
+            "requirement_code": "MALT_CHARGE",
+            "requirement_name": "Malt charge",
             "material_type": "MALT_BASE",
+            "material_role": "main_substrate",
             "qty": 180,
             "uom_code": "KG",
             "basis": "per_base",
-            "consumption_mode": "estimate"
+            "attributes": [
+              {
+                "attribute_code": "GRIST_PERCENT",
+                "label": "Grist percent",
+                "data_type": "number",
+                "value": 100,
+                "uom_code": "PCT"
+              }
+            ],
+            "planning": {
+              "required": true,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": { "mode": "step_start" },
+              "condition": { "type": "always" },
+              "operator_confirmation_required": true
+            }
           }
         ],
         "parameters": [
@@ -192,13 +274,27 @@
         "step_template_code": "STEP_LAUTER",
         "instructions": "Separate sweet wort from grain bed.",
         "duration_sec": 3600,
-        "material_outputs": [
+        "material_requirements": [
           {
+            "requirement_code": "SWEET_WORT_OUTPUT",
+            "requirement_name": "Sweet wort output",
             "output_material_type": "SWEET_WORT",
+            "material_role": "intermediate_output",
             "output_name": "Sweet Wort",
             "output_type": "intermediate",
             "qty": 760,
-            "uom_code": "L"
+            "uom_code": "L",
+            "basis": "target",
+            "planning": {
+              "required": true,
+              "reservation_mode": "none"
+            },
+            "execution": {
+              "action_type": "produce",
+              "timing": { "mode": "step_end" },
+              "condition": { "type": "always" },
+              "operator_confirmation_required": true
+            }
           }
         ],
         "hierarchy": {
@@ -222,6 +318,22 @@
     ]
   },
   "quality": {
+    "target_metrics": [
+      {
+        "metric_code": "OG",
+        "label": "Original gravity",
+        "data_type": "number",
+        "target": 12,
+        "uom_code": "PLATO"
+      },
+      {
+        "metric_code": "ABV",
+        "label": "Alcohol by volume",
+        "data_type": "number",
+        "target": 5,
+        "uom_code": "PCT"
+      }
+    ],
     "global_checks": [],
     "release_criteria": {}
   },

@@ -103,7 +103,7 @@ These codes have one clear user meaning. They can receive locale entries now. Co
 | `PP002`, `PP003`, `PP005`-`PP008` | `42_public.product_produce.sql` | Ready | Production validation and duplicate document errors. |
 | `PPR002`, `PPR005`, `PPR007` | `45_public.product_produce_rollback.sql` | Ready / Ready + details | Produce rollback target missing, downstream block, duplicate doc. |
 | `PU003`, `PU006`, `PU008`, `PU009`, `PU010` | `71_public.product_unpacking.sql` | Ready / Ready + details | Unpacking target/source/doc validation. |
-| `RPTP001`-`RPTP004`, `RPTP010`-`RPTP020`, `RPTP022`, `RPTP023` | `104_public.recipe_process_tree_preview.sql` | Ready / Ready + details | Nested process-tree preview validation. Returned preview errors include structured node/dependency context. |
+| `RPTP001`-`RPTP004`, `RPTP010`-`RPTP020`, `RPTP022`-`RPTP029` | `104_public.recipe_process_tree_preview.sql` | Ready / Ready + details | Nested process-tree preview validation. Returned preview errors include structured node/dependency, material requirement, data-capture, and quality-check context. |
 | `RSG001`-`RSG003` | `68_public.recipe_schema_get.sql` | Ready | Recipe schema errors. |
 | `TRG001`, `TRG003`, `TRG004`, `TRG005` | `74_public.tax_report_generate.sql` | Ready / Ready + details | Tax report generation validation. `TRG005` includes period detail for empty-period creation. |
 | `TRM001`, `TRM002` | `76_public.tax_report_mark_stale_for_movement.sql` | Ready + details | `TRM002` already translated in UI; should eventually expose report status/year/month as JSON detail. |

@@ -69,19 +69,19 @@
 - `instructions`
 - `notes`
 
-### Section 2: Input Materials / Output Materials
-- input material editor:
-  - v1: `flow.steps[].material_inputs`
-  - v2: executable process node `material_inputs`
-- output material editor:
-  - v1: `flow.steps[].material_outputs`
-  - v2: executable process node `material_outputs`
-- this section edits step-level material consumption and step-level material/output results
+### Section 2: Material Requirements
+- v1 compatibility editor:
+  - source fields remain `flow.steps[].material_inputs`
+  - source fields remain `flow.steps[].material_outputs`
+- v2 preferred editor:
+  - executable process node `material_requirements`
+- this section edits step-level material inputs, outputs, timed additions, conditional additions, and adjustments
+- during migration, the page may render legacy input/output rows, but v2 save should write `material_requirements[]` and derive legacy compatibility arrays when needed
 - UI flow
-  - material_inputs
+  - material requirements / legacy material inputs
     - when add button is pressed, input focus will get to `material_type` then modal dialog of 種別ブラウザ will popup
     - after user chooses `material_type`, default uom will be retrieved from `type_def.meta.default_uom`
-  - material_outputs
+  - material requirements / legacy material outputs
     - when add button is pressed, input focus will get to `output _material_type` then modal dialog of 種別ブラウザ will popup
     - after user chooses `material_type`, default uom will be retrieved from `type_def.meta.default_uom`
 
@@ -135,8 +135,9 @@
   - generated rows include source executable `node_id`
 - edited on this page:
   - scalar step fields
-  - `material_inputs`
-  - `material_outputs`
+  - `material_requirements`
+  - legacy `material_inputs`
+  - legacy `material_outputs`
   - `equipment_requirements`
   - `parameters`
   - `quality_checks`
@@ -173,7 +174,9 @@
   - `flow.steps[].material_inputs[].material_type`
   - `flow.steps[].material_outputs[].output_material_type`
 - nested recipe field names on this page are:
-  - executable process node `material_inputs[].material_type`
-  - executable process node `material_outputs[].output_material_type`
+  - executable process node `material_requirements[].requirement_code`
+  - executable process node `material_requirements[].material_type`
+  - executable process node `material_requirements[].output_material_type`
+  - executable process node `material_requirements[].attributes[]`
   - executable process node `parameters[]`
   - executable process node `quality_checks[]`

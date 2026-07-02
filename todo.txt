@@ -1291,12 +1291,107 @@ Final output:
 - ambiguity list
 
 
+Phase1の納品物
+・機能一覧
+・ユーザーマニュアル
+・テスト実施要項
+・ソース一式
+
+
 
 
 
 要件定義
-1回目　7/1  レシピ＆バッチ（仕込み）　
-2回目　  レシピ＆バッチ（仕込み）　＋　タンク装置
-3回目　  タンク装置 + 原材料
-4回目　　業務フロー、機能一覧確認１
+1回目　  7/1  レシピ＆バッチ（仕込み）　
+   レシピ
+   　Productとレシピの関係 -> 不要
+   　Malt 原材料の種類です？
+     種別マスタ
+     　原材料種別
+   　　　→Malt 
+　 　　　　　→　Malt種類１
+  　　　　　　　→ Malt種類１.1
+      原材料在庫、仕入れ
+      　　Malt種類１.1
+           -> Malt種類１.1のLot（LotNo, Quantity, ExpirationDate）
+    　種別マスタ
+     　　原材料種別
+   　　　→Malt 
+　 　　　　　→　Malt種類１
+  　　　　　　　→ Malt メーカー
+      原材料在庫、仕入れ
+      　　Malt メーカー
+        
+          
+          
+Crisp Maris Otter → A社から
+   　Water 
+   　　Mashing、Pushingは工程ですか？
+   　　Adjustment Waterこれも原材料の種類
+   　などなど
+   レシピと仕込表の関係
+2回目　  7/7 17:00 レシピ＆バッチ（仕込み）　＋　タンク装置
+3回目　  7/14 17:30 タンク装置 + 原材料 ⭐️
+4回目　　7/23 18:00 業務フロー、機能一覧確認１
+5回目　　業務フロー、機能一覧確認2
+6回目　　予備
+7回目　　予備
 
+
+Brewing
+  Milling
+  Mashing
+    Mash In
+    1st Saccharification
+    2nd Saccharification
+    3rd Saccharification
+    Mash Out
+  Lautering
+    Transfer from MT
+    Letting sit
+    Circulation
+    Transfer to KW
+  Boiling
+  Whirlpool
+    Whirlpool
+    Letting sit
+  Cooling
+Fermentation
+
+
+I have a idea, recipe definition and process step related information should be store in the json template
+- this json should be stored in registry_def table.
+- the json template should be designed to support various kind of industry, but we will focus on craft beer industry first.
+- process step tree for craft beer industry should include following steps 
+    Brewing
+      Milling
+      Mashing
+        Mash In
+        1st Saccharification
+        2nd Saccharification
+        3rd Saccharification
+        Mash Out
+      Lautering
+        Transfer from MT
+        Letting sit
+        Circulation
+        Transfer to KW
+      Boiling
+      Whirlpool
+        Whirlpool
+        Letting sit
+      Cooling
+    Fermentation
+- each step should have following information (most are optional, but we need to define the json schema for the step template)
+  - step name
+  - step description
+  - step type (operation, inspection, wait)
+  - step duration
+  - step input material type  
+  - step output material type
+  - step equipment type
+  - step parameter definition (json schema)
+  - step trace data definition can be dynamically defined (json schema)  I think this is the feature has not been implemented yet.
+    - for example, fermentation step, we need to record the fermentation temperature, fermentation pressure, fermentation pH, fermentation S.G. and fermentation time. so the trace data definition should include these fields and their data type.
+      Date		Time	Sample	Tank Temp			Sample Temp	S.G.			Extract	pH	Name	Memo	
+- the open question is how to define additional material in process step at certain timing and condition  

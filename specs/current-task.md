@@ -1,178 +1,134 @@
 # Current Task
 
 ## Goal
-- Finish the programming needed for recipes with nested process steps.
-- Keep `flow.process_tree[]` as the canonical authoring model for `recipe_body_v2`.
-- Keep batch execution flat by releasing only executable tree leaves into `mes.batch_step`.
-- Wire the already added database preview/release RPCs into the hidden development-mode UI.
+- Implement the approved recipe-template/material-requirement design for `recipe_body_v2`.
+- Make the active schema, docs, sample recipes, frontend editing utilities, and tree release path understand the new model.
+- Keep `flow.process_tree[]` as the canonical nested recipe authoring structure.
 
 ## Scope
-- Review existing docs/specs and relevant page source before editing code.
-- Preserve the completed DB slice:
-  - `DB/dml/registry_def/recipe_body_schema_v2.sql`
-  - `DB/function/104_public.recipe_process_tree_preview.sql`
-  - `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
-- Add shared frontend process-tree utilities for:
-  - normalizing `flow.process_tree[]`
-  - flattening executable leaves into generated `flow.steps[]`
-  - tree row display, insert, duplicate, delete, move, and node lookup/update
-- Update recipe authoring UI:
-  - show nested process-tree rows for `recipe_body_v2`
-  - edit group/milestone nodes in a compact node form
-  - edit executable nodes through the existing step editor by stable `node_id`
-  - regenerate compatibility `flow.steps[]` before save/version-up
-- Update batch creation UI:
-  - detect selected recipe current-version body shape
-  - preview tree recipes before release
-  - call `create_batch_from_recipe_tree_release` for tree recipes
-  - keep flat/no-recipe creation behavior unchanged
-- Update execution display:
-  - show hierarchy path context on batch edit, step execution, and execution summary pages
-  - derive execution-summary group status from child executable rows, including terminal skipped/cancelled and open-deviation attention states
-- Keep implementation compatible with current release/execution behavior:
-  - recipe body stored in `mes.mst_recipe_version.recipe_body_json`
-  - existing flat release through `public.create_batch_from_recipe` and `public.create_batch_from_recipe_release`
-  - executable rows stored in `mes.batch_step`
-  - material plans stored in `mes.batch_material_plan`
-- Keep tree support additive and hidden:
-  - derive tenant server-side
-  - enforce tenant-admin authority while hidden
-  - do not change existing production RPC signatures
+- Update the current task spec before source-code changes.
+- Fix source-review findings from the material-requirement implementation:
+  - preserve and edit `material_type_code`-only material requirements without hiding them or releasing stale material type codes
+  - preview must reject non-numeric or negative material requirement quantities before release casts them
+  - target metric JSON editing must reject invalid rows instead of silently dropping them
+- Update recipe schema/docs so `recipe_body_v2` supports:
+  - top-level `quality.target_metrics[]`
+  - process-node `material_requirements[]`
+  - material requirement `attributes[]`
+  - process-node `data_capture_templates[]`
+  - process-node `data_capture_template_codes[]`
+  - process-node `completion_rules`
+  - process-node `quality_checks[]`
+- Keep legacy `material_inputs[]` and `material_outputs[]` accepted during migration, but make `material_requirements[]` the preferred model.
+- Update recipe sample data to demonstrate an image-style craft beer recipe:
+  - recipe name and style
+  - recipe-level targets
+  - malt/water/hop/yeast/adjustment material requirements
+  - hop timing and hop alpha-acid attributes
+  - process parameters for planned time and temperature
+  - step quality checks for pre/post boil values
+  - fermentation program represented as parameters
+- Update frontend schema-compatible editing for:
+  - top-level recipe targets
+  - process-node material requirements
+  - material requirement attributes
+  - process-node parameters and quality checks
+- Update backend preview/release compatibility:
+  - preview validates new node extension shapes where practical
+  - tree release snapshots material requirements
+  - tree release derives material plans from `material_requirements[]` while preserving legacy input fallback
 
 ## Non-Goals
-- Do not edit DDL table definitions in this turn.
-- Do not expose recipe or batch-step execution features to normal users.
-- Do not refactor unrelated recipe, batch, inventory, tax, or master-data pages.
-- Do not replace the current movement-led inventory model.
-- Do not change existing production RPC signatures or behavior.
-- Do not introduce a full discrete-manufacturing BOM/routing model.
-- Do not add process-tree relational tables.
-- Do not implement parallel/dependency state-machine execution; dependency metadata is previewed and stored only.
+- Do not add new physical tables in this task.
+- Do not implement actual material-requirement confirmation UI or inventory posting beyond existing material-plan generation.
+- Do not implement dynamic observation storage tables/RPCs in this task.
+- Do not introduce a general-purpose expression engine.
+- Do not hardcode beer-specific fields into the industry-independent schema core.
+- Do not refactor unrelated recipe, batch, inventory, tax, or master-data behavior.
 
 ## Affected Files
 - `specs/current-task.md`
-- `specs/recipe-nested-process-step-grand-design.md`
-- `specs/mes-execution-inventory-grand-design.md`
-- `docs/mes_recipe.md`
+- `specs/recipe-template-registry-grand-design.md`
 - `docs/data/recipe_schema_v2.json`
 - `docs/data/recipe_sample_v2.json`
-- `docs/UI/batch_execution_summary.md`
-- `docs/UI/batch_step_execution.md`
-- `docs/UI/batchedit.md`
-- `docs/UI/batchlist.md`
-- `docs/UI/mes/recipe_step_editor.md`
+- `docs/mes_recipe.md`
 - `docs/UI/mes/recipeedit.md`
-- `docs/UI/mes/recipelist.md`
-- `docs/UI/recipeedit.md`
-- `DB/dml/registry_def/recipe_body_schema_v2.sql`
-- `DB/function/104_public.recipe_process_tree_preview.sql`
-- `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
-- `docs/db/function/README.md`
-- `docs/db/function/public.batch_execution_detail_get.md`
-- `docs/db/function/public.create_batch_from_recipe_release.md`
+- `docs/UI/mes/recipe_step_editor.md`
 - `docs/db/function/public.recipe_process_tree_preview.md`
 - `docs/db/function/public.create_batch_from_recipe_tree_release.md`
 - `docs/db/function/stored-function-error-catalog.md`
+- `DB/dml/registry_def/recipe_body_schema_v2.sql`
+- `DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`
+- `DB/function/104_public.recipe_process_tree_preview.sql`
+- `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
 - `beeradmin_tail/src/lib/recipeProcessTree.ts`
-- `beeradmin_tail/src/router/tenant-routes.ts`
 - `beeradmin_tail/src/views/Pages/RecipeEdit.vue`
 - `beeradmin_tail/src/views/Pages/RecipeStepEditor.vue`
-- `beeradmin_tail/src/views/Pages/BatchList.vue`
-- `beeradmin_tail/src/views/Pages/components/BatchCreateDialog.vue`
-- `beeradmin_tail/src/views/Pages/BatchEdit.vue`
-- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
-- `beeradmin_tail/src/views/Pages/BatchExecutionSummary.vue`
+- `beeradmin_tail/src/views/Pages/components/RecipeProcessTreeNode.vue`
 - `beeradmin_tail/src/locales/en.json`
 - `beeradmin_tail/src/locales/ja.json`
 
 ## Data Model / API Changes
-- Add registry DML:
-  - `public.registry_def(kind = 'recipe_schema', def_key = 'recipe_body_v2')`
-  - `spec` matches accepted `docs/data/recipe_schema_v2.json`
-- Add API:
-  - `public.recipe_process_tree_preview(p_recipe_version_id uuid) returns jsonb`
-  - `public.create_batch_from_recipe_tree_release(p_doc jsonb) returns jsonb`
-- No table definition changes.
-- Tree release writes existing tables only:
-  - `public.mes_batches`
-  - `entity_attr_set`
-  - `mes.batch_step`
-  - `mes.batch_material_plan`
-- Tree release stores hierarchy metadata in JSON:
-  - `mes.batch_step.planned_params.hierarchy`
-  - `mes.batch_step.snapshot_json.hierarchy`
-  - `public.mes_batches.released_reference_json.process_tree_summary`
-- Frontend route addition:
-  - `/recipeEdit/:recipeId/:versionId/step-node/:nodeId?`
-  - uses stable process-tree `node_id` for executable node editing.
-- No new table definitions or production RPC signature changes.
+- No new tables are introduced.
+- `recipe_body_v2` JSON Schema is extended additively.
+- `material_requirements[]` becomes the preferred step-level material contract.
+- Existing `material_inputs[]` and `material_outputs[]` remain accepted as legacy compatibility fields.
+- Tree release snapshots both:
+  - `snapshot_json.material_requirements`
+  - legacy `snapshot_json.material_inputs` / `snapshot_json.material_outputs` derived from material requirements when needed for existing execution code.
+- Tree release material planning reads `material_requirements[]` first and falls back to `material_inputs[]`.
+- `public.recipe_process_tree_preview(uuid)` and `public.create_batch_from_recipe_tree_release(jsonb)` function comments are bumped after behavior changes.
+- `public.recipe_process_tree_preview(uuid)` is bumped again when material quantity validation is added after source review.
+- `public.create_batch_from_recipe_tree_release(jsonb)` is bumped again when step-level material requirement type-code precedence is corrected after source review.
 
 ## Validation Plan
-- Validate JSON seed source:
+- Validate JSON files:
   - `jq empty docs/data/recipe_schema_v2.json docs/data/recipe_sample_v2.json`
-- Validate SQL syntax where tooling is available.
+- Validate registry schema SQL embedded JSON matches or parses.
+- Validate sample SQL embedded `$json$` bodies parse as JSON where practical.
 - Run static checks:
-  - `git diff --check`
-- Run frontend checks:
+  - `git diff --check -- <touched files>`
+- Run frontend checks after source changes:
   - `npm run type-check` in `beeradmin_tail`
-  - `npm run lint -- --max-warnings=0` or the project lint command if practical; if repo-wide pre-existing lint remains, report the blocker precisely.
-- If local DB access is available, apply only the new DML/function files with `psql -v ON_ERROR_STOP=1`.
-- If local DB access is not available, report that limitation and complete static validation.
+  - lint changed frontend files where practical
+  - `npm run build` in `beeradmin_tail`
+- If local PostgreSQL is unavailable, report SQL apply as not run.
 
 ## Final Decisions
-- Current programming-completion decisions:
-  - implement tree authoring as additive UI behavior for `recipe_body_v2`
-  - keep `recipe_body_v1` flat-step editing unchanged
-  - regenerate compatibility `flow.steps[]` from tree executable leaves before saving v2 recipe bodies
-  - keep tree release explicitly selected by body-shape detection in batch creation rather than changing flat wrapper behavior
-  - show hierarchy metadata in execution displays without changing the execution state machine
-- Implemented programming slice follows the already chosen architecture:
-  - hierarchical recipe authoring through `flow.process_tree[]`
-  - flat executable release into `mes.batch_step`
-  - group nodes used for organization and summary, not direct execution rows
-  - executable leaf nodes carry hierarchy metadata in `snapshot_json` and `planned_params`
-- Compatibility path:
-  - keep current `flow.steps[]` and existing release RPCs unchanged during migration
-  - generate `flow.steps[]` from tree leaves while transition code still needs flat steps
-  - convert flat `flow.steps[]` into `flow.process_tree[]` only while loading an old v2 body that has no explicit `process_tree`; never resurrect tree nodes from generated compatibility steps after the user clears/deletes the tree
-  - add tree-aware preview/release RPCs instead of modifying production RPCs directly
-- This implementation now includes the DB slice, documentation/spec alignment, and the hidden frontend programming slice:
-  - added `recipe_body_v2` registry DML
-  - added `public.recipe_process_tree_preview`
-  - added `public.create_batch_from_recipe_tree_release`
-  - added shared frontend process-tree utilities
-  - added tree authoring in `RecipeEdit.vue`
-  - added stable `step-node/:nodeId` executable-node editing in `RecipeStepEditor.vue`
-  - added tree-aware preview/release routing in `BatchList.vue`
-  - added hierarchy path display in batch edit, step execution, and execution summary
-  - updated function docs/index/error catalog to reflect implemented SQL
-- Review-fix decisions:
-  - explicit empty `flow.process_tree[]` is preserved as empty and is not rehydrated from generated `flow.steps[]`
-  - execution-summary group status uses complete-like terminal states (`completed`, `skipped`, `cancelled`) and returns attention when any child has hold status or open deviations
-  - stale grand-design wording was updated to distinguish the earlier DB/docs slice from the completed programming slice
-- No DDL table definitions or production RPC signatures are changed in this slice.
-- Validation results:
-  - `jq empty docs/data/recipe_schema_v2.json docs/data/recipe_sample_v2.json` passed.
-  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json` passed.
-  - `recipe_body_schema_v2.sql` embedded JSON matches `docs/data/recipe_schema_v2.json`.
-  - `git diff --check -- . ':!todo.txt'` passed for the implementation diff.
-  - Full `git diff --check` is blocked by unrelated trailing whitespace in the pre-existing dirty `todo.txt` change.
-  - Stored-function version/grant/comment static checks for the new functions passed.
-  - Final spec/docs stale-reference scan found no open planned-state wording for the implemented DB slice.
-  - `npm run type-check` in `beeradmin_tail` passed.
-  - `npx eslint` on the changed frontend files passed with `--max-warnings=0`.
-  - `npm run build` in `beeradmin_tail` passed; Vite reported only the existing large-chunk warning.
-  - Review-fix validation rerun passed:
-    - `npm run type-check`
-    - `npx eslint src/views/Pages/RecipeEdit.vue src/views/Pages/BatchExecutionSummary.vue --max-warnings=0`
-    - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json docs/data/recipe_schema_v2.json docs/data/recipe_sample_v2.json`
-    - `git diff --check -- . ':!todo.txt'`
-    - `npm run build`; Vite reported only the existing large-chunk warning
-  - `npx eslint src/views/Pages/RecipeEdit.vue src/views/Pages/BatchExecutionSummary.vue src/locales/en.json src/locales/ja.json --max-warnings=0` was not usable because the project ESLint config ignores JSON files and reports ignored-file warnings as failures under `--max-warnings=0`; JSON files were validated with `jq` instead.
-  - SQL transactional apply could not run locally because no PostgreSQL server was listening on `/tmp/.s.PGSQL.5432`.
-  - No unit-test script was present in the available package manifests.
-  - Full `npx eslint . --max-warnings=0` in `beeradmin_tail` failed on pre-existing repo-wide issues, mainly generated `playwright-report` assets, one recorded E2E unused import, and existing Vue lint violations unrelated to this nested-process programming slice.
-- Remaining risk:
-  - The new SQL files still need execution against a development database because this workspace has `psql` installed but no reachable local PostgreSQL server.
-  - Browser-level route testing was not run because this task was validated with static checks and production build only.
-  - Audit compliance is partial: tree batch release writes a backend audit event, but recipe authoring still updates `mes.mst_recipe` and `mes.mst_recipe_version` directly from the frontend, so recipe edit/version changes are not audit-log compliant if recipe authoring is classified as an audited business mutation.
+- Implement in this order:
+  - current-task spec update
+  - JSON schema and docs update
+  - sample recipe JSON/SQL update
+  - frontend schema-compatible editing
+  - backend preview/release compatibility
+  - full validation
+- Planned process time and planned process temperature are represented as step `parameters[]`.
+- Whole-recipe targets such as first wort, OG, FG, SRM, IBU, ABV, and GV are represented as `quality.target_metrics[]`.
+- Step-level planned measurements such as pre-boil Plato and post-boil amount are represented as process-node `quality_checks[]`.
+- Materials, timed additions, conditional adjustments, and outputs are represented as `material_requirements[]`.
+- Each material requirement has a stable `requirement_code` unique within its process node.
+- Recipe-specific material analysis and composition values, such as hop alpha acid and malt grist percentage, are represented as `material_requirements[].attributes[]`.
+- Hop timing is represented in `material_requirements[].execution.timing`; boil-hop minutes remaining use `before_step_end`.
+- Fermentation program logic is represented as `parameters[]` in the first implementation.
+- Process tree material badges count `material_requirements[]` when present and use legacy material arrays only as fallback.
+- Step editing treats `material_type` and `material_type_code` as equivalent display inputs, and saves both values together for input material requirements.
+- Target metric JSON rows must be valid objects with `metric_code`; invalid rows block apply/save.
+
+## Validation Results
+- Review-fix validation:
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json docs/data/recipe_schema_v2.json docs/data/recipe_sample_v2.json`: passed.
+  - `git diff --check -- <review-fix touched files>`: passed.
+  - B0349 sample recipe SQL embedded JSON parses: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/lib/recipeProcessTree.ts src/views/Pages/RecipeEdit.vue src/views/Pages/RecipeStepEditor.vue src/views/Pages/components/RecipeProcessTreeNode.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+- `jq empty docs/data/recipe_schema_v2.json docs/data/recipe_sample_v2.json beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+- Registry schema SQL embedded JSON parses and matches `docs/data/recipe_schema_v2.json`: passed.
+- B0349 sample recipe SQL embedded JSON parses: passed.
+- `git diff --check -- <touched files>`: passed.
+- `npm run type-check` in `beeradmin_tail`: passed.
+- `npx eslint src/lib/recipeProcessTree.ts src/views/Pages/RecipeEdit.vue src/views/Pages/RecipeStepEditor.vue src/views/Pages/components/RecipeProcessTreeNode.vue --max-warnings=0`: passed.
+- `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+- Unit tests: not run because the available package scripts do not define a unit-test command.
+- SQL apply/transaction test: not run because no local PostgreSQL server is listening on `/tmp/.s.PGSQL.5432`.
+- Ajv sample schema validation: not run because the installed Ajv does not support the schema's draft 2020-12 meta-schema and `ajv2020` is unavailable.

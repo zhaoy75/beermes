@@ -311,6 +311,189 @@ begin
 
   select coalesce(jsonb_agg(
     jsonb_build_object(
+      'code', 'RPTP024',
+      'message', 'material_requirements_must_be_array',
+      'path', n.value -> 'path',
+      'node_id', n.value ->> 'node_id',
+      'node_code', n.value ->> 'node_code'
+    )
+    order by n.value ->> 'sort_key'
+  ), '[]'::jsonb)
+  into v_append
+  from jsonb_array_elements(v_nodes) as n(value)
+  where (n.value -> 'source_node') ? 'material_requirements'
+    and coalesce(jsonb_typeof(n.value -> 'source_node' -> 'material_requirements'), 'null') <> 'array';
+  v_errors := v_errors || v_append;
+
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
+      'code', 'RPTP025',
+      'message', 'material_requirement_code_duplicate',
+      'path', d.path,
+      'node_id', d.node_id,
+      'node_code', d.node_code,
+      'requirement_code', d.requirement_code
+    )
+    order by d.sort_key, d.requirement_code
+  ), '[]'::jsonb)
+  into v_append
+  from (
+    select
+      n.value ->> 'sort_key' as sort_key,
+      n.value -> 'path' as path,
+      n.value ->> 'node_id' as node_id,
+      n.value ->> 'node_code' as node_code,
+      req.value ->> 'requirement_code' as requirement_code
+    from jsonb_array_elements(v_nodes) as n(value)
+    cross join lateral jsonb_array_elements(
+      case
+        when jsonb_typeof(n.value -> 'source_node' -> 'material_requirements') = 'array'
+          then n.value -> 'source_node' -> 'material_requirements'
+        else '[]'::jsonb
+      end
+    ) as req(value)
+    where nullif(btrim(coalesce(req.value ->> 'requirement_code', '')), '') is not null
+    group by n.value ->> 'sort_key', n.value -> 'path', n.value ->> 'node_id', n.value ->> 'node_code', req.value ->> 'requirement_code'
+    having count(*) > 1
+  ) d;
+  v_errors := v_errors || v_append;
+
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
+      'code', 'RPTP026',
+      'message', 'material_requirement_required_field_missing',
+      'field', req_field.field_name,
+      'path', n.value -> 'path',
+      'node_id', n.value ->> 'node_id',
+      'node_code', n.value ->> 'node_code',
+      'requirement_index', req.ord
+    )
+    order by n.value ->> 'sort_key', req.ord, req_field.field_name
+  ), '[]'::jsonb)
+  into v_append
+  from jsonb_array_elements(v_nodes) as n(value)
+  cross join lateral jsonb_array_elements(
+    case
+      when jsonb_typeof(n.value -> 'source_node' -> 'material_requirements') = 'array'
+        then n.value -> 'source_node' -> 'material_requirements'
+      else '[]'::jsonb
+    end
+  ) with ordinality as req(value, ord)
+  cross join lateral (
+    values
+      ('requirement_code'),
+      ('qty'),
+      ('uom_code'),
+      ('planning'),
+      ('material_or_output_type')
+  ) as req_field(field_name)
+  where (
+      (req_field.field_name = 'requirement_code' and nullif(btrim(coalesce(req.value ->> 'requirement_code', '')), '') is null)
+      or (req_field.field_name = 'qty' and nullif(btrim(coalesce(req.value ->> 'qty', '')), '') is null)
+      or (req_field.field_name = 'uom_code' and nullif(btrim(coalesce(req.value ->> 'uom_code', '')), '') is null)
+      or (req_field.field_name = 'planning' and coalesce(jsonb_typeof(req.value -> 'planning'), 'null') <> 'object')
+      or (
+        req_field.field_name = 'material_or_output_type'
+        and nullif(btrim(coalesce(req.value ->> 'material_type', req.value ->> 'material_type_code', req.value ->> 'output_material_type', '')), '') is null
+      )
+    );
+  v_errors := v_errors || v_append;
+
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
+      'code', 'RPTP029',
+      'message', 'material_requirement_qty_invalid',
+      'path', n.value -> 'path',
+      'node_id', n.value ->> 'node_id',
+      'node_code', n.value ->> 'node_code',
+      'requirement_index', req.ord,
+      'requirement_code', req.value ->> 'requirement_code',
+      'qty', req.value -> 'qty'
+    )
+    order by n.value ->> 'sort_key', req.ord
+  ), '[]'::jsonb)
+  into v_append
+  from jsonb_array_elements(v_nodes) as n(value)
+  cross join lateral jsonb_array_elements(
+    case
+      when jsonb_typeof(n.value -> 'source_node' -> 'material_requirements') = 'array'
+        then n.value -> 'source_node' -> 'material_requirements'
+      else '[]'::jsonb
+    end
+  ) with ordinality as req(value, ord)
+  where nullif(btrim(coalesce(req.value ->> 'qty', '')), '') is not null
+    and case
+      when jsonb_typeof(req.value -> 'qty') = 'number'
+        then (req.value ->> 'qty')::numeric < 0
+      else true
+    end;
+  v_errors := v_errors || v_append;
+
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
+      'code', 'RPTP027',
+      'message', 'data_capture_template_shape_invalid',
+      'field', d.field_name,
+      'path', d.path,
+      'node_id', d.node_id,
+      'node_code', d.node_code
+    )
+    order by d.sort_key, d.field_name
+  ), '[]'::jsonb)
+  into v_append
+  from (
+    select
+      n.value ->> 'sort_key' as sort_key,
+      n.value -> 'path' as path,
+      n.value ->> 'node_id' as node_id,
+      n.value ->> 'node_code' as node_code,
+      f.field_name
+    from jsonb_array_elements(v_nodes) as n(value)
+    cross join lateral (
+      values
+        ('data_capture_templates'),
+        ('data_capture_template_codes')
+    ) as f(field_name)
+    where (n.value -> 'source_node') ? f.field_name
+      and coalesce(jsonb_typeof(n.value -> 'source_node' -> f.field_name), 'null') <> 'array'
+  ) d;
+  v_errors := v_errors || v_append;
+
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
+      'code', 'RPTP028',
+      'message', 'quality_check_code_duplicate',
+      'path', d.path,
+      'node_id', d.node_id,
+      'node_code', d.node_code,
+      'check_code', d.check_code
+    )
+    order by d.sort_key, d.check_code
+  ), '[]'::jsonb)
+  into v_append
+  from (
+    select
+      n.value ->> 'sort_key' as sort_key,
+      n.value -> 'path' as path,
+      n.value ->> 'node_id' as node_id,
+      n.value ->> 'node_code' as node_code,
+      check_row.value ->> 'check_code' as check_code
+    from jsonb_array_elements(v_nodes) as n(value)
+    cross join lateral jsonb_array_elements(
+      case
+        when jsonb_typeof(n.value -> 'source_node' -> 'quality_checks') = 'array'
+          then n.value -> 'source_node' -> 'quality_checks'
+        else '[]'::jsonb
+      end
+    ) as check_row(value)
+    where nullif(btrim(coalesce(check_row.value ->> 'check_code', '')), '') is not null
+    group by n.value ->> 'sort_key', n.value -> 'path', n.value ->> 'node_id', n.value ->> 'node_code', check_row.value ->> 'check_code'
+    having count(*) > 1
+  ) d;
+  v_errors := v_errors || v_append;
+
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
       'code', 'RPTP011',
       'message', 'node_id_duplicate',
       'node_id', d.node_id,
@@ -588,4 +771,4 @@ end;
 $$;
 revoke execute on function public.recipe_process_tree_preview(uuid) from public, anon;
 grant execute on function public.recipe_process_tree_preview(uuid) to authenticated, service_role;
-comment on function public.recipe_process_tree_preview(uuid) is '{"version":1}';
+comment on function public.recipe_process_tree_preview(uuid) is '{"version":3}';

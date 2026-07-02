@@ -28,6 +28,12 @@
   - same as tenant user
 
 ## Page Layout
+- Top-level section headers should be compact:
+  - use narrow vertical padding so the page scans as a dense editor
+  - keep section title, display switch, and primary actions on one short header row when viewport width allows
+  - use compact action-button padding in section headers
+  - keep body/table spacing unchanged unless a section explicitly needs further density tuning
+
 ### Section 1: Recipe Header
 - Purpose:
   - maintain `mes.mst_recipe`
@@ -53,6 +59,14 @@
 - Purpose:
   - maintain `recipe_body_json.flow.process_tree` for nested recipes
   - maintain or regenerate `recipe_body_json.flow.steps` as a compatibility flat executable-step view during migration
+- Header:
+  - show the section title and primary actions only
+  - do not show explanatory subtitle text such as `recipe_body_json.flow.steps`
+  - do not show the summary panel containing node/group/executable/compatibility counts and expand/collapse-all buttons
+- UI intent:
+  - make `工程ステップ` feel like a structured operation editor, not a raw JSON table
+  - let users understand hierarchy, execution order, missing details, and validation state without opening every node
+  - keep frequent edits available from the row while moving detailed executable-step editing to `RecipeStepEditor`
 
 ### Section 5: Quality
 - Purpose:
@@ -180,6 +194,17 @@
     - `recipe_body_json.flow.process_tree`
   - compatibility for `recipe_body_v1` and migration:
     - `recipe_body_json.flow.steps`
+- Section header:
+  - shows total node count
+  - shows executable leaf count
+  - shows group count
+  - shows validation state from the latest preview, when available
+  - provides actions:
+    - preview validation
+    - add root group
+    - add root executable step
+    - expand all
+    - collapse all
 - Main fields for tree rows:
   - display sequence
   - node code
@@ -191,17 +216,86 @@
   - duration
   - parameter count
   - quality-check count
+- Preferred row layout:
+  - drag handle
+  - expand/collapse button for group nodes
+  - indentation only for hierarchy depth; do not draw vertical guide/grid lines
+  - primary node cell:
+    - node name as the main clickable edit entry point
+    - validation warning/error icon beside the name when preview results match the node
+  - execution badge:
+    - group
+    - milestone
+    - executable
+  - compact metrics:
+    - planned duration
+    - material input/output count
+    - parameter count
+    - quality-check count
+  - metrics must render as separate compact columns, not as one combined `指標` cell
+  - row actions:
+    - limited to duplicate and delete icons inside each row
+    - add actions are merged into the existing `工程ステップ` header action row with `ツリー確認`, `グループ追加`, `子グループ追加`, and `ステップ追加`
+    - `グループ追加` always creates a root-level group
+    - `子グループ追加` uses the selected group/milestone row as the parent and is disabled when no valid parent row is selected
+    - `ステップ追加` uses the selected group/milestone row as the parent when one is selected
+    - duplicate and delete are shown as icons in each row's `操作` column and apply directly to that row
+- Visual hierarchy:
+  - render `recipe_body_json.flow.process_tree[]` through a recursive process-tree node component, following the compact interaction pattern used by the Site Management tree
+  - group rows use a stronger section-like background and show child count
+  - executable rows use normal row styling and show operational metrics
+  - milestone rows use a distinct badge but do not display duration as an executable operation
+  - child rows are indented consistently by depth
+  - do not show vertical guide/grid lines for depth; use whitespace indentation only
+  - row cells should avoid noisy secondary labels such as group label, child-count chip, node code, display-sequence text, and full hierarchy path
+  - row height should be narrow; controls, chips, and cell padding should use compact sizing so each row scans like a dense operations table
+  - collapsed groups may hide child rows, but row text should remain compact
+- Empty state:
+  - shown when `flow.process_tree[]` is empty
+  - offers `Add Root Group` and `Add First Step`
+  - explains only that steps are organized as a tree; detailed instructions stay out of the main UI
 - Tree controls:
   - expand/collapse group nodes
   - add child node
   - add sibling node
   - duplicate node
-  - move up/down within siblings
   - delete node
   - convert group to executable only when validation allows it
+- Drag-and-drop behavior:
+  - dragging starts only from a dedicated drag handle
+  - each node exposes explicit before/after drop zones like the Site Management tree
+  - drag-and-drop is used only for moving rows up/down within the same parent group in this pass
+  - cross-group movement is not supported in this UI pass
+  - invalid drop targets must be visibly disabled
+  - a node cannot be dropped onto itself
+  - approved recipe versions remain immutable, so drag handles are disabled unless the selected version can be edited
+- Drag-and-drop visual states:
+  - dragged row uses a lightweight ghost row
+  - between-row drops show an insertion line
+  - selected row uses a clear selected-row background, and header operations apply only to that selected row
+  - invalid targets show a blocked cursor/state
+  - after a successful drop, the moved row remains selected
+- Drag-and-drop persistence rules:
+  - accepted drops update only `recipe_body_json.flow.process_tree`
+  - sibling sequences are normalized after movement
+  - compatibility `recipe_body_json.flow.steps` is regenerated from executable leaves before save/version-up
+  - latest preview results are cleared or marked stale after any tree movement
+  - identity is always stable `node_id`; hierarchy path is recomputed display metadata
+- Suggested rollout:
+  - first beautify row layout and section header without changing behavior
+  - then support sibling reorder by drag-and-drop
+  - then persist collapsed/expanded state as local UI state if users need it
 - Add/edit behavior:
-  - group and milestone nodes may be edited in a compact node editor
-  - executable nodes open the dedicated step editor page
+  - row action buttons should not include a separate `Edit` action
+  - clicking the node name opens the correct editor
+  - clicking a row selects it without necessarily opening the editor
+  - group and milestone node names open the compact node editor in a right-side drawer
+  - executable node names open the dedicated step editor page
+  - row action buttons should not include move up/down because same-group ordering is handled by drag-and-drop
+  - tree preview and add buttons should share one header action row instead of rendering in a separate operation cluster
+  - duplicate and delete should use recognizable icons with hover titles/accessible labels in each row's `操作` column
+  - add-child actions should not be duplicated in rows; `子グループ追加` and selected-parent `ステップ追加` live only in the header action row
+  - preview warnings/errors should surface as compact row-level icons with a tooltip/title; the full preview panel remains available for details
   - existing flat v1 recipes may continue to open steps by flat index until migrated
   - v2 tree editing must use stable `node_id`, not array index or slash-delimited hierarchy path
 
@@ -371,6 +465,8 @@
   - tree of process nodes for v2 nested recipes
 - `recipe_body_json.quality.global_checks`
   - array of global quality-check objects
+- `recipe_body_json.quality.target_metrics`
+  - array of whole-recipe target metrics such as OG, FG, SRM, IBU, ABV, and first wort
 - `recipe_body_json.quality.release_criteria`
   - JSON object
 - `recipe_body_json.documents`
@@ -378,6 +474,10 @@
 - step parameters
   - stored in `flow.steps[].parameters` for v1
   - stored in executable `flow.process_tree[]` nodes for v2, then copied to generated flat steps
+- step material requirements
+  - stored in executable `flow.process_tree[]` nodes as `material_requirements[]` for v2
+  - legacy `material_inputs[]` and `material_outputs[]` remain accepted during migration
+  - generated flat steps should include `material_requirements[]` and compatibility material input/output arrays where needed
 - quality checks
   - stored in `flow.steps[].quality_checks` for v1
   - stored in executable `flow.process_tree[]` nodes for v2, then copied to generated flat steps

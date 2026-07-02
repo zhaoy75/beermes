@@ -98,7 +98,15 @@ VALUES (
     },
     "quality": {
       "type": "object",
-      "additionalProperties": true
+      "additionalProperties": true,
+      "properties": {
+        "target_metrics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/targetMetric"
+          }
+        }
+      }
     },
     "documents": {
       "type": "array",
@@ -147,6 +155,13 @@ VALUES (
         "step_template_code": {
           "$ref": "#/$defs/code"
         },
+        "step_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
         "instructions": {
           "type": "string"
         },
@@ -168,6 +183,12 @@ VALUES (
             "additionalProperties": true
           }
         },
+        "material_requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/materialRequirement"
+          }
+        },
         "equipment_requirements": {
           "type": "array",
           "items": {
@@ -185,9 +206,24 @@ VALUES (
         "quality_checks": {
           "type": "array",
           "items": {
-            "type": "object",
-            "additionalProperties": true
+            "$ref": "#/$defs/qualityCheck"
           }
+        },
+        "data_capture_templates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dataCaptureTemplate"
+          }
+        },
+        "data_capture_template_codes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/code"
+          }
+        },
+        "completion_rules": {
+          "type": "object",
+          "additionalProperties": true
         },
         "hold_constraints": {
           "type": "array",
@@ -204,6 +240,294 @@ VALUES (
         },
         "notes": {
           "type": "string"
+        }
+      }
+    },
+    "targetMetric": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["metric_code", "target"],
+      "properties": {
+        "metric_code": {
+          "$ref": "#/$defs/code"
+        },
+        "label": {
+          "type": "string"
+        },
+        "data_type": {
+          "type": "string",
+          "enum": ["text", "number", "date", "time", "timestamp", "bool", "select", "json"]
+        },
+        "target": {},
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "uom_code": {
+          "$ref": "#/$defs/code"
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "materialRequirement": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["requirement_code", "qty", "uom_code", "planning"],
+      "properties": {
+        "requirement_code": {
+          "$ref": "#/$defs/code"
+        },
+        "requirement_name": {
+          "type": "string"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "material_type": {
+          "$ref": "#/$defs/code"
+        },
+        "material_type_code": {
+          "$ref": "#/$defs/code"
+        },
+        "output_material_type": {
+          "$ref": "#/$defs/code"
+        },
+        "material_role": {
+          "type": "string"
+        },
+        "material_code": {
+          "type": ["string", "null"]
+        },
+        "qty": {
+          "type": "number",
+          "minimum": 0
+        },
+        "uom_code": {
+          "$ref": "#/$defs/code"
+        },
+        "basis": {
+          "type": "string"
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/materialRequirementAttribute"
+          }
+        },
+        "planning": {
+          "$ref": "#/$defs/materialRequirementPlanning"
+        },
+        "execution": {
+          "$ref": "#/$defs/materialRequirementExecution"
+        }
+      },
+      "anyOf": [
+        { "required": ["material_type"] },
+        { "required": ["material_type_code"] },
+        { "required": ["output_material_type"] }
+      ]
+    },
+    "materialRequirementAttribute": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["attribute_code", "value"],
+      "properties": {
+        "attribute_code": {
+          "$ref": "#/$defs/code"
+        },
+        "label": {
+          "type": "string"
+        },
+        "data_type": {
+          "type": "string",
+          "enum": ["text", "number", "date", "time", "timestamp", "bool", "select", "json"]
+        },
+        "value": {},
+        "uom_code": {
+          "$ref": "#/$defs/code"
+        }
+      }
+    },
+    "materialRequirementPlanning": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["required"],
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "reservation_mode": {
+          "type": "string"
+        }
+      }
+    },
+    "materialRequirementExecution": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "action_type": {
+          "type": "string",
+          "enum": ["none", "consume", "produce", "adjust", "sample", "transfer"]
+        },
+        "timing": {
+          "$ref": "#/$defs/materialRequirementTiming"
+        },
+        "condition": {
+          "$ref": "#/$defs/materialRequirementCondition"
+        },
+        "operator_confirmation_required": {
+          "type": "boolean"
+        },
+        "requires_reason": {
+          "type": "boolean"
+        }
+      }
+    },
+    "materialRequirementTiming": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["step_start", "step_end", "after_step_start", "before_step_end", "manual", "after_observation"]
+        },
+        "offset_sec": {
+          "type": "integer"
+        },
+        "source_template_code": {
+          "type": ["string", "null"]
+        },
+        "source_field_code": {
+          "type": ["string", "null"]
+        },
+        "row_selector": {
+          "type": ["string", "null"]
+        },
+        "aggregation": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "materialRequirementCondition": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["always", "manual_decision", "field_less_than", "field_less_than_or_equal", "field_greater_than", "field_greater_than_or_equal", "field_between", "field_equals"]
+        },
+        "value": {},
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        }
+      }
+    },
+    "qualityCheck": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["check_code"],
+      "properties": {
+        "check_code": {
+          "$ref": "#/$defs/code"
+        },
+        "check_name": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "check_type": {
+          "type": "string"
+        },
+        "data_type": {
+          "type": "string",
+          "enum": ["text", "number", "date", "time", "timestamp", "bool", "select", "json"]
+        },
+        "target": {},
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "uom_code": {
+          "$ref": "#/$defs/code"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "sample_timing": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "dataCaptureTemplate": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["template_code", "template_name", "fields"],
+      "properties": {
+        "template_code": {
+          "$ref": "#/$defs/code"
+        },
+        "template_name": {
+          "type": "string"
+        },
+        "template_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "repeat_mode": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "required_for_completion": {
+          "type": "boolean"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dataCaptureField"
+          }
+        }
+      }
+    },
+    "dataCaptureField": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["field_code", "label", "data_type"],
+      "properties": {
+        "field_code": {
+          "$ref": "#/$defs/code"
+        },
+        "label": {
+          "type": "string"
+        },
+        "data_type": {
+          "type": "string",
+          "enum": ["text", "number", "date", "time", "timestamp", "bool", "select", "json"]
+        },
+        "uom_code": {
+          "$ref": "#/$defs/code"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
         }
       }
     },

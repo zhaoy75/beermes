@@ -724,6 +724,24 @@ The recipe JSON should not contain:
     "quantity": 1000,
     "uom_code": "L"
   },
+  "quality": {
+    "target_metrics": [
+      {
+        "metric_code": "OG",
+        "label": "Original gravity",
+        "data_type": "number",
+        "target": 15.0,
+        "uom_code": "PLATO"
+      },
+      {
+        "metric_code": "ABV",
+        "label": "Alcohol by volume",
+        "data_type": "number",
+        "target": 6.4,
+        "uom_code": "PCT"
+      }
+    ]
+  },
   "materials": {
     "required": [
       {
@@ -740,6 +758,29 @@ The recipe JSON should not contain:
       {
         "step_code": "FERMENT",
         "step_template_code": "STEP_FERMENT",
+        "material_requirements": [
+          {
+            "requirement_code": "YEAST_PITCH",
+            "material_type": "YEAST",
+            "material_role": "fermentation_agent",
+            "qty": 0.5,
+            "uom_code": "KG",
+            "basis": "per_base",
+            "planning": {
+              "required": true,
+              "reservation_mode": "planned"
+            },
+            "execution": {
+              "action_type": "consume",
+              "timing": {
+                "mode": "step_start"
+              },
+              "condition": {
+                "type": "always"
+              }
+            }
+          }
+        ],
         "equipment_requirement": {
           "equipment_type_code": "FERMENTER",
           "equipment_template_code": "STD_FERMENTER_1000L"
@@ -761,6 +802,14 @@ The recipe JSON should not contain:
   }
 }
 ```
+
+For `recipe_body_v2`, prefer process-node `material_requirements[]` over legacy `material_inputs[]` and `material_outputs[]`. Legacy arrays may remain during migration, but new template-driven recipes should use one material requirement row per planned material input, output, adjustment, timed addition, or conditional addition.
+
+Use:
+- `quality.target_metrics[]` for whole-recipe targets such as first wort, OG, FG, SRM, IBU, ABV, and GV.
+- process-node `parameters[]` for planned process-control values such as mash temperature, process time, boil time, and fermentation temperature program values.
+- process-node `quality_checks[]` for step-level planned measurement checkpoints such as pre-boil amount, pre-boil Plato, post-boil amount, and post-boil Plato.
+- `material_requirements[].attributes[]` for recipe-specific material analysis or display values such as hop alpha acid percentage and malt grist percentage.
 
 ### 6.3 Validation policy
 

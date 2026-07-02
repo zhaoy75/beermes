@@ -520,6 +520,22 @@ interface RecipeStepMaterialOutput {
   notes?: string
 }
 
+interface RecipeMaterialRequirement extends JsonObject {
+  requirement_code: string
+  requirement_name?: string
+  sequence?: number
+  material_type?: string
+  material_type_code?: string
+  output_material_type?: string
+  material_role?: string
+  qty: number
+  uom_code: string
+  basis?: string
+  attributes?: JsonObject[]
+  planning: JsonObject
+  execution?: JsonObject
+}
+
 interface RecipeEquipmentRequirement {
   equipment_type_code: string
   equipment_template_code?: string
@@ -560,6 +576,7 @@ interface RecipeFlowStep {
   step_template_code?: string
   instructions?: string
   duration_sec?: number
+  material_requirements?: RecipeMaterialRequirement[]
   material_inputs?: RecipeStepMaterialInput[]
   material_outputs?: RecipeStepMaterialOutput[]
   equipment_requirements?: RecipeEquipmentRequirement[]
@@ -588,6 +605,7 @@ interface RecipeBody {
     dependencies?: JsonObject[]
   }
   quality: {
+    target_metrics?: unknown[]
     global_checks: unknown[]
     release_criteria: JsonObject
   }
@@ -603,6 +621,7 @@ interface InputMaterialRowState {
   basis: string
   consumption_mode: string
   notes: string
+  source_requirement?: JsonObject
 }
 
 interface OutputMaterialRowState {
@@ -613,6 +632,7 @@ interface OutputMaterialRowState {
   qty: string
   uom_code: string
   notes: string
+  source_requirement?: JsonObject
 }
 
 interface EquipmentRowState {
@@ -896,6 +916,30 @@ function normalizeStepMaterialOutput(value: unknown): RecipeStepMaterialOutput |
   }
 }
 
+function normalizeMaterialRequirement(value: unknown): RecipeMaterialRequirement | null {
+  if (!isJsonObject(value)) return null
+  const requirementCode = asTrimmedString(value.requirement_code)
+  const qty = asNumber(value.qty)
+  const uomCode = asTrimmedString(value.uom_code)
+  const planning = isJsonObject(value.planning) ? deepCloneJson(value.planning) : null
+  if (!requirementCode || qty === null || qty < 0 || !uomCode || !planning) return null
+  return {
+    ...deepCloneJson(value),
+    requirement_code: requirementCode,
+    requirement_name: asTrimmedString(value.requirement_name) || undefined,
+    material_type: asTrimmedString(value.material_type) || asTrimmedString(value.material_type_code) || undefined,
+    material_type_code: asTrimmedString(value.material_type_code) || asTrimmedString(value.material_type) || undefined,
+    output_material_type: asTrimmedString(value.output_material_type) || undefined,
+    material_role: asTrimmedString(value.material_role) || undefined,
+    qty,
+    uom_code: uomCode,
+    basis: asTrimmedString(value.basis) || undefined,
+    attributes: Array.isArray(value.attributes) ? value.attributes.filter(isJsonObject).map((item) => deepCloneJson(item)) : undefined,
+    planning,
+    execution: isJsonObject(value.execution) ? deepCloneJson(value.execution) : undefined,
+  }
+}
+
 function normalizeEquipmentRequirement(value: unknown): RecipeEquipmentRequirement | null {
   if (!isJsonObject(value)) return null
   const equipmentTypeCode = asTrimmedString(value.equipment_type_code)
@@ -958,6 +1002,9 @@ function normalizeFlowStep(value: unknown): RecipeFlowStep | null {
     step_template_code: asTrimmedString(value.step_template_code) || undefined,
     instructions: asTrimmedString(value.instructions) || undefined,
     duration_sec: typeof value.duration_sec === 'number' ? value.duration_sec : undefined,
+    material_requirements: Array.isArray(value.material_requirements)
+      ? value.material_requirements.map(normalizeMaterialRequirement).filter((item): item is RecipeMaterialRequirement => Boolean(item))
+      : [],
     material_inputs: Array.isArray(value.material_inputs)
       ? value.material_inputs.map(normalizeStepMaterialInput).filter((item): item is RecipeStepMaterialInput => Boolean(item))
       : [],
@@ -1017,6 +1064,7 @@ function normalizeRecipeBody(raw: unknown, industryType: string, schemaCode: str
     },
     flow: normalizedFlow,
     quality: {
+      target_metrics: Array.isArray(quality.target_metrics) ? deepCloneJson(quality.target_metrics) : [],
       global_checks: Array.isArray(quality.global_checks) ? deepCloneJson(quality.global_checks) : [],
       release_criteria: isJsonObject(quality.release_criteria) ? deepCloneJson(quality.release_criteria) : {},
     },
@@ -1121,6 +1169,7 @@ function createInputMaterialRow(initial?: Partial<InputMaterialRowState>): Input
     basis: initial?.basis ?? 'per_base',
     consumption_mode: initial?.consumption_mode ?? 'estimate',
     notes: initial?.notes ?? '',
+    source_requirement: initial?.source_requirement,
   }
 }
 
@@ -1133,6 +1182,7 @@ function createOutputMaterialRow(initial?: Partial<OutputMaterialRowState>): Out
     qty: initial?.qty ?? '',
     uom_code: initial?.uom_code ?? '',
     notes: initial?.notes ?? '',
+    source_requirement: initial?.source_requirement,
   }
 }
 
@@ -1174,6 +1224,62 @@ function createQualityRow(initial?: Partial<QualityRowState>): QualityRowState {
     acceptance_criteria: initial?.acceptance_criteria ?? '',
     notes: initial?.notes ?? '',
   }
+}
+
+function materialRequirementInputRows(source: { material_requirements?: RecipeMaterialRequirement[], material_inputs?: RecipeStepMaterialInput[] }) {
+  const requirements = Array.isArray(source.material_requirements) ? source.material_requirements : []
+  if (requirements.length > 0) {
+    return requirements
+      .filter((row) => {
+        const execution = isJsonObject(row.execution) ? row.execution : {}
+        return Boolean(asTrimmedString(row.material_type) || asTrimmedString(row.material_type_code)) && execution.action_type !== 'produce'
+      })
+      .map((row) => {
+        const materialType = asTrimmedString(row.material_type) || asTrimmedString(row.material_type_code)
+        return createInputMaterialRow({
+          material_type: materialType,
+          qty: String(row.qty),
+          uom_code: row.uom_code,
+          basis: row.basis || '',
+          consumption_mode: isJsonObject(row.execution) && row.execution.action_type === 'consume' ? 'estimate' : '',
+          notes: asTrimmedString(row.notes) || asTrimmedString(row.requirement_name) || '',
+          source_requirement: deepCloneJson(row),
+        })
+      })
+  }
+  return (source.material_inputs ?? []).map((row) => createInputMaterialRow({
+    material_type: row.material_type,
+    qty: String(row.qty),
+    uom_code: row.uom_code,
+    basis: row.basis || '',
+    consumption_mode: row.consumption_mode || '',
+    notes: row.notes || '',
+  }))
+}
+
+function materialRequirementOutputRows(source: { material_requirements?: RecipeMaterialRequirement[], material_outputs?: RecipeStepMaterialOutput[] }) {
+  const requirements = Array.isArray(source.material_requirements) ? source.material_requirements : []
+  if (requirements.length > 0) {
+    return requirements
+      .filter((row) => Boolean(row.output_material_type))
+      .map((row) => createOutputMaterialRow({
+        output_material_type: row.output_material_type ?? '',
+        output_name: asTrimmedString(row.output_name) || asTrimmedString(row.requirement_name) || '',
+        output_type: asTrimmedString(row.output_type) || 'intermediate',
+        qty: String(row.qty),
+        uom_code: row.uom_code,
+        notes: asTrimmedString(row.notes) || '',
+        source_requirement: deepCloneJson(row),
+      }))
+  }
+  return (source.material_outputs ?? []).map((row) => createOutputMaterialRow({
+    output_material_type: row.output_material_type,
+    output_name: row.output_name,
+    output_type: row.output_type,
+    qty: String(row.qty),
+    uom_code: row.uom_code,
+    notes: row.notes || '',
+  }))
 }
 
 async function loadReferenceData() {
@@ -1229,22 +1335,8 @@ function initializeStepEditor() {
     stepForm.duration_sec = node.duration_sec != null ? String(node.duration_sec) : ''
     stepForm.instructions = node.instructions || ''
     stepForm.notes = node.notes || ''
-    inputMaterialRows.value = ((node.material_inputs ?? []) as unknown as RecipeStepMaterialInput[]).map((row) => createInputMaterialRow({
-      material_type: row.material_type,
-      qty: String(row.qty),
-      uom_code: row.uom_code,
-      basis: row.basis || '',
-      consumption_mode: row.consumption_mode || '',
-      notes: row.notes || '',
-    }))
-    outputMaterialRows.value = ((node.material_outputs ?? []) as unknown as RecipeStepMaterialOutput[]).map((row) => createOutputMaterialRow({
-      output_material_type: row.output_material_type,
-      output_name: row.output_name,
-      output_type: row.output_type,
-      qty: String(row.qty),
-      uom_code: row.uom_code,
-      notes: row.notes || '',
-    }))
+    inputMaterialRows.value = materialRequirementInputRows(node as unknown as RecipeFlowStep)
+    outputMaterialRows.value = materialRequirementOutputRows(node as unknown as RecipeFlowStep)
     equipmentRows.value = ((node.equipment_requirements ?? []) as unknown as RecipeEquipmentRequirement[]).map((row) => createEquipmentRow({
       equipment_type_code: row.equipment_type_code,
       equipment_template_code: row.equipment_template_code || '',
@@ -1289,22 +1381,8 @@ function initializeStepEditor() {
   stepForm.duration_sec = step.duration_sec != null ? String(step.duration_sec) : ''
   stepForm.instructions = step.instructions || ''
   stepForm.notes = step.notes || ''
-  inputMaterialRows.value = (step.material_inputs ?? []).map((row) => createInputMaterialRow({
-    material_type: row.material_type,
-    qty: String(row.qty),
-    uom_code: row.uom_code,
-    basis: row.basis || '',
-    consumption_mode: row.consumption_mode || '',
-    notes: row.notes || '',
-  }))
-  outputMaterialRows.value = (step.material_outputs ?? []).map((row) => createOutputMaterialRow({
-    output_material_type: row.output_material_type,
-    output_name: row.output_name,
-    output_type: row.output_type,
-    qty: String(row.qty),
-    uom_code: row.uom_code,
-    notes: row.notes || '',
-  }))
+  inputMaterialRows.value = materialRequirementInputRows(step)
+  outputMaterialRows.value = materialRequirementOutputRows(step)
   equipmentRows.value = (step.equipment_requirements ?? []).map((row) => createEquipmentRow({
     equipment_type_code: row.equipment_type_code,
     equipment_template_code: row.equipment_template_code || '',
@@ -1405,10 +1483,20 @@ function validateStepForm() {
   return Object.keys(stepErrors).length === 0
 }
 
-function buildMaterialInputs() {
-  const rows = inputMaterialRows.value.filter((row) => (
+function hasInputMaterialRowData(row: InputMaterialRowState) {
+  return Boolean(
     row.material_type.trim() || row.qty.trim() || row.uom_code.trim() || row.basis || row.consumption_mode || row.notes.trim()
-  ))
+  )
+}
+
+function hasOutputMaterialRowData(row: OutputMaterialRowState) {
+  return Boolean(
+    row.output_material_type.trim() || row.output_name.trim() || row.output_type || row.qty.trim() || row.uom_code.trim() || row.notes.trim()
+  )
+}
+
+function buildMaterialInputs() {
+  const rows = inputMaterialRows.value.filter(hasInputMaterialRowData)
   const parsed: RecipeStepMaterialInput[] = []
 
   for (const row of rows) {
@@ -1441,9 +1529,7 @@ function buildMaterialInputs() {
 }
 
 function buildMaterialOutputs() {
-  const rows = outputMaterialRows.value.filter((row) => (
-    row.output_material_type.trim() || row.output_name.trim() || row.output_type || row.qty.trim() || row.uom_code.trim() || row.notes.trim()
-  ))
+  const rows = outputMaterialRows.value.filter(hasOutputMaterialRowData)
   const parsed: RecipeStepMaterialOutput[] = []
 
   for (const row of rows) {
@@ -1482,6 +1568,81 @@ function buildMaterialOutputs() {
   }
 
   return parsed
+}
+
+function toRequirementCode(...parts: string[]) {
+  return parts
+    .join('_')
+    .normalize('NFKD')
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .toUpperCase() || 'MATERIAL_REQUIREMENT'
+}
+
+function buildMaterialRequirements(inputs: RecipeStepMaterialInput[], outputs: RecipeStepMaterialOutput[]) {
+  const inputRows = inputMaterialRows.value.filter(hasInputMaterialRowData)
+  const outputRows = outputMaterialRows.value.filter(hasOutputMaterialRowData)
+  const stepCode = stepForm.step_code.trim() || 'STEP'
+  const requirements: RecipeMaterialRequirement[] = []
+
+  inputs.forEach((input, index) => {
+    const row = inputRows[index]
+    const source = isJsonObject(row?.source_requirement) ? deepCloneJson(row.source_requirement) : {}
+    requirements.push({
+      ...source,
+      requirement_code: asTrimmedString(source.requirement_code) || toRequirementCode(stepCode, input.material_type, String(index + 1)),
+      requirement_name: asTrimmedString(source.requirement_name) || row?.notes.trim() || input.material_type,
+      sequence: typeof source.sequence === 'number' ? source.sequence : (requirements.length + 1) * 10,
+      material_type: input.material_type,
+      material_type_code: input.material_type,
+      material_role: asTrimmedString(source.material_role) || 'process_material',
+      qty: input.qty,
+      uom_code: input.uom_code,
+      basis: input.basis,
+      planning: isJsonObject(source.planning) ? deepCloneJson(source.planning) : {
+        required: true,
+        reservation_mode: 'planned',
+      },
+      execution: isJsonObject(source.execution) ? deepCloneJson(source.execution) : {
+        action_type: 'consume',
+        timing: { mode: 'step_start' },
+        condition: { type: 'always' },
+        operator_confirmation_required: true,
+      },
+      notes: input.notes,
+    })
+  })
+
+  outputs.forEach((output, index) => {
+    const row = outputRows[index]
+    const source = isJsonObject(row?.source_requirement) ? deepCloneJson(row.source_requirement) : {}
+    requirements.push({
+      ...source,
+      requirement_code: asTrimmedString(source.requirement_code) || toRequirementCode(stepCode, output.output_material_type, 'OUTPUT', String(index + 1)),
+      requirement_name: asTrimmedString(source.requirement_name) || output.output_name || output.output_material_type,
+      sequence: typeof source.sequence === 'number' ? source.sequence : (requirements.length + 1) * 10,
+      output_material_type: output.output_material_type,
+      output_name: output.output_name,
+      output_type: output.output_type,
+      material_role: asTrimmedString(source.material_role) || 'intermediate_output',
+      qty: output.qty,
+      uom_code: output.uom_code,
+      basis: asTrimmedString(source.basis) || 'target',
+      planning: isJsonObject(source.planning) ? deepCloneJson(source.planning) : {
+        required: true,
+        reservation_mode: 'none',
+      },
+      execution: isJsonObject(source.execution) ? deepCloneJson(source.execution) : {
+        action_type: 'produce',
+        timing: { mode: 'step_end' },
+        condition: { type: 'always' },
+        operator_confirmation_required: true,
+      },
+      notes: output.notes,
+    })
+  })
+
+  return requirements
 }
 
 function buildEquipmentRequirements() {
@@ -1687,6 +1848,7 @@ async function saveEditor() {
   const qualityChecks = buildQualityChecks()
 
   if (!materialInputs || !materialOutputs || !equipmentRequirements || !parameters || !qualityChecks) return
+  const materialRequirements = isProcessTreeMode.value ? buildMaterialRequirements(materialInputs, materialOutputs) : undefined
 
   const durationSec = parseOptionalNumber(stepForm.duration_sec)
   if (durationSec === null || (durationSec !== undefined && durationSec < 0)) {
@@ -1702,6 +1864,7 @@ async function saveEditor() {
     step_template_code: stepForm.step_template_code.trim() || undefined,
     instructions: stepForm.instructions.trim() || undefined,
     duration_sec: durationSec,
+    material_requirements: materialRequirements,
     material_inputs: materialInputs,
     material_outputs: materialOutputs,
     equipment_requirements: equipmentRequirements,
@@ -1726,6 +1889,7 @@ async function saveEditor() {
       step_template_code: step.step_template_code,
       instructions: step.instructions,
       duration_sec: step.duration_sec,
+      material_requirements: step.material_requirements as unknown as JsonObject[],
       material_inputs: step.material_inputs as unknown as JsonObject[],
       material_outputs: step.material_outputs as unknown as JsonObject[],
       equipment_requirements: step.equipment_requirements as unknown as JsonObject[],

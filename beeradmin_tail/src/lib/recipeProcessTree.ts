@@ -14,8 +14,12 @@ export interface RecipeProcessNode extends JsonObject {
   step_template_code?: string
   instructions?: string
   duration_sec?: number
+  material_requirements?: JsonObject[]
   material_inputs?: JsonObject[]
   material_outputs?: JsonObject[]
+  data_capture_templates?: JsonObject[]
+  data_capture_template_codes?: string[]
+  completion_rules?: JsonObject
   equipment_requirements?: JsonObject[]
   parameters?: JsonObject[]
   quality_checks?: JsonObject[]
@@ -32,6 +36,7 @@ export interface RecipeFlowStep extends JsonObject {
   step_template_code?: string
   instructions?: string
   duration_sec?: number
+  material_requirements?: JsonObject[]
   material_inputs?: JsonObject[]
   material_outputs?: JsonObject[]
   equipment_requirements?: JsonObject[]
@@ -45,6 +50,7 @@ export interface RecipeFlowStep extends JsonObject {
 export interface RecipeTreeRow {
   node: RecipeProcessNode
   indexPath: number[]
+  ancestorNodeIds: string[]
   depth: number
   parentNodeId: string | null
   parentNodeCode: string | null
@@ -152,6 +158,7 @@ export function convertStepsToProcessTree(steps: unknown): RecipeProcessNode[] {
         step_template_code: asTrimmedString(step.step_template_code) || undefined,
         instructions: asTrimmedString(step.instructions) || undefined,
         duration_sec: asNonNegativeInteger(step.duration_sec) ?? undefined,
+        material_requirements: toObjectArray(step.material_requirements),
         material_inputs: toObjectArray(step.material_inputs),
         material_outputs: toObjectArray(step.material_outputs),
         equipment_requirements: toObjectArray(step.equipment_requirements),
@@ -176,6 +183,7 @@ export function flattenProcessTree(tree: RecipeProcessNode[]): RecipeTreeRow[] {
     parentPathNames: string[],
     parentSequence: string[],
     parentIndexPath: number[],
+    parentNodeIds: string[],
     rootNodeCode: string | null,
   ) => {
     const sorted = siblings
@@ -192,6 +200,7 @@ export function flattenProcessTree(tree: RecipeProcessNode[]): RecipeTreeRow[] {
       const row: RecipeTreeRow = {
         node,
         indexPath: [...parentIndexPath, entry.index],
+        ancestorNodeIds: parentNodeIds,
         depth,
         parentNodeId: parent?.node_id ?? null,
         parentNodeCode: parent?.node_code ?? null,
@@ -204,12 +213,12 @@ export function flattenProcessTree(tree: RecipeProcessNode[]): RecipeTreeRow[] {
       rows.push(row)
 
       if (Array.isArray(node.children) && node.children.length > 0) {
-        visit(node.children, depth + 1, node, path, pathNames, sequenceParts, row.indexPath, row.rootNodeCode)
+        visit(node.children, depth + 1, node, path, pathNames, sequenceParts, row.indexPath, [...parentNodeIds, node.node_id], row.rootNodeCode)
       }
     }
   }
 
-  visit(tree, 0, null, [], [], [], [], null)
+  visit(tree, 0, null, [], [], [], [], [], null)
   return rows
 }
 
@@ -225,8 +234,9 @@ export function buildCompatibilityStepsFromProcessTree(tree: RecipeProcessNode[]
       step_template_code: asTrimmedString(row.node.step_template_code) || undefined,
       instructions: asTrimmedString(row.node.instructions) || undefined,
       duration_sec: asNonNegativeInteger(row.node.duration_sec) ?? undefined,
-      material_inputs: toObjectArray(row.node.material_inputs),
-      material_outputs: toObjectArray(row.node.material_outputs),
+      material_requirements: toObjectArray(row.node.material_requirements),
+      material_inputs: compatibilityMaterialInputs(row.node),
+      material_outputs: compatibilityMaterialOutputs(row.node),
       equipment_requirements: toObjectArray(row.node.equipment_requirements),
       parameters: toObjectArray(row.node.parameters),
       quality_checks: toObjectArray(row.node.quality_checks),
@@ -334,6 +344,51 @@ export function moveProcessNode(tree: RecipeProcessNode[], nodeId: string, direc
   return cloned
 }
 
+export function moveProcessNodeTo(tree: RecipeProcessNode[], nodeId: string, targetParentNodeId?: string | null, afterNodeId?: string | null, insertAtStart = false): RecipeProcessNode[] {
+  const cloned = deepCloneJson(tree)
+  const source = findProcessNode(cloned, nodeId)
+  if (!source) return cloned
+  if (targetParentNodeId === nodeId || afterNodeId === nodeId) return cloned
+  if ((targetParentNodeId ?? null) !== (source.parent?.node_id ?? null)) return cloned
+
+  if (targetParentNodeId) {
+    const targetParent = findProcessNode(cloned, targetParentNodeId)
+    if (!targetParent || targetParent.node.execution_mode === 'executable') return cloned
+    if (isDescendantIndexPath(source.indexPath, targetParent.indexPath)) return cloned
+  }
+
+  if (afterNodeId) {
+    const afterNode = findProcessNode(cloned, afterNodeId)
+    if (!afterNode) return cloned
+    if (isDescendantIndexPath(source.indexPath, afterNode.indexPath)) return cloned
+    const afterParentNodeId = afterNode.parent?.node_id ?? null
+    if ((targetParentNodeId ?? null) !== afterParentNodeId) return cloned
+  }
+
+  const [movingNode] = source.siblings.splice(source.index, 1)
+  if (!movingNode) return cloned
+  resequenceSiblings(source.siblings)
+
+  const targetSiblings = targetParentNodeId
+    ? findProcessNode(cloned, targetParentNodeId)?.node.children ?? []
+    : cloned
+
+  if (targetParentNodeId) {
+    const targetParent = findProcessNode(cloned, targetParentNodeId)
+    if (!targetParent) return cloned
+    if (!Array.isArray(targetParent.node.children)) targetParent.node.children = []
+  }
+
+  const destination = targetParentNodeId
+    ? findProcessNode(cloned, targetParentNodeId)?.node.children ?? targetSiblings
+    : targetSiblings
+  const afterIndex = afterNodeId ? destination.findIndex((candidate) => candidate.node_id === afterNodeId) : -1
+  if (afterNodeId && afterIndex < 0) return cloned
+  destination.splice(insertAtStart ? 0 : afterIndex >= 0 ? afterIndex + 1 : destination.length, 0, movingNode)
+  resequenceSiblings(destination)
+  return cloned
+}
+
 export function duplicateProcessNode(tree: RecipeProcessNode[], nodeId: string): RecipeProcessNode[] {
   const cloned = deepCloneJson(tree)
   const found = findProcessNode(cloned, nodeId)
@@ -377,6 +432,10 @@ function resequenceSiblings(siblings: RecipeProcessNode[]) {
   })
 }
 
+function isDescendantIndexPath(sourcePath: number[], targetPath: number[]) {
+  return targetPath.length > sourcePath.length && sourcePath.every((value, index) => targetPath[index] === value)
+}
+
 function asTrimmedString(value: unknown) {
   return typeof value === 'string' ? value.trim() : ''
 }
@@ -402,6 +461,44 @@ function asInteger(value: unknown) {
 
 function toObjectArray(value: unknown): JsonObject[] {
   return Array.isArray(value) ? value.filter(isJsonObject).map((item) => deepCloneJson(item)) : []
+}
+
+function compatibilityMaterialInputs(node: RecipeProcessNode): JsonObject[] {
+  const legacy = toObjectArray(node.material_inputs)
+  if (legacy.length > 0) return legacy
+  return toObjectArray(node.material_requirements)
+    .filter((item) => {
+      const actionType = asTrimmedString(isJsonObject(item.execution) ? item.execution.action_type : '')
+      return Boolean(asTrimmedString(item.material_type) || asTrimmedString(item.material_type_code))
+        && actionType !== 'produce'
+    })
+    .map((item) => stripUndefined({
+      ...deepCloneJson(item),
+      material_type: asTrimmedString(item.material_type) || asTrimmedString(item.material_type_code),
+      material_type_code: asTrimmedString(item.material_type) || asTrimmedString(item.material_type_code),
+      material_role: asTrimmedString(item.material_role) || undefined,
+      qty: item.qty,
+      uom_code: item.uom_code,
+      basis: asTrimmedString(item.basis) || undefined,
+      requirement_code: asTrimmedString(item.requirement_code) || undefined,
+    }))
+}
+
+function compatibilityMaterialOutputs(node: RecipeProcessNode): JsonObject[] {
+  const legacy = toObjectArray(node.material_outputs)
+  if (legacy.length > 0) return legacy
+  return toObjectArray(node.material_requirements)
+    .filter((item) => Boolean(asTrimmedString(item.output_material_type)))
+    .map((item) => stripUndefined({
+      ...deepCloneJson(item),
+      output_material_type: asTrimmedString(item.output_material_type),
+      output_name: asTrimmedString(item.output_name) || asTrimmedString(item.requirement_name) || undefined,
+      output_type: asTrimmedString(item.output_type) || undefined,
+      qty: item.qty,
+      uom_code: item.uom_code,
+      basis: asTrimmedString(item.basis) || undefined,
+      requirement_code: asTrimmedString(item.requirement_code) || undefined,
+    }))
 }
 
 function stripUndefined<T extends JsonObject>(value: T): T {

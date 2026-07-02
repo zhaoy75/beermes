@@ -38,6 +38,9 @@
 - Purpose:
   - maintain `mes.mst_recipe`
   - maintain selected `mes.mst_recipe_version`
+- Layout:
+  - use compact field height and narrow grid gaps to keep the header section short
+  - keep the schema summary card dense with reduced padding and smaller vertical spacing
 - Header actions:
   - `Refresh`
   - `Load Schema`
@@ -59,6 +62,7 @@
 - Purpose:
   - maintain `recipe_body_json.flow.process_tree` for nested recipes
   - maintain or regenerate `recipe_body_json.flow.steps` as a compatibility flat executable-step view during migration
+  - edit process-node material-action metadata stored under `material_requirements[].execution`
 - Header:
   - show the section title and primary actions only
   - do not show explanatory subtitle text such as `recipe_body_json.flow.steps`
@@ -164,6 +168,17 @@
   - basis
   - notes
   - attr-values summary
+- Row density:
+  - use compact vertical padding for material rows
+  - show material type/class code such as `BASE_MALT` in a compact column immediately left of the material name column
+  - keep primary material name/code in a compact material column
+  - row actions use icon-only buttons, matching the process-tree row action style
+- Material actions:
+  - each material row exposes a material-action icon button
+  - opening the button shows the material-action modal filtered to that material
+  - each action row must select the process step where the action occurs
+  - saved action rows are written back to the selected process nodes under `material_requirements[]`
+  - the process-tree row does not expose a separate material-action button
 - Add/edit behavior:
   - add and edit actions open the dedicated recipe item editor page
   - the detail editor is no longer embedded in `RecipeEdit.vue`
@@ -478,6 +493,24 @@
   - stored in executable `flow.process_tree[]` nodes as `material_requirements[]` for v2
   - legacy `material_inputs[]` and `material_outputs[]` remain accepted during migration
   - generated flat steps should include `material_requirements[]` and compatibility material input/output arrays where needed
+- step material actions
+  - edited in a modal window opened from each Materials grid row
+  - users can add and delete material-action rows in the modal
+  - users assign each material-action row to an executable process step
+  - all modal labels, validation messages, and action/timing/condition option labels are locale-driven through i18n keys
+  - saved rows are stored as process-node `material_requirements[]`
+  - action metadata is stored in `material_requirements[].execution`
+  - fields owned by this page:
+    - `execution.action_type`
+    - `execution.timing.mode`
+    - `execution.timing.offset_sec`
+    - `execution.timing.source_template_code`
+    - `execution.timing.source_field_code`
+    - `execution.timing.row_selector`
+    - `execution.condition.type`
+    - `execution.operator_confirmation_required`
+    - `execution.requires_reason`
+  - actual material confirmations and trace rows remain execution-workspace data, not recipe-design data
 - quality checks
   - stored in `flow.steps[].quality_checks` for v1
   - stored in executable `flow.process_tree[]` nodes for v2, then copied to generated flat steps

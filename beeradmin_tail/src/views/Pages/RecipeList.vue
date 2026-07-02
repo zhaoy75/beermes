@@ -95,6 +95,9 @@
               <td class="px-3 py-2 font-mono text-xs text-gray-600">{{ row.schema_code || DEFAULT_SCHEMA_KEY }}</td>
               <td class="px-3 py-2 text-xs text-gray-500">{{ formatDate(row.updated_at) }}</td>
               <td class="px-3 py-2 space-x-2">
+                <button class="rounded border px-2 py-1 text-xs hover:bg-gray-100" @click="goPreview(row)">
+                  {{ t('recipe.list.preview') }}
+                </button>
                 <button class="rounded border px-2 py-1 text-xs hover:bg-gray-100" :disabled="copyingId === row.version_id" @click="openCopy(row)">
                   {{ copyingId === row.version_id ? t('common.copying') : t('common.copy') }}
                 </button>
@@ -142,6 +145,9 @@
             </div>
           </dl>
           <div class="mt-3 flex gap-2">
+            <button class="rounded border px-3 py-2 text-sm hover:bg-gray-100" @click="goPreview(row)">
+              {{ t('recipe.list.preview') }}
+            </button>
             <button class="rounded border px-3 py-2 text-sm hover:bg-gray-100" :disabled="copyingId === row.version_id" @click="openCopy(row)">
               {{ copyingId === row.version_id ? t('common.copying') : t('common.copy') }}
             </button>
@@ -534,6 +540,16 @@ function buildRecipeEditLocation(row: Pick<RecipeListRow, 'recipe_id' | 'version
   return {
     path: `/recipeEdit/${row.recipe_id}/${row.version_id}`,
     query: { schemaKey: row.schema_code || DEFAULT_SCHEMA_KEY },
+  }
+}
+
+function buildRecipePreviewLocation(row: Pick<RecipeListRow, 'recipe_id' | 'version_id'>) {
+  return {
+    name: 'recipePreview',
+    params: {
+      recipeId: row.recipe_id,
+      versionId: row.version_id,
+    },
   }
 }
 
@@ -935,6 +951,10 @@ async function deleteRecipe() {
 
 function goEdit(row: RecipeListRow) {
   void router.push(buildRecipeEditLocation(row))
+}
+
+function goPreview(row: RecipeListRow) {
+  void router.push(buildRecipePreviewLocation(row))
 }
 
 onMounted(async () => {

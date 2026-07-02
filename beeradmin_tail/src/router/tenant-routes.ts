@@ -21,6 +21,16 @@ export const tenantRoutes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/recipePreview/:recipeId/:versionId',
+    name: 'recipePreview',
+    component: () => import('@/views/Pages/RecipePreview.vue'),
+    meta: {
+      title: 'Recipe Preview',
+      requiresAuth: true,
+      requiresDevelopmentMode: true,
+    },
+  },
+  {
     path: '/recipeEdit/:recipeId/:versionId/item/:kind/:section/:index?',
     name: 'recipeItemEditor',
     component: () => import('@/views/Pages/RecipeMaterialOutputEditor.vue'),

@@ -77,6 +77,8 @@
   - executable process node `material_requirements`
 - this section edits step-level material inputs, outputs, timed additions, conditional additions, and adjustments
 - during migration, the page may render legacy input/output rows, but v2 save should write `material_requirements[]` and derive legacy compatibility arrays when needed
+- v2 process-tree material action metadata is edited from the main Recipe Edit process-tree section, not this dedicated step editor page
+- this page may preserve existing `material_requirements[].execution` metadata while editing material quantities and outputs
 - UI flow
   - material requirements / legacy material inputs
     - when add button is pressed, input focus will get to `material_type` then modal dialog of 種別ブラウザ will popup

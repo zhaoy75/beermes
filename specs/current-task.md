@@ -12,6 +12,7 @@
 - New craft-beer recipe creation must populate the initial `recipe_body_v2` process tree from the system `craft_beer_process_v1` template.
 - Template population into new recipe versions resolves embedded step/data-capture template definitions into concrete process-node fields before persistence.
 - The craft-beer template must include generic trace/data-capture and material-action placeholders, not only process-step placeholders.
+- Material-action editing must live in the main Recipe Edit Materials section per material row, not on the dedicated process-step editor page or as a process-tree row action.
 - Fix source-review findings from the material-requirement implementation:
   - preserve and edit `material_type_code`-only material requirements without hiding them or releasing stale material type codes
   - preview must reject non-numeric or negative material requirement quantities before release casts them
@@ -37,6 +38,7 @@
   - top-level recipe targets
   - process-node material requirements
   - material requirement attributes
+  - process-node material action type, timing, condition, and confirmation flags in Recipe Edit
   - process-node parameters and quality checks
 - Update backend preview/release compatibility:
   - preview validates new node extension shapes where practical
@@ -92,6 +94,18 @@
 - System craft-beer default process steps are stored in `public.registry_def.spec.process_tree[]` for `def_key = 'craft_beer_process_v1'`.
 - Recipe creation may read the active system `recipe_template` row and copy its defaults into the new recipe version body.
 - No existing recipe version rows are changed by the template seed.
+- `RecipeEdit` edits material-action rows from each top-level material row through a modal window with add/delete row support.
+- Material-action rows still persist inside process-node `material_requirements[]`; the material-row modal assigns each action to a process step.
+- `RecipeStepEditor` may preserve existing material-action metadata, but it must not be the primary UI for editing process-tree material actions.
+- Recipe Edit material grid rows use compact vertical padding, and material type/class code metadata is displayed in its own column immediately left of the material name column.
+- Recipe Edit material grid row actions use compact icon buttons aligned with the Process Tree row action style.
+- Recipe Edit header section uses compact form spacing, shorter fields, and tighter summary-card padding to reduce vertical height.
+- Recipe Edit material-action labels, table headers, validation messages, and enum option labels are locale-driven through i18n keys.
+- Recipe Edit must include direct locale entries for every material-action modal key used by Vue templates, including `recipe.edit.material`.
+- Recipe Edit must include `recipe.itemEditor.*` locale entries for material-action modal table headers reused from the item-editor namespace.
+- Add a read-only recipe preview page that renders the selected recipe version as an Excel-like craft-beer recipe sheet based on the B0349 reference layout.
+- Recipe List and Recipe Edit must provide navigation to the preview page for the selected recipe version.
+- The craft-beer process template must define editable recipe target metrics for `FIRST_WORT`, `OG`, `FG`, `SRM`, `IBU`, `ABV`, `GV`, and `MALT_WATER_RATIO`.
 
 ## Validation Plan
 - Validate JSON files:
@@ -131,6 +145,14 @@
 - The craft-beer template includes generic editable material-action placeholders using `material_requirements[].execution`, with zero quantities that recipe authors replace per recipe.
 - The craft-beer template includes `MATERIAL_ACTION_CONFIRMATION` as a reusable trace template for confirming material actions by `requirement_code`.
 - The craft-beer template includes `DAILY_PROCESS_OBSERVATION` as a reusable process trace template for fermentation-style time-series observations.
+- The Recipe Edit Materials section exposes material action type, assigned process step, timing mode, offset seconds, observation source, condition type, operator confirmation, and reason-required flags for process-tree material requirements.
+- Material-action UI text must be multilingual; Vue templates and enum formatters must use locale keys instead of hardcoded Japanese or generated fallback labels.
+- Missing material-action modal locale keys are fixed in both English and Japanese locale files instead of relying on fallback key rendering.
+- Missing `recipe.itemEditor.*` material-action header locale keys are fixed in both English and Japanese locale files.
+- Recipe preview is a browser-rendered sheet view in this task; creating or downloading a physical `.xlsx` file is out of scope for this pass.
+- Recipe preview maps existing `recipe_body_json` sections into B0349-style blocks: header, targets, malt, hop, water, yeast, mash, boil, and fermentation memo.
+- Recipe preview is available at `/recipePreview/:recipeId/:versionId` and can be opened from Recipe List or Recipe Edit.
+- New craft-beer recipes start with target metric definition rows for first wort, OG, FG, SRM, IBU, ABV, GV, and malt-to-water ratio; values remain `null` until edited on the recipe.
 - Existing/current recipe source and `recipe_body_v1` compatibility are retained until a separate migration plan explicitly removes them.
 - The existing Copy action keeps copying the selected source recipe version unchanged; it does not replace source process data with the craft-beer template.
 
@@ -173,3 +195,83 @@
   - `git diff --check -- specs/current-task.md DB/dml/registry_def/craft_beer_process_template_v1.sql`: passed.
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npx eslint src/views/Pages/RecipeList.vue --max-warnings=0`: passed.
+- Recipe Edit material-action editor validation:
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue src/views/Pages/RecipeStepEditor.vue src/views/Pages/components/RecipeProcessTreeNode.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md docs/UI/mes/recipe_step_editor.md beeradmin_tail/src/views/Pages/RecipeEdit.vue beeradmin_tail/src/views/Pages/RecipeStepEditor.vue beeradmin_tail/src/views/Pages/components/RecipeProcessTreeNode.vue beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+- Recipe Edit material-grid density validation:
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+- Recipe Edit material-grid icon action validation:
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+- Recipe Edit header density validation:
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+- Recipe Edit material-action modal add/delete validation:
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+- Recipe Edit material-action multilingual validation:
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - Targeted search confirmed visible material-action title/add/empty text only appears in locale files, while Vue uses i18n keys.
+  - Enum translation key check confirmed material action type, timing mode, and condition type options are defined in both English and Japanese locale files.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue src/views/Pages/components/RecipeProcessTreeNode.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+- Recipe Edit missing material locale key validation:
+  - Added `recipe.edit.material` to both English and Japanese locale files because the material-action modal table uses that direct key.
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - Missing-key scan across `RecipeEdit.vue`, `RecipeMaterialOutputEditor.vue`, `BatchStepExecution.vue`, and `RecipeProcessTreeNode.vue`: passed for 186 `recipe.edit.*` references.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue src/views/Pages/RecipeMaterialOutputEditor.vue src/views/Pages/BatchStepExecution.vue src/views/Pages/components/RecipeProcessTreeNode.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+- Recipe Edit missing item-editor material-action locale key validation:
+  - Added `recipe.itemEditor.materialActionType`, `materialTimingMode`, `materialTimingOffsetSec`, `materialSourceTemplateCode`, `materialSourceFieldCode`, `materialRowSelector`, `materialConditionType`, `materialOperatorConfirmationRequired`, and `materialRequiresReason` to both English and Japanese locale files.
+  - Also added existing source references `recipe.itemEditor.materialTimingOffsetInvalid` and item-editor output type labels to both locale files so the full checked namespace resolves.
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - Missing-key scan across `RecipeEdit.vue`, `RecipeMaterialOutputEditor.vue`, `RecipeStepEditor.vue`, `BatchStepExecution.vue`, and `RecipeProcessTreeNode.vue`: passed for 276 `recipe.edit.*` and `recipe.itemEditor.*` references.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue src/views/Pages/RecipeMaterialOutputEditor.vue src/views/Pages/RecipeStepEditor.vue src/views/Pages/BatchStepExecution.vue src/views/Pages/components/RecipeProcessTreeNode.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+- Recipe Edit material-row material-action entry validation:
+  - Materials grid rows expose a material-action icon button for process-tree recipe bodies.
+  - The material-action modal opened from Materials filters existing process-node `material_requirements[]` to the selected material and requires a process-step assignment for each action row.
+  - Process-tree rows no longer expose a material-action button.
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - Missing-key scan across `RecipeEdit.vue`, `RecipeMaterialOutputEditor.vue`, `RecipeStepEditor.vue`, `BatchStepExecution.vue`, and `RecipeProcessTreeNode.vue`: passed for 278 `recipe.edit.*` and `recipe.itemEditor.*` references.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue src/views/Pages/components/RecipeProcessTreeNode.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue beeradmin_tail/src/views/Pages/components/RecipeProcessTreeNode.vue beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+- Recipe Preview page validation:
+  - Added `beeradmin_tail/src/views/Pages/RecipePreview.vue` and route `/recipePreview/:recipeId/:versionId`.
+  - Added Preview navigation from Recipe List rows and Recipe Edit header.
+  - Added `docs/UI/mes/recipe_preview.md`.
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - Missing-key scan across recipe pages: passed for 320 `recipe.*` references.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipePreview.vue src/views/Pages/RecipeEdit.vue src/views/Pages/RecipeList.vue src/router/tenant-routes.ts --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipe_preview.md beeradmin_tail/src/router/tenant-routes.ts beeradmin_tail/src/views/Pages/RecipePreview.vue beeradmin_tail/src/views/Pages/RecipeEdit.vue beeradmin_tail/src/views/Pages/RecipeList.vue beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - Local dev server started at `http://127.0.0.1:5174/` after port 5173 was already in use.
+  - `curl -I http://127.0.0.1:5174/`: returned HTTP 200.
+- Craft-beer template target metric definition validation:
+  - Added default `quality.target_metrics[]` definition rows for `FIRST_WORT`, `OG`, `FG`, `SRM`, `IBU`, `ABV`, `GV`, and `MALT_WATER_RATIO` to `craft_beer_process_v1`.
+  - Targets are initialized as `null` so new recipes get editable fields without false default values.
+  - Embedded JSON parse and required metric-code check: passed.
+  - Recipe preview Malt:Water fallback now reads `MALT_WATER_RATIO` when `recipe_info.water_summary.malt_water_ratio` is absent.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipePreview.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md DB/dml/registry_def/craft_beer_process_template_v1.sql beeradmin_tail/src/views/Pages/RecipePreview.vue`: passed.

@@ -16,6 +16,9 @@
             <button class="rounded border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100" :disabled="schemaLoading" @click="loadSchema">
               {{ schemaLoading ? t('recipe.edit.loadingSchema') : t('recipe.edit.loadSchema') }}
             </button>
+            <button class="rounded border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100" :disabled="!currentVersionId" @click="openRecipePreview">
+              {{ t('recipe.edit.recipePreview') }}
+            </button>
             <button class="rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700 disabled:opacity-60" :disabled="saving" @click="saveRecipe">
               {{ saving ? t('common.saving') : t('common.save') }}
             </button>
@@ -25,70 +28,70 @@
           </div>
         </header>
 
-        <div class="grid grid-cols-1 gap-6 p-4 lg:grid-cols-[2fr_1fr]">
-          <form class="grid grid-cols-1 gap-4 md:grid-cols-2" @submit.prevent>
+        <div class="grid grid-cols-1 gap-3 p-3 lg:grid-cols-[2fr_1fr]">
+          <form class="grid grid-cols-1 gap-x-3 gap-y-2 md:grid-cols-2" @submit.prevent>
             <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.recipeCode') }}<span class="text-red-600">*</span></label>
-              <input v-model.trim="headerForm.recipe_code" class="h-[40px] w-full rounded border px-3" />
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.recipeCode') }}<span class="text-red-600">*</span></label>
+              <input v-model.trim="headerForm.recipe_code" class="h-[34px] w-full rounded border px-2.5 text-sm" />
               <p v-if="headerErrors.recipe_code" class="mt-1 text-xs text-red-600">{{ headerErrors.recipe_code }}</p>
             </div>
             <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.recipeName') }}<span class="text-red-600">*</span></label>
-              <input v-model.trim="headerForm.recipe_name" class="h-[40px] w-full rounded border px-3" />
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.recipeName') }}<span class="text-red-600">*</span></label>
+              <input v-model.trim="headerForm.recipe_name" class="h-[34px] w-full rounded border px-2.5 text-sm" />
               <p v-if="headerErrors.recipe_name" class="mt-1 text-xs text-red-600">{{ headerErrors.recipe_name }}</p>
             </div>
             <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.recipeCategory') }}</label>
-              <input v-model.trim="headerForm.recipe_category" class="h-[40px] w-full rounded border px-3" />
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.recipeCategory') }}</label>
+              <input v-model.trim="headerForm.recipe_category" class="h-[34px] w-full rounded border px-2.5 text-sm" />
             </div>
             <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.industryType') }}</label>
-              <input v-model.trim="headerForm.industry_type" class="h-[40px] w-full rounded border px-3" />
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.industryType') }}</label>
+              <input v-model.trim="headerForm.industry_type" class="h-[34px] w-full rounded border px-2.5 text-sm" />
             </div>
             <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.recipeStatus') }}</label>
-              <select v-model="headerForm.status" class="h-[40px] w-full rounded border bg-white px-3">
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.recipeStatus') }}</label>
+              <select v-model="headerForm.status" class="h-[34px] w-full rounded border bg-white px-2.5 text-sm">
                 <option v-for="status in RECIPE_STATUSES" :key="status" :value="status">{{ formatRecipeStatus(status) }}</option>
               </select>
             </div>
             <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.version') }}</label>
-              <select v-model="currentVersionId" class="h-[40px] w-full rounded border bg-white px-3" @change="handleVersionChange">
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.version') }}</label>
+              <select v-model="currentVersionId" class="h-[34px] w-full rounded border bg-white px-2.5 text-sm" @change="handleVersionChange">
                 <option v-for="version in versionOptions" :key="version.id" :value="version.id">
                   v{{ version.version_no }} / {{ formatVersionStatus(version.status) }}
                 </option>
               </select>
             </div>
             <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.versionLabel') }}</label>
-              <input v-model.trim="versionForm.version_label" class="h-[40px] w-full rounded border px-3" />
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.versionLabel') }}</label>
+              <input v-model.trim="versionForm.version_label" class="h-[34px] w-full rounded border px-2.5 text-sm" />
             </div>
             <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.schemaCode') }}<span class="text-red-600">*</span></label>
-              <input v-model.trim="versionForm.schema_code" class="h-[40px] w-full rounded border px-3 font-mono text-sm" />
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.schemaCode') }}<span class="text-red-600">*</span></label>
+              <input v-model.trim="versionForm.schema_code" class="h-[34px] w-full rounded border px-2.5 font-mono text-xs" />
               <p v-if="versionErrors.schema_code" class="mt-1 text-xs text-red-600">{{ versionErrors.schema_code }}</p>
             </div>
             <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.versionStatus') }}</label>
-              <select v-model="versionForm.status" class="h-[40px] w-full rounded border bg-white px-3">
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.versionStatus') }}</label>
+              <select v-model="versionForm.status" class="h-[34px] w-full rounded border bg-white px-2.5 text-sm">
                 <option v-for="status in VERSION_STATUSES" :key="status" :value="status">{{ formatVersionStatus(status) }}</option>
               </select>
             </div>
             <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.effectiveFrom') }}</label>
-              <AppDateTimePicker v-model="versionForm.effective_from" mode="datetime" class="h-[40px] w-full rounded border px-3" />
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.effectiveFrom') }}</label>
+              <AppDateTimePicker v-model="versionForm.effective_from" mode="datetime" class="h-[34px] w-full rounded border px-2.5 text-sm" />
             </div>
             <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.effectiveTo') }}</label>
-              <AppDateTimePicker v-model="versionForm.effective_to" mode="datetime" class="h-[40px] w-full rounded border px-3" />
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.effectiveTo') }}</label>
+              <AppDateTimePicker v-model="versionForm.effective_to" mode="datetime" class="h-[34px] w-full rounded border px-2.5 text-sm" />
             </div>
             <div class="md:col-span-2">
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.edit.changeSummary') }}</label>
-              <textarea v-model.trim="versionForm.change_summary" rows="3" class="w-full rounded border px-3 py-2"></textarea>
+              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.changeSummary') }}</label>
+              <textarea v-model.trim="versionForm.change_summary" rows="2" class="w-full rounded border px-2.5 py-1.5 text-sm"></textarea>
             </div>
           </form>
 
-          <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+          <div class="rounded-lg border border-gray-200 bg-gray-50 p-3">
             <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{ t('recipe.edit.schemaTitle') }}</p>
             <p class="mt-1 font-mono text-sm text-gray-900">{{ versionForm.schema_code || DEFAULT_SCHEMA_KEY }}</p>
             <p class="mt-1 text-xs text-gray-500">
@@ -97,13 +100,13 @@
             </p>
             <p v-if="schemaError" class="mt-2 text-xs text-red-600">{{ schemaError }}</p>
 
-            <div class="mt-4">
+            <div class="mt-3">
               <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{ t('recipe.edit.visibleSections') }}</p>
-              <div class="mt-2 flex flex-wrap gap-2">
+              <div class="mt-1.5 flex flex-wrap gap-1.5">
                 <span
                   v-for="section in schemaSectionBadges"
                   :key="section.key"
-                  class="inline-flex items-center rounded-full px-2 py-1 text-xs"
+                  class="inline-flex items-center rounded-full px-2 py-0.5 text-xs"
                   :class="section.enabled ? 'bg-green-100 text-green-800' : 'bg-gray-200 text-gray-600'"
                 >
                   {{ section.label }}
@@ -111,9 +114,9 @@
               </div>
             </div>
 
-            <div class="mt-4">
+            <div class="mt-3">
               <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{ t('recipe.edit.bodySummary') }}</p>
-              <dl class="mt-2 space-y-1 text-sm text-gray-600">
+              <dl class="mt-1.5 space-y-0.5 text-xs text-gray-600">
                 <div class="flex justify-between gap-3">
                   <dt>{{ t('recipe.edit.requiredMaterials') }}</dt>
                   <dd>{{ requiredMaterials.length }}</dd>
@@ -170,33 +173,60 @@
           <table class="min-w-full divide-y divide-gray-200 text-sm">
             <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500">
               <tr>
-                <th class="px-3 py-2">{{ t('recipe.edit.group') }}</th>
-                <th class="px-3 py-2">{{ t('recipe.edit.materialColumn') }}</th>
-                <th class="px-3 py-2">{{ t('recipe.edit.materialRole') }}</th>
-                <th class="px-3 py-2">{{ t('recipe.edit.quantity') }}</th>
-                <th class="px-3 py-2">{{ t('recipe.edit.uomCode') }}</th>
-                <th class="px-3 py-2">{{ t('recipe.edit.basis') }}</th>
-                <th class="px-3 py-2">{{ t('common.actions') }}</th>
+                <th class="px-3 py-1.5">{{ t('recipe.edit.group') }}</th>
+                <th class="px-3 py-1.5">{{ t('recipe.edit.materialTypeCode') }}</th>
+                <th class="px-3 py-1.5">{{ t('recipe.edit.materialColumn') }}</th>
+                <th class="px-3 py-1.5">{{ t('recipe.edit.materialRole') }}</th>
+                <th class="px-3 py-1.5">{{ t('recipe.edit.quantity') }}</th>
+                <th class="px-3 py-1.5">{{ t('recipe.edit.uomCode') }}</th>
+                <th class="px-3 py-1.5">{{ t('recipe.edit.basis') }}</th>
+                <th class="px-3 py-1.5 text-right">{{ t('common.actions') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
               <tr v-for="row in materialRows" :key="row.key" class="hover:bg-gray-50">
-                <td class="px-3 py-2">{{ formatMaterialSection(row.section) }}</td>
-                <td class="px-3 py-2">
-                  <div class="font-medium text-gray-900">{{ row.item.material_name || row.item.material_code || row.item.material_type }}</div>
-                  <div class="font-mono text-xs text-gray-500">{{ row.item.material_code || row.item.material_type }}</div>
-                </td>
-                <td class="px-3 py-2">{{ row.item.material_role }}</td>
-                <td class="px-3 py-2">{{ row.item.qty ?? t('common.none') }}</td>
-                <td class="px-3 py-2">{{ row.item.uom_code || t('common.none') }}</td>
-                <td class="px-3 py-2">{{ row.item.basis ? formatBasis(row.item.basis) : t('common.none') }}</td>
-                <td class="px-3 py-2 space-x-2">
-                  <button class="rounded border px-2 py-1 text-xs hover:bg-gray-100" @click="openMaterialEdit(row.section, row.index)">{{ t('common.edit') }}</button>
-                  <button class="rounded bg-red-600 px-2 py-1 text-xs text-white hover:bg-red-700" @click="deleteMaterial(row.section, row.index)">{{ t('common.delete') }}</button>
+                <td class="px-3 py-1 align-middle">{{ formatMaterialSection(row.section) }}</td>
+                <td class="px-3 py-1 align-middle font-mono text-xs text-gray-600">{{ materialTypeCodeLabel(row.item) }}</td>
+                <td class="px-3 py-1 align-middle font-medium text-gray-900">{{ materialPrimaryLabel(row.item) }}</td>
+                <td class="px-3 py-1 align-middle">{{ row.item.material_role }}</td>
+                <td class="px-3 py-1 align-middle">{{ row.item.qty ?? t('common.none') }}</td>
+                <td class="px-3 py-1 align-middle">{{ row.item.uom_code || t('common.none') }}</td>
+                <td class="px-3 py-1 align-middle">{{ row.item.basis ? formatBasis(row.item.basis) : t('common.none') }}</td>
+                <td class="px-3 py-1 align-middle">
+                  <div class="flex items-center justify-end gap-1">
+                    <button
+                      v-if="isProcessTreeVersion"
+                      type="button"
+                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-gray-200 bg-white text-gray-500 hover:border-blue-300 hover:text-blue-700"
+                      :title="t('recipe.edit.materialActions')"
+                      :aria-label="t('recipe.edit.materialActions')"
+                      @click="openMaterialActionsForMaterial(row)"
+                    >
+                      <ListChecks class="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-gray-200 bg-white text-gray-500 hover:border-blue-300 hover:text-blue-700"
+                      :title="t('common.edit')"
+                      :aria-label="t('common.edit')"
+                      @click="openMaterialEdit(row.section, row.index)"
+                    >
+                      <Pencil class="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-red-200 bg-white text-red-600 hover:bg-red-50"
+                      :title="t('common.delete')"
+                      :aria-label="t('common.delete')"
+                      @click="deleteMaterial(row.section, row.index)"
+                    >
+                      <Trash2 class="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </td>
               </tr>
               <tr v-if="materialRows.length === 0">
-                <td colspan="7" class="px-3 py-6 text-center text-sm text-gray-500">{{ t('common.noData') }}</td>
+                <td colspan="8" class="px-3 py-6 text-center text-sm text-gray-500">{{ t('common.noData') }}</td>
               </tr>
             </tbody>
           </table>
@@ -825,6 +855,118 @@
       </div>
     </div>
 
+    <div v-if="showMaterialActionsModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="closeMaterialActionsModal">
+      <div class="flex max-h-[90vh] w-full max-w-7xl flex-col rounded-xl border border-gray-200 bg-white shadow-xl">
+        <header class="flex flex-col gap-3 border-b px-4 py-3 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h3 class="font-semibold text-gray-900">{{ t('recipe.edit.materialActions') }}</h3>
+            <p class="mt-1 text-sm text-gray-500">{{ materialActionsContextLabel }}</p>
+          </div>
+          <button type="button" class="rounded border border-dashed px-3 py-1.5 text-sm hover:bg-gray-50" @click="addMaterialActionRow">
+            {{ t('recipe.edit.addMaterialAction') }}
+          </button>
+        </header>
+        <section class="flex-1 overflow-y-auto p-4">
+          <div v-if="materialActionRows.length > 0" class="overflow-x-auto rounded-lg border border-gray-200">
+            <table class="min-w-[1480px] divide-y divide-gray-200 text-sm">
+              <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500">
+                <tr>
+                  <th v-if="isMaterialActionMaterialContext" class="px-3 py-2">{{ t('recipe.edit.node') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.edit.requirementCode') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.edit.requirementName') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.edit.material') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.edit.quantity') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.edit.uomCode') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialActionType') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialTimingMode') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialTimingOffsetSec') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialSourceTemplateCode') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialSourceFieldCode') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialRowSelector') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialConditionType') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialOperatorConfirmationRequired') }}</th>
+                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialRequiresReason') }}</th>
+                  <th class="px-3 py-2 text-right">{{ t('common.actions') }}</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100">
+                <tr v-for="row in materialActionRows" :key="row.key">
+                  <td v-if="isMaterialActionMaterialContext" class="px-3 py-2">
+                    <select v-model="row.node_id" class="w-full rounded border bg-white px-2 py-1">
+                      <option value="">{{ t('recipe.edit.selectProcessNode') }}</option>
+                      <option v-for="option in materialActionProcessNodeOptions" :key="option.node_id" :value="option.node_id">
+                        {{ option.label }}
+                      </option>
+                    </select>
+                  </td>
+                  <td class="px-3 py-2">
+                    <input v-model.trim="row.requirement_code" class="w-full rounded border px-2 py-1 font-mono text-xs" />
+                  </td>
+                  <td class="px-3 py-2">
+                    <input v-model.trim="row.requirement_name" class="w-full rounded border px-2 py-1" />
+                  </td>
+                  <td class="px-3 py-2">
+                    <input
+                      v-model.trim="row.material_key"
+                      class="w-full rounded border px-2 py-1 font-mono text-xs"
+                      :class="isMaterialActionMaterialContext ? 'bg-gray-50 text-gray-600' : ''"
+                      :readonly="isMaterialActionMaterialContext"
+                    />
+                  </td>
+                  <td class="px-3 py-2"><input v-model.trim="row.qty" class="w-full rounded border px-2 py-1" /></td>
+                  <td class="px-3 py-2"><input v-model.trim="row.uom_code" class="w-full rounded border px-2 py-1 font-mono text-xs" /></td>
+                  <td class="px-3 py-2">
+                    <select v-model="row.action_type" class="w-full rounded border bg-white px-2 py-1">
+                      <option v-for="option in materialActionTypeOptions" :key="option" :value="option">{{ formatMaterialActionType(option) }}</option>
+                    </select>
+                  </td>
+                  <td class="px-3 py-2">
+                    <select v-model="row.timing_mode" class="w-full rounded border bg-white px-2 py-1">
+                      <option v-for="option in materialTimingModeOptions" :key="option" :value="option">{{ formatMaterialTimingMode(option) }}</option>
+                    </select>
+                  </td>
+                  <td class="px-3 py-2"><input v-model.trim="row.timing_offset_sec" class="w-full rounded border px-2 py-1" /></td>
+                  <td class="px-3 py-2"><input v-model.trim="row.source_template_code" class="w-full rounded border px-2 py-1 font-mono text-xs" /></td>
+                  <td class="px-3 py-2"><input v-model.trim="row.source_field_code" class="w-full rounded border px-2 py-1 font-mono text-xs" /></td>
+                  <td class="px-3 py-2"><input v-model.trim="row.row_selector" class="w-full rounded border px-2 py-1" /></td>
+                  <td class="px-3 py-2">
+                    <select v-model="row.condition_type" class="w-full rounded border bg-white px-2 py-1">
+                      <option v-for="option in materialConditionTypeOptions" :key="option" :value="option">{{ formatMaterialConditionType(option) }}</option>
+                    </select>
+                  </td>
+                  <td class="px-3 py-2 text-center">
+                    <input v-model="row.operator_confirmation_required" type="checkbox" class="h-4 w-4" />
+                  </td>
+                  <td class="px-3 py-2 text-center">
+                    <input v-model="row.requires_reason" type="checkbox" class="h-4 w-4" />
+                  </td>
+                  <td class="px-3 py-2 text-right">
+                    <button
+                      type="button"
+                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-red-200 bg-white text-red-600 hover:bg-red-50"
+                      :title="t('common.delete')"
+                      :aria-label="t('common.delete')"
+                      @click="deleteMaterialActionRow(row.key)"
+                    >
+                      <Trash2 class="h-3.5 w-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else class="rounded-lg border border-gray-200 px-4 py-8 text-center text-sm text-gray-500">
+            {{ t('recipe.edit.noMaterialActions') }}
+          </div>
+          <p v-if="materialActionErrors.rows" class="mt-2 text-xs text-red-600">{{ materialActionErrors.rows }}</p>
+        </section>
+        <footer class="flex items-center justify-end gap-2 border-t bg-white px-4 py-3">
+          <button class="rounded border px-3 py-2 hover:bg-gray-100" @click="closeMaterialActionsModal">{{ t('common.cancel') }}</button>
+          <button class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700" @click="saveMaterialActions">{{ t('common.save') }}</button>
+        </footer>
+      </div>
+    </div>
+
     <div v-if="showOutputModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div class="w-full max-w-3xl rounded-xl border border-gray-200 bg-white shadow-lg">
         <header class="border-b px-4 py-3">
@@ -998,6 +1140,7 @@ import AdminLayout from '@/components/layout/AdminLayout.vue'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import RecipeProcessTreeNode from '@/views/Pages/components/RecipeProcessTreeNode.vue'
+import { ListChecks, Pencil, Trash2 } from 'lucide-vue-next'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import { normalizeBatchAttrDataType, validateBatchAttrField } from '@/lib/batchAttrValidation'
@@ -1025,6 +1168,9 @@ const DEFAULT_SCHEMA_KEY = 'recipe_body_v1'
 const PROCESS_TREE_SCHEMA_KEY = 'recipe_body_v2'
 const RECIPE_STATUSES = ['active', 'inactive'] as const
 const VERSION_STATUSES = ['draft', 'in_review', 'approved', 'obsolete', 'archived'] as const
+const MATERIAL_ACTION_TYPE_OPTIONS = ['none', 'consume', 'produce', 'adjust', 'sample', 'transfer']
+const MATERIAL_TIMING_MODE_OPTIONS = ['step_start', 'step_end', 'after_step_start', 'before_step_end', 'manual', 'after_observation']
+const MATERIAL_CONDITION_TYPE_OPTIONS = ['always', 'manual_decision', 'expression']
 
 type JsonObject = Record<string, unknown>
 type RecipeStatus = (typeof RECIPE_STATUSES)[number]
@@ -1304,6 +1450,38 @@ interface MaterialRowState {
   item: RecipeMaterialRequirement
 }
 
+interface MaterialActionRowState {
+  key: string
+  node_id: string
+  requirement_index: number | null
+  requirement_code: string
+  requirement_name: string
+  material_key: string
+  material_direction: 'input' | 'output'
+  qty: string
+  uom_code: string
+  action_type: string
+  timing_mode: string
+  timing_offset_sec: string
+  source_template_code: string
+  source_field_code: string
+  row_selector: string
+  condition_type: string
+  operator_confirmation_required: boolean
+  requires_reason: boolean
+  source_requirement?: JsonObject
+}
+
+type MaterialActionContext = 'process_node' | 'material'
+type MaterialActionMaterialContext = {
+  material_key: string
+  material_label: string
+  requirement_name: string
+  qty: string
+  uom_code: string
+  item: RecipeMaterialRequirement
+}
+
 type RecipeSectionKey = 'materials' | 'outputs' | 'flow' | 'quality' | 'documents'
 
 const route = useRoute()
@@ -1433,6 +1611,13 @@ const collapsedProcessNodeIds = ref<Set<string>>(new Set())
 const selectedProcessNodeId = ref<string | null>(null)
 const draggedProcessNodeId = ref<string | null>(null)
 const processTreeDropTarget = ref<ProcessTreeDropTarget | null>(null)
+
+const showMaterialActionsModal = ref(false)
+const materialActionsContext = ref<MaterialActionContext>('process_node')
+const materialActionsNodeId = ref<string | null>(null)
+const materialActionsMaterialContext = ref<MaterialActionMaterialContext | null>(null)
+const materialActionRows = ref<MaterialActionRowState[]>([])
+const materialActionErrors = reactive<Record<string, string>>({})
 
 const showProcessNodeModal = ref(false)
 const processNodeEditId = ref<string | null>(null)
@@ -1582,6 +1767,26 @@ const processTreeExecutableCount = computed(() => processTreeRows.value.filter((
 const selectedProcessNode = computed(() => selectedProcessNodeId.value ? findProcessNode(processTree.value, selectedProcessNodeId.value)?.node ?? null : null)
 const selectedProcessNodeCanHaveChildren = computed(() => Boolean(selectedProcessNode.value && selectedProcessNode.value.execution_mode !== 'executable'))
 const processTreeHeaderAddDisabled = computed(() => Boolean(selectedProcessNode.value && !selectedProcessNodeCanHaveChildren.value))
+const materialActionsNodeName = computed(() => {
+  if (!materialActionsNodeId.value) return ''
+  const node = findProcessNode(processTree.value, materialActionsNodeId.value)?.node
+  return node ? `${node.node_code} - ${node.node_name}` : ''
+})
+const isMaterialActionMaterialContext = computed(() => materialActionsContext.value === 'material')
+const materialActionsContextLabel = computed(() => (
+  materialActionsContext.value === 'material'
+    ? materialActionsMaterialContext.value?.material_label ?? ''
+    : materialActionsNodeName.value
+))
+const materialActionProcessNodeOptions = computed(() => processTreeRows.value
+  .filter((row) => row.node.execution_mode === 'executable')
+  .map((row) => ({
+    node_id: row.node.node_id,
+    label: `${row.node.node_code} - ${row.node.node_name}`,
+  })))
+const materialActionTypeOptions = computed(() => MATERIAL_ACTION_TYPE_OPTIONS)
+const materialTimingModeOptions = computed(() => MATERIAL_TIMING_MODE_OPTIONS)
+const materialConditionTypeOptions = computed(() => MATERIAL_CONDITION_TYPE_OPTIONS)
 const treePreviewWarnings = computed(() => Array.isArray(treePreview.value?.warnings) ? treePreview.value.warnings : [])
 const treePreviewErrors = computed(() => Array.isArray(treePreview.value?.errors) ? treePreview.value.errors : [])
 const processTreePreviewIssueMaps = computed(() => buildProcessTreePreviewIssueMaps())
@@ -1655,6 +1860,10 @@ function isJsonObject(value: unknown): value is JsonObject {
 
 function deepCloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
+}
+
+function asTrimmedString(value: unknown) {
+  return typeof value === 'string' ? value.trim() : ''
 }
 
 function createDefaultRecipeBody(schemaCode: string, industryType: string): RecipeBody {
@@ -1941,6 +2150,18 @@ function formatMaterialSection(value: MaterialSection) {
   return translateEnum('recipe.materialSections', value)
 }
 
+function materialPrimaryLabel(item: RecipeMaterialRequirement) {
+  return item.material_name || item.material_code || item.material_type || item.material_type_code || t('common.none')
+}
+
+function materialActionMaterialKey(item: RecipeMaterialRequirement) {
+  return item.material_code || item.material_type || item.material_type_code || item.material_name || ''
+}
+
+function materialTypeCodeLabel(item: RecipeMaterialRequirement) {
+  return item.material_type_code || item.material_type || t('common.none')
+}
+
 function displayMaterialTypeName(row: Pick<MaterialTypeRow, 'name' | 'code' | 'name_i18n'> | null) {
   if (!row) return ''
   const isJa = locale.value.toString().toLowerCase().startsWith('ja')
@@ -1952,6 +2173,18 @@ function displayMaterialTypeName(row: Pick<MaterialTypeRow, 'name' | 'code' | 'n
 
 function formatBasis(value: string) {
   return translateEnum('recipe.basis', value)
+}
+
+function formatMaterialActionType(value: string) {
+  return translateEnum('recipe.materialActionTypes', value)
+}
+
+function formatMaterialTimingMode(value: string) {
+  return translateEnum('recipe.materialTimingModes', value)
+}
+
+function formatMaterialConditionType(value: string) {
+  return translateEnum('recipe.materialConditionTypes', value)
 }
 
 function formatStepType(value: string) {
@@ -2574,6 +2807,17 @@ function buildMaterialAttrValues() {
   return Object.keys(values).length > 0 ? values : undefined
 }
 
+function openRecipePreview() {
+  if (!recipeHeader.value || !activeVersion.value) return
+  void router.push({
+    name: 'recipePreview',
+    params: {
+      recipeId: recipeHeader.value.id,
+      versionId: activeVersion.value.id,
+    },
+  })
+}
+
 async function openMaterialCreate(optional: boolean) {
   if (!recipeHeader.value || !activeVersion.value) return
   const saved = await persistRecipe(false)
@@ -2989,6 +3233,360 @@ function updateProcessTree(nextTree: RecipeProcessNode[]) {
   recipeBody.value.flow.process_tree = normalizeProcessTree(nextTree)
   syncProcessTreeCompatibility()
   treePreview.value = null
+}
+
+function resetMaterialActionErrors() {
+  Object.keys(materialActionErrors).forEach((key) => delete materialActionErrors[key])
+}
+
+function parseOptionalInteger(raw: string) {
+  if (!raw.trim()) return undefined
+  const parsed = Number(raw)
+  return Number.isInteger(parsed) ? parsed : null
+}
+
+function parseRequiredNonNegativeNumber(raw: string) {
+  if (!raw.trim()) return null
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+}
+
+function materialKeyForRequirement(requirement: JsonObject) {
+  return asTrimmedString(requirement.material_type)
+    || asTrimmedString(requirement.material_type_code)
+    || asTrimmedString(requirement.material_code)
+    || asTrimmedString(requirement.output_material_type)
+}
+
+function materialKeySetForItem(item: RecipeMaterialRequirement) {
+  return new Set([
+    item.material_code,
+    item.material_type,
+    item.material_type_code,
+    item.material_name,
+  ].map((value) => value?.trim()).filter((value): value is string => Boolean(value)))
+}
+
+function materialRequirementMatchesItem(requirement: JsonObject, item: RecipeMaterialRequirement) {
+  const keys = materialKeySetForItem(item)
+  if (keys.size === 0) return false
+  return [
+    asTrimmedString(requirement.material_type),
+    asTrimmedString(requirement.material_type_code),
+    asTrimmedString(requirement.material_code),
+    asTrimmedString(requirement.output_material_type),
+  ].some((value) => value && keys.has(value))
+}
+
+function defaultActionTypeForRequirement(requirement: JsonObject) {
+  if (asTrimmedString(requirement.output_material_type)) return 'produce'
+  return 'consume'
+}
+
+function defaultTimingModeForAction(actionType: string) {
+  return actionType === 'produce' ? 'step_end' : 'step_start'
+}
+
+function materialActionRowFromRequirement(requirement: JsonObject, index: number, nodeId = ''): MaterialActionRowState {
+  const execution = isJsonObject(requirement.execution) ? requirement.execution : {}
+  const timing = isJsonObject(execution.timing) ? execution.timing : {}
+  const condition = isJsonObject(execution.condition) ? execution.condition : {}
+  const defaultActionType = defaultActionTypeForRequirement(requirement)
+  const actionType = asTrimmedString(execution.action_type) || defaultActionType
+  const offsetSec = typeof timing.offset_sec === 'number' && Number.isFinite(timing.offset_sec) ? String(timing.offset_sec) : ''
+  return {
+    key: `${nodeId || 'node'}-${asTrimmedString(requirement.requirement_code) || `requirement-${index}`}-${index}`,
+    node_id: nodeId,
+    requirement_index: index,
+    requirement_code: asTrimmedString(requirement.requirement_code) || `REQUIREMENT_${index + 1}`,
+    requirement_name: asTrimmedString(requirement.requirement_name),
+    material_key: materialKeyForRequirement(requirement),
+    material_direction: asTrimmedString(requirement.output_material_type) ? 'output' : 'input',
+    qty: typeof requirement.qty === 'number' ? String(requirement.qty) : asTrimmedString(requirement.qty),
+    uom_code: asTrimmedString(requirement.uom_code),
+    action_type: actionType,
+    timing_mode: asTrimmedString(timing.mode) || defaultTimingModeForAction(actionType),
+    timing_offset_sec: offsetSec,
+    source_template_code: asTrimmedString(timing.source_template_code),
+    source_field_code: asTrimmedString(timing.source_field_code),
+    row_selector: asTrimmedString(timing.row_selector),
+    condition_type: asTrimmedString(condition.type) || 'always',
+    operator_confirmation_required: typeof execution.operator_confirmation_required === 'boolean'
+      ? execution.operator_confirmation_required
+      : true,
+    requires_reason: typeof execution.requires_reason === 'boolean'
+      ? execution.requires_reason
+      : false,
+    source_requirement: deepCloneJson(requirement),
+  }
+}
+
+function nextMaterialActionRequirementCode() {
+  const used = new Set(materialActionRows.value.map((row) => row.requirement_code.trim()).filter(Boolean))
+  let index = materialActionRows.value.length + 1
+  let code = `MATERIAL_ACTION_${index}`
+  while (used.has(code)) {
+    index += 1
+    code = `MATERIAL_ACTION_${index}`
+  }
+  return code
+}
+
+function addMaterialActionRow() {
+  const actionType = 'consume'
+  const materialContext = materialActionsMaterialContext.value
+  const defaultNodeId = materialActionsContext.value === 'material'
+    ? materialActionProcessNodeOptions.value[0]?.node_id ?? ''
+    : materialActionsNodeId.value ?? ''
+  materialActionRows.value.push({
+    key: `new-material-action-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    node_id: defaultNodeId,
+    requirement_index: null,
+    requirement_code: nextMaterialActionRequirementCode(),
+    requirement_name: materialContext?.requirement_name ?? '',
+    material_key: materialContext?.material_key ?? '',
+    material_direction: 'input',
+    qty: materialContext?.qty ?? '0',
+    uom_code: materialContext?.uom_code ?? 'g',
+    action_type: actionType,
+    timing_mode: defaultTimingModeForAction(actionType),
+    timing_offset_sec: '',
+    source_template_code: '',
+    source_field_code: '',
+    row_selector: '',
+    condition_type: 'always',
+    operator_confirmation_required: true,
+    requires_reason: false,
+  })
+}
+
+function deleteMaterialActionRow(key: string) {
+  materialActionRows.value = materialActionRows.value.filter((row) => row.key !== key)
+}
+
+function assignOptionalJsonString(target: JsonObject, key: string, raw: string) {
+  const value = raw.trim()
+  if (value) target[key] = value
+  else delete target[key]
+}
+
+function buildMaterialActionExecution(row: MaterialActionRowState, requirement: JsonObject) {
+  const offsetSec = parseOptionalInteger(row.timing_offset_sec)
+  if (offsetSec === null || (offsetSec !== undefined && offsetSec < 0)) {
+    materialActionErrors.rows = t('recipe.itemEditor.materialTimingOffsetInvalid')
+    return null
+  }
+  const sourceExecution = isJsonObject(requirement.execution) ? deepCloneJson(requirement.execution) : {}
+  const sourceTiming = isJsonObject(sourceExecution.timing) ? deepCloneJson(sourceExecution.timing) : {}
+  const sourceCondition = isJsonObject(sourceExecution.condition) ? deepCloneJson(sourceExecution.condition) : {}
+  const timing: JsonObject = {
+    ...sourceTiming,
+    mode: row.timing_mode || defaultTimingModeForAction(row.action_type),
+  }
+  if (offsetSec === undefined) delete timing.offset_sec
+  else timing.offset_sec = offsetSec
+  assignOptionalJsonString(timing, 'source_template_code', row.source_template_code)
+  assignOptionalJsonString(timing, 'source_field_code', row.source_field_code)
+  assignOptionalJsonString(timing, 'row_selector', row.row_selector)
+
+  return {
+    ...sourceExecution,
+    action_type: row.action_type || defaultActionTypeForRequirement(requirement),
+    timing,
+    condition: {
+      ...sourceCondition,
+      type: row.condition_type || 'always',
+    },
+    operator_confirmation_required: row.operator_confirmation_required,
+    requires_reason: row.requires_reason,
+  }
+}
+
+function buildMaterialRequirementFromActionRow(row: MaterialActionRowState, index: number) {
+  const requirementCode = row.requirement_code.trim()
+  const materialKey = row.material_key.trim()
+  const uomCode = row.uom_code.trim()
+  const qty = parseRequiredNonNegativeNumber(row.qty)
+
+  if (!requirementCode) {
+    materialActionErrors.rows = t('recipe.edit.requirementCodeRequired')
+    return null
+  }
+  if (!materialKey) {
+    materialActionErrors.rows = t('recipe.edit.materialActionMaterialRequired')
+    return null
+  }
+  if (qty === null) {
+    materialActionErrors.rows = t('recipe.edit.quantityNonNegative')
+    return null
+  }
+  if (!uomCode) {
+    materialActionErrors.rows = t('recipe.edit.uomCodeRequired')
+    return null
+  }
+
+  const source = isJsonObject(row.source_requirement) ? deepCloneJson(row.source_requirement) : {}
+  const execution = buildMaterialActionExecution(row, source)
+  if (!execution) return null
+
+  const requirement: JsonObject = {
+    ...source,
+    requirement_code: requirementCode,
+    requirement_name: row.requirement_name.trim() || undefined,
+    sequence: typeof source.sequence === 'number' ? source.sequence : (index + 1) * 10,
+    qty,
+    uom_code: uomCode,
+    basis: asTrimmedString(source.basis) || 'per_batch',
+    attributes: Array.isArray(source.attributes) ? deepCloneJson(source.attributes) : [],
+    planning: isJsonObject(source.planning) ? deepCloneJson(source.planning) : {
+      required: false,
+      reservation_mode: execution.action_type === 'produce' ? 'none' : 'planned',
+    },
+    execution,
+  }
+
+  const direction = row.material_direction === 'output' || execution.action_type === 'produce' ? 'output' : 'input'
+  if (direction === 'output') {
+    delete requirement.material_type
+    delete requirement.material_type_code
+    requirement.output_material_type = materialKey
+  } else {
+    delete requirement.output_material_type
+    requirement.material_type = materialKey
+    requirement.material_type_code = asTrimmedString(source.material_type_code) || materialKey
+  }
+
+  return requirement
+}
+
+function validateMaterialActionRows() {
+  const seen = new Set<string>()
+  for (const row of materialActionRows.value) {
+    if (materialActionsContext.value === 'material' && !row.node_id) {
+      materialActionErrors.rows = t('recipe.edit.processNodeRequired')
+      return false
+    }
+    const code = row.requirement_code.trim()
+    if (!code) {
+      materialActionErrors.rows = t('recipe.edit.requirementCodeRequired')
+      return false
+    }
+    const uniqueKey = materialActionsContext.value === 'material' ? `${row.node_id}:${code}` : code
+    if (seen.has(uniqueKey)) {
+      materialActionErrors.rows = t('recipe.edit.requirementCodeDuplicate')
+      return false
+    }
+    seen.add(uniqueKey)
+  }
+  return true
+}
+
+function closeMaterialActionsModal() {
+  showMaterialActionsModal.value = false
+  materialActionsContext.value = 'process_node'
+  materialActionsNodeId.value = null
+  materialActionsMaterialContext.value = null
+  materialActionRows.value = []
+  resetMaterialActionErrors()
+}
+
+function openMaterialActionsForMaterial(row: MaterialRowState) {
+  if (!isProcessTreeVersion.value) return
+  const materialKey = materialActionMaterialKey(row.item)
+  materialActionsContext.value = 'material'
+  materialActionsNodeId.value = null
+  materialActionsMaterialContext.value = {
+    material_key: materialKey,
+    material_label: materialPrimaryLabel(row.item),
+    requirement_name: materialPrimaryLabel(row.item),
+    qty: String(row.item.qty ?? 0),
+    uom_code: row.item.uom_code || 'g',
+    item: row.item,
+  }
+
+  const rows: MaterialActionRowState[] = []
+  for (const treeRow of processTreeRows.value) {
+    if (treeRow.node.execution_mode !== 'executable') continue
+    const requirements = Array.isArray(treeRow.node.material_requirements)
+      ? treeRow.node.material_requirements.filter(isJsonObject)
+      : []
+    requirements.forEach((requirement, index) => {
+      if (materialRequirementMatchesItem(requirement, row.item)) {
+        rows.push(materialActionRowFromRequirement(requirement, index, treeRow.node.node_id))
+      }
+    })
+  }
+  materialActionRows.value = rows
+  resetMaterialActionErrors()
+  showMaterialActionsModal.value = true
+}
+
+function saveMaterialActionsForProcessNode() {
+  if (!materialActionsNodeId.value) return
+  resetMaterialActionErrors()
+  const found = findProcessNode(processTree.value, materialActionsNodeId.value)
+  if (!found) {
+    materialActionErrors.rows = t('recipe.edit.processNodeNotFound')
+    return
+  }
+  if (!validateMaterialActionRows()) return
+
+  const requirements: JsonObject[] = []
+  for (const [index, row] of materialActionRows.value.entries()) {
+    const requirement = buildMaterialRequirementFromActionRow(row, index)
+    if (!requirement) return
+    requirements.push(requirement)
+  }
+
+  updateProcessTree(replaceProcessNode(processTree.value, materialActionsNodeId.value, {
+    ...found.node,
+    material_requirements: requirements,
+  }))
+  closeMaterialActionsModal()
+}
+
+function saveMaterialActionsForMaterial() {
+  const materialContext = materialActionsMaterialContext.value
+  if (!materialContext) return
+  resetMaterialActionErrors()
+  if (!validateMaterialActionRows()) return
+
+  const requirementsByNodeId = new Map<string, JsonObject[]>()
+  for (const [index, row] of materialActionRows.value.entries()) {
+    row.material_key = materialContext.material_key
+    const requirement = buildMaterialRequirementFromActionRow(row, index)
+    if (!requirement) return
+    const list = requirementsByNodeId.get(row.node_id) ?? []
+    list.push(requirement)
+    requirementsByNodeId.set(row.node_id, list)
+  }
+
+  let nextTree = processTree.value
+  for (const treeRow of processTreeRows.value) {
+    if (treeRow.node.execution_mode !== 'executable') continue
+    const currentRequirements = Array.isArray(treeRow.node.material_requirements)
+      ? treeRow.node.material_requirements.filter(isJsonObject)
+      : []
+    const retainedRequirements = currentRequirements.filter((requirement) => !materialRequirementMatchesItem(requirement, materialContext.item))
+    const nextRequirements = requirementsByNodeId.get(treeRow.node.node_id) ?? []
+    if (retainedRequirements.length !== currentRequirements.length || nextRequirements.length > 0) {
+      nextTree = replaceProcessNode(nextTree, treeRow.node.node_id, {
+        ...treeRow.node,
+        material_requirements: [...retainedRequirements, ...nextRequirements],
+      })
+    }
+  }
+
+  updateProcessTree(nextTree)
+  closeMaterialActionsModal()
+}
+
+function saveMaterialActions() {
+  if (materialActionsContext.value === 'material') {
+    saveMaterialActionsForMaterial()
+    return
+  }
+  saveMaterialActionsForProcessNode()
 }
 
 function formatPreviewMessage(value: unknown) {

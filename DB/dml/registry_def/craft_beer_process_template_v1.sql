@@ -34,7 +34,70 @@ values (
       "industry_type": "craft_beer"
     },
     "quality": {
-      "target_metrics": []
+      "target_metrics": [
+        {
+          "metric_code": "FIRST_WORT",
+          "label": "1st wort",
+          "data_type": "number",
+          "target": null,
+          "uom_code": "P",
+          "required": false
+        },
+        {
+          "metric_code": "OG",
+          "label": "Original gravity",
+          "data_type": "number",
+          "target": null,
+          "uom_code": "P",
+          "required": false
+        },
+        {
+          "metric_code": "FG",
+          "label": "Final gravity",
+          "data_type": "number",
+          "target": null,
+          "uom_code": "P",
+          "required": false
+        },
+        {
+          "metric_code": "SRM",
+          "label": "Color",
+          "data_type": "number",
+          "target": null,
+          "uom_code": "SRM",
+          "required": false
+        },
+        {
+          "metric_code": "IBU",
+          "label": "Bitterness",
+          "data_type": "number",
+          "target": null,
+          "uom_code": "IBU",
+          "required": false
+        },
+        {
+          "metric_code": "ABV",
+          "label": "Alcohol by volume",
+          "data_type": "number",
+          "target": null,
+          "uom_code": "%",
+          "required": false
+        },
+        {
+          "metric_code": "GV",
+          "label": "GV",
+          "data_type": "number",
+          "target": null,
+          "required": false
+        },
+        {
+          "metric_code": "MALT_WATER_RATIO",
+          "label": "Malt : Water",
+          "data_type": "number",
+          "target": null,
+          "required": false
+        }
+      ]
     }
   },
   "definitions": {

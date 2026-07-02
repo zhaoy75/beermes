@@ -7,9 +7,24 @@
         <header class="flex flex-col gap-2 border-b px-4 py-2 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 id="recipeEditHeader" class="text-base font-semibold text-gray-900">{{ t('recipe.edit.headerTitle') }}</h2>
-            <p class="text-xs text-gray-500">{{ t('recipe.edit.headerSubtitle') }}</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <span v-if="!isSectionExpanded('header')" class="text-xs text-amber-700">{{ t('recipe.edit.sectionFolded') }}</span>
+            <label class="inline-flex items-center gap-2 text-sm text-gray-600">
+              <span>{{ t('recipe.edit.sectionDisplay') }}</span>
+              <button
+                type="button"
+                role="switch"
+                class="relative inline-flex h-6 w-11 items-center rounded-full transition"
+                :aria-checked="isSectionExpanded('header')"
+                :title="isSectionExpanded('header') ? t('recipe.edit.hideSection') : t('recipe.edit.showSection')"
+                :class="isSectionExpanded('header') ? 'bg-blue-600' : 'bg-gray-300'"
+                @click="toggleSectionExpanded('header')"
+              >
+                <span class="inline-block h-5 w-5 transform rounded-full bg-white transition" :class="isSectionExpanded('header') ? 'translate-x-5' : 'translate-x-1'" />
+              </button>
+              <span class="min-w-[2.5rem] text-xs font-medium">{{ isSectionExpanded('header') ? t('recipe.edit.sectionOn') : t('recipe.edit.sectionOff') }}</span>
+            </label>
             <button class="rounded border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100" :disabled="loadingPage" @click="loadRecipeContext">
               {{ t('common.refresh') }}
             </button>
@@ -28,7 +43,7 @@
           </div>
         </header>
 
-        <div class="grid grid-cols-1 gap-3 p-3 lg:grid-cols-[2fr_1fr]">
+        <div v-show="isSectionExpanded('header')" class="grid grid-cols-1 gap-3 p-3 lg:grid-cols-[2fr_1fr]">
           <form class="grid grid-cols-1 gap-x-3 gap-y-2 md:grid-cols-2" @submit.prevent>
             <div>
               <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.recipeCode') }}<span class="text-red-600">*</span></label>
@@ -43,10 +58,6 @@
             <div>
               <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.recipeCategory') }}</label>
               <input v-model.trim="headerForm.recipe_category" class="h-[34px] w-full rounded border px-2.5 text-sm" />
-            </div>
-            <div>
-              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.industryType') }}</label>
-              <input v-model.trim="headerForm.industry_type" class="h-[34px] w-full rounded border px-2.5 text-sm" />
             </div>
             <div>
               <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.recipeStatus') }}</label>
@@ -65,11 +76,6 @@
             <div>
               <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.versionLabel') }}</label>
               <input v-model.trim="versionForm.version_label" class="h-[34px] w-full rounded border px-2.5 text-sm" />
-            </div>
-            <div>
-              <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.schemaCode') }}<span class="text-red-600">*</span></label>
-              <input v-model.trim="versionForm.schema_code" class="h-[34px] w-full rounded border px-2.5 font-mono text-xs" />
-              <p v-if="versionErrors.schema_code" class="mt-1 text-xs text-red-600">{{ versionErrors.schema_code }}</p>
             </div>
             <div>
               <label class="mb-0.5 block text-xs text-gray-600">{{ t('recipe.edit.versionStatus') }}</label>
@@ -143,11 +149,96 @@
         </div>
       </section>
 
+      <section v-if="showTargetMetricsSection" class="rounded-lg border border-gray-200 bg-white shadow" aria-labelledby="targetMetricsHeading">
+        <header class="flex flex-col gap-2 border-b px-4 py-2 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h2 id="targetMetricsHeading" class="text-base font-semibold text-gray-900">{{ t('recipe.edit.targetMetrics') }}</h2>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span v-if="!isSectionExpanded('targetMetrics')" class="text-xs text-amber-700">{{ t('recipe.edit.sectionFolded') }}</span>
+            <label class="inline-flex items-center gap-2 text-sm text-gray-600">
+              <span>{{ t('recipe.edit.sectionDisplay') }}</span>
+              <button
+                type="button"
+                role="switch"
+                class="relative inline-flex h-6 w-11 items-center rounded-full transition"
+                :aria-checked="isSectionExpanded('targetMetrics')"
+                :title="isSectionExpanded('targetMetrics') ? t('recipe.edit.hideSection') : t('recipe.edit.showSection')"
+                :class="isSectionExpanded('targetMetrics') ? 'bg-blue-600' : 'bg-gray-300'"
+                @click="toggleSectionExpanded('targetMetrics')"
+              >
+                <span class="inline-block h-5 w-5 transform rounded-full bg-white transition" :class="isSectionExpanded('targetMetrics') ? 'translate-x-5' : 'translate-x-1'" />
+              </button>
+              <span class="min-w-[2.5rem] text-xs font-medium">{{ isSectionExpanded('targetMetrics') ? t('recipe.edit.sectionOn') : t('recipe.edit.sectionOff') }}</span>
+            </label>
+            <button v-if="isSectionExpanded('targetMetrics')" type="button" class="rounded border border-dashed px-3 py-1.5 text-xs hover:bg-gray-50" @click="addTargetMetricRow">
+              {{ t('recipe.edit.addMetric') }}
+            </button>
+          </div>
+        </header>
+        <div v-show="isSectionExpanded('targetMetrics')" class="p-4">
+          <div class="overflow-x-auto rounded border border-gray-200">
+            <table class="min-w-[920px] divide-y divide-gray-200 text-xs">
+              <thead class="bg-gray-50 text-left uppercase text-gray-500">
+                <tr>
+                  <th class="px-2 py-2">{{ t('recipe.edit.code') }}</th>
+                  <th class="px-2 py-2">{{ t('recipe.edit.metricName') }}</th>
+                  <th class="px-2 py-2">{{ t('recipe.edit.dataType') }}</th>
+                  <th class="px-2 py-2">{{ t('recipe.edit.target') }}</th>
+                  <th class="px-2 py-2">{{ t('recipe.edit.minValue') }}</th>
+                  <th class="px-2 py-2">{{ t('recipe.edit.maxValue') }}</th>
+                  <th class="px-2 py-2">{{ t('recipe.edit.unit') }}</th>
+                  <th class="px-2 py-2">{{ t('recipe.edit.requiredFlag') }}</th>
+                  <th class="px-2 py-2 text-right">{{ t('common.actions') }}</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-100">
+                <tr v-for="row in targetMetricRows" :key="row.key">
+                  <td class="px-2 py-1.5">
+                    <span v-if="row.identity_locked" class="block rounded bg-gray-50 px-2 py-1 font-mono text-gray-700">{{ row.metric_code || t('common.none') }}</span>
+                    <input v-else v-model.trim="row.metric_code" class="w-full rounded border px-2 py-1 font-mono" />
+                  </td>
+                  <td class="px-2 py-1.5">
+                    <span v-if="row.identity_locked" class="block rounded bg-gray-50 px-2 py-1 text-gray-700">{{ row.label || t('common.none') }}</span>
+                    <input v-else v-model.trim="row.label" class="w-full rounded border px-2 py-1" />
+                  </td>
+                  <td class="px-2 py-1.5">
+                    <select v-model="row.data_type" class="w-full rounded border bg-white px-2 py-1">
+                      <option v-for="option in targetMetricDataTypeOptions" :key="option" :value="option">{{ option }}</option>
+                    </select>
+                  </td>
+                  <td class="px-2 py-1.5"><input v-model.trim="row.target" class="w-full rounded border px-2 py-1" /></td>
+                  <td class="px-2 py-1.5"><input v-model.trim="row.min" class="w-full rounded border px-2 py-1" /></td>
+                  <td class="px-2 py-1.5"><input v-model.trim="row.max" class="w-full rounded border px-2 py-1" /></td>
+                  <td class="px-2 py-1.5"><input v-model.trim="row.uom_code" class="w-full rounded border px-2 py-1 font-mono" /></td>
+                  <td class="px-2 py-1.5 text-center"><input v-model="row.required" type="checkbox" class="h-4 w-4" /></td>
+                  <td class="px-2 py-1.5 text-right">
+                    <button
+                      v-if="!row.identity_locked"
+                      type="button"
+                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-red-200 bg-white text-red-600 hover:bg-red-50"
+                      :title="t('common.delete')"
+                      :aria-label="t('common.delete')"
+                      @click="deleteTargetMetricRow(row.key)"
+                    >
+                      <Trash2 class="h-3.5 w-3.5" />
+                    </button>
+                  </td>
+                </tr>
+                <tr v-if="targetMetricRows.length === 0">
+                  <td colspan="9" class="px-3 py-6 text-center text-sm text-gray-500">{{ t('common.noData') }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-if="targetMetricErrors.rows" class="mt-2 text-xs text-red-600">{{ targetMetricErrors.rows }}</p>
+        </div>
+      </section>
+
       <section v-if="showMaterialsSection" class="rounded-lg border border-gray-200 bg-white shadow" aria-labelledby="materialsHeading">
         <header class="flex flex-col gap-2 border-b px-4 py-2 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 id="materialsHeading" class="text-base font-semibold text-gray-900">{{ t('recipe.schemaSections.materials') }}</h2>
-            <p class="text-xs text-gray-500">{{ t('recipe.edit.materialsStoredIn') }}</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span v-if="!isSectionExpanded('materials')" class="text-xs text-amber-700">{{ t('recipe.edit.sectionFolded') }}</span>
@@ -452,7 +543,6 @@
         <header class="flex flex-col gap-2 border-b px-4 py-2 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 id="outputsHeading" class="text-base font-semibold text-gray-900">{{ t('recipe.schemaSections.outputs') }}</h2>
-            <p class="text-xs text-gray-500">{{ t('recipe.edit.outputsStoredIn') }}</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span v-if="!isSectionExpanded('outputs')" class="text-xs text-amber-700">{{ t('recipe.edit.sectionFolded') }}</span>
@@ -678,7 +768,6 @@
         <header class="flex flex-col gap-2 border-b px-4 py-2 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 id="qualityHeading" class="text-base font-semibold text-gray-900">{{ t('recipe.schemaSections.quality') }}</h2>
-            <p class="text-xs text-gray-500">{{ t('recipe.edit.qualityStoredIn') }}</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span v-if="!isSectionExpanded('quality')" class="text-xs text-amber-700">{{ t('recipe.edit.sectionFolded') }}</span>
@@ -729,17 +818,11 @@
               </tbody>
             </table>
           </div>
-          <div class="space-y-4">
-            <div class="rounded-lg border border-gray-200 p-4">
-              <label class="mb-2 block text-sm font-medium text-gray-700">{{ t('recipe.edit.targetMetrics') }}</label>
-              <textarea v-model="targetMetricsText" rows="10" class="w-full rounded border px-3 py-2 font-mono text-xs"></textarea>
-            </div>
-            <div class="rounded-lg border border-gray-200 p-4">
-              <label class="mb-2 block text-sm font-medium text-gray-700">{{ t('recipe.edit.releaseCriteria') }}</label>
-              <textarea v-model="releaseCriteriaText" rows="10" class="w-full rounded border px-3 py-2 font-mono text-xs"></textarea>
-              <div class="mt-3 flex justify-end">
-                <button class="rounded border px-3 py-2 text-sm hover:bg-gray-100" @click="applyReleaseCriteria">{{ t('recipe.edit.applyQualityJson') }}</button>
-              </div>
+          <div class="rounded-lg border border-gray-200 p-4">
+            <label class="mb-2 block text-sm font-medium text-gray-700">{{ t('recipe.edit.releaseCriteria') }}</label>
+            <textarea v-model="releaseCriteriaText" rows="10" class="w-full rounded border px-3 py-2 font-mono text-xs"></textarea>
+            <div class="mt-3 flex justify-end">
+              <button class="rounded border px-3 py-2 text-sm hover:bg-gray-100" @click="applyReleaseCriteria">{{ t('recipe.edit.applyQualityJson') }}</button>
             </div>
           </div>
         </div>
@@ -749,7 +832,6 @@
         <header class="flex flex-col gap-2 border-b px-4 py-2 md:flex-row md:items-center md:justify-between">
           <div>
             <h2 id="documentsHeading" class="text-base font-semibold text-gray-900">{{ t('recipe.schemaSections.documents') }}</h2>
-            <p class="text-xs text-gray-500">{{ t('recipe.edit.documentsStoredIn') }}</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span v-if="!isSectionExpanded('documents')" class="text-xs text-amber-700">{{ t('recipe.edit.sectionFolded') }}</span>
@@ -1171,6 +1253,8 @@ const VERSION_STATUSES = ['draft', 'in_review', 'approved', 'obsolete', 'archive
 const MATERIAL_ACTION_TYPE_OPTIONS = ['none', 'consume', 'produce', 'adjust', 'sample', 'transfer']
 const MATERIAL_TIMING_MODE_OPTIONS = ['step_start', 'step_end', 'after_step_start', 'before_step_end', 'manual', 'after_observation']
 const MATERIAL_CONDITION_TYPE_OPTIONS = ['always', 'manual_decision', 'expression']
+const TARGET_METRIC_DATA_TYPE_OPTIONS = ['number', 'text', 'bool', 'date', 'time', 'timestamp', 'select', 'json']
+const TEMPLATE_TARGET_METRIC_CODES = new Set(['FIRST_WORT', 'OG', 'FG', 'SRM', 'IBU', 'ABV', 'GV', 'MALT_WATER_RATIO'])
 
 type JsonObject = Record<string, unknown>
 type RecipeStatus = (typeof RECIPE_STATUSES)[number]
@@ -1385,6 +1469,21 @@ interface RecipeTargetMetric extends JsonObject {
   max?: number
   uom_code?: string
   required?: boolean
+  identity_locked?: boolean
+}
+
+interface TargetMetricRowState {
+  key: string
+  metric_code: string
+  label: string
+  data_type: string
+  target: string
+  min: string
+  max: string
+  uom_code: string
+  required: boolean
+  identity_locked: boolean
+  source_metric?: JsonObject
 }
 
 interface RecipeFlowStep {
@@ -1482,7 +1581,7 @@ type MaterialActionMaterialContext = {
   item: RecipeMaterialRequirement
 }
 
-type RecipeSectionKey = 'materials' | 'outputs' | 'flow' | 'quality' | 'documents'
+type RecipeSectionKey = 'header' | 'targetMetrics' | 'materials' | 'outputs' | 'flow' | 'quality' | 'documents'
 
 const route = useRoute()
 const router = useRouter()
@@ -1516,9 +1615,11 @@ const schemaMeta = reactive({
 })
 const recipeSchema = ref<JsonObject | null>(null)
 const sectionVisibility = reactive<Record<RecipeSectionKey, boolean>>({
+  header: true,
+  targetMetrics: true,
   materials: true,
   outputs: true,
-  flow: true,
+  flow: false,
   quality: true,
   documents: true,
 })
@@ -1604,7 +1705,8 @@ const documentForm = reactive({
 const documentErrors = reactive<Record<string, string>>({})
 
 const releaseCriteriaText = ref('{}')
-const targetMetricsText = ref('[]')
+const targetMetricRows = ref<TargetMetricRowState[]>([])
+const targetMetricErrors = reactive<Record<string, string>>({})
 const treePreviewLoading = ref(false)
 const treePreview = ref<JsonObject | null>(null)
 const collapsedProcessNodeIds = ref<Set<string>>(new Set())
@@ -1787,6 +1889,7 @@ const materialActionProcessNodeOptions = computed(() => processTreeRows.value
 const materialActionTypeOptions = computed(() => MATERIAL_ACTION_TYPE_OPTIONS)
 const materialTimingModeOptions = computed(() => MATERIAL_TIMING_MODE_OPTIONS)
 const materialConditionTypeOptions = computed(() => MATERIAL_CONDITION_TYPE_OPTIONS)
+const targetMetricDataTypeOptions = computed(() => TARGET_METRIC_DATA_TYPE_OPTIONS)
 const treePreviewWarnings = computed(() => Array.isArray(treePreview.value?.warnings) ? treePreview.value.warnings : [])
 const treePreviewErrors = computed(() => Array.isArray(treePreview.value?.errors) ? treePreview.value.errors : [])
 const processTreePreviewIssueMaps = computed(() => buildProcessTreePreviewIssueMaps())
@@ -1820,7 +1923,8 @@ const usesSchemaStepOptions = computed(() => schemaStepTypes.value.length > 0)
 const showMaterialsSection = computed(() => !recipeSchema.value || schemaHasSection(recipeSchema.value, 'materials'))
 const showOutputsSection = computed(() => isDefaultRecipeBodySchema.value || !recipeSchema.value || schemaHasSection(recipeSchema.value, 'outputs') || primaryOutputs.value.length > 0 || coProductOutputs.value.length > 0 || wasteOutputs.value.length > 0)
 const showFlowSection = computed(() => !recipeSchema.value || schemaHasSection(recipeSchema.value, 'flow'))
-const showQualitySection = computed(() => isDefaultRecipeBodySchema.value || !recipeSchema.value || schemaHasSection(recipeSchema.value, 'quality') || targetMetrics.value.length > 0 || globalQualityChecks.value.length > 0 || Object.keys(recipeBody.value.quality.release_criteria ?? {}).length > 0)
+const showTargetMetricsSection = computed(() => isDefaultRecipeBodySchema.value || !recipeSchema.value || schemaHasSection(recipeSchema.value, 'quality') || targetMetrics.value.length > 0)
+const showQualitySection = computed(() => isDefaultRecipeBodySchema.value || !recipeSchema.value || schemaHasSection(recipeSchema.value, 'quality') || globalQualityChecks.value.length > 0 || Object.keys(recipeBody.value.quality.release_criteria ?? {}).length > 0)
 const showDocumentsSection = computed(() => isDefaultRecipeBodySchema.value || !recipeSchema.value || schemaHasSection(recipeSchema.value, 'documents') || documentRows.value.length > 0)
 const schemaSectionBadges = computed(() => [
   { key: 'materials', label: formatSchemaSection('materials'), enabled: showMaterialsSection.value },
@@ -1832,6 +1936,10 @@ const schemaSectionBadges = computed(() => [
 
 function isSectionAvailable(section: RecipeSectionKey) {
   switch (section) {
+    case 'header':
+      return true
+    case 'targetMetrics':
+      return showTargetMetricsSection.value
     case 'materials':
       return showMaterialsSection.value
     case 'outputs':
@@ -2207,15 +2315,117 @@ function parseJsonObjectText(text: string, errorMessage: string): JsonObject {
   }
 }
 
-function parseJsonArrayText(text: string, errorMessage: string): unknown[] {
-  const trimmed = text.trim()
-  if (!trimmed) return []
-  try {
-    const parsed: unknown = JSON.parse(trimmed)
-    if (!Array.isArray(parsed)) throw new Error(errorMessage)
+function resetTargetMetricErrors() {
+  Object.keys(targetMetricErrors).forEach((key) => delete targetMetricErrors[key])
+}
+
+function optionalNumberText(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : ''
+}
+
+function metricTargetText(metric: RecipeTargetMetric) {
+  if (metric.target === null || metric.target === undefined) return ''
+  if (typeof metric.target === 'object') return JSON.stringify(metric.target)
+  return String(metric.target)
+}
+
+function isTemplateTargetMetric(metric: RecipeTargetMetric) {
+  return metric.identity_locked === true || TEMPLATE_TARGET_METRIC_CODES.has(metric.metric_code)
+}
+
+function targetMetricRowFromMetric(metric: RecipeTargetMetric, index: number): TargetMetricRowState {
+  return {
+    key: `${metric.metric_code || 'metric'}-${index}`,
+    metric_code: metric.metric_code,
+    label: metric.label ?? '',
+    data_type: metric.data_type ?? 'number',
+    target: metricTargetText(metric),
+    min: optionalNumberText(metric.min),
+    max: optionalNumberText(metric.max),
+    uom_code: metric.uom_code ?? '',
+    required: Boolean(metric.required),
+    identity_locked: isTemplateTargetMetric(metric),
+    source_metric: deepCloneJson(metric),
+  }
+}
+
+function syncTargetMetricRowsFromBody() {
+  targetMetricRows.value = recipeBody.value.quality.target_metrics.map((metric, index) => targetMetricRowFromMetric(metric, index))
+  resetTargetMetricErrors()
+}
+
+function parseOptionalNumberField(raw: string, errorMessage: string) {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const parsed = Number(trimmed)
+  if (!Number.isFinite(parsed)) throw new Error(errorMessage)
+  return parsed
+}
+
+function parseTargetMetricTarget(row: TargetMetricRowState) {
+  const trimmed = row.target.trim()
+  if (!trimmed) return null
+  if (row.data_type === 'number') {
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed)) throw new Error(t('recipe.edit.targetMetricNumberInvalid'))
     return parsed
-  } catch {
-    throw new Error(errorMessage)
+  }
+  if (row.data_type === 'bool') return ['true', '1', 'yes', 'on'].includes(trimmed.toLowerCase())
+  if (row.data_type === 'json') {
+    try {
+      return JSON.parse(trimmed) as unknown
+    } catch {
+      throw new Error(t('recipe.edit.targetMetricJsonInvalid'))
+    }
+  }
+  return trimmed
+}
+
+function buildTargetMetricFromRow(row: TargetMetricRowState): RecipeTargetMetric {
+  const metricCode = row.metric_code.trim()
+  if (!metricCode) throw new Error(t('recipe.edit.targetMetricCodeRequired'))
+  const source = isJsonObject(row.source_metric) ? deepCloneJson(row.source_metric) : {}
+  const metric: RecipeTargetMetric = {
+    ...source,
+    metric_code: metricCode,
+    data_type: row.data_type || 'number',
+    target: parseTargetMetricTarget(row),
+    required: row.required,
+  }
+  if (row.identity_locked) metric.identity_locked = true
+  else delete metric.identity_locked
+  const label = row.label.trim()
+  const uomCode = row.uom_code.trim()
+  if (label) metric.label = label
+  else delete metric.label
+  if (uomCode) metric.uom_code = uomCode
+  else delete metric.uom_code
+
+  const min = parseOptionalNumberField(row.min, t('recipe.edit.targetMetricNumberInvalid'))
+  const max = parseOptionalNumberField(row.max, t('recipe.edit.targetMetricNumberInvalid'))
+  if (min === undefined) delete metric.min
+  else metric.min = min
+  if (max === undefined) delete metric.max
+  else metric.max = max
+  return metric
+}
+
+function syncTargetMetricsFromRows() {
+  resetTargetMetricErrors()
+  try {
+    const seen = new Set<string>()
+    const metrics: RecipeTargetMetric[] = []
+    for (const row of targetMetricRows.value) {
+      const metric = buildTargetMetricFromRow(row)
+      if (seen.has(metric.metric_code)) throw new Error(t('recipe.edit.targetMetricDuplicate'))
+      seen.add(metric.metric_code)
+      metrics.push(metric)
+    }
+    recipeBody.value.quality.target_metrics = metrics
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    targetMetricErrors.rows = message
+    throw error
   }
 }
 
@@ -2427,7 +2637,7 @@ function applyRecipeVersion(row: RecipeVersionRow) {
   versionForm.effective_to = toDateTimeLocal(row.effective_to)
   versionForm.change_summary = row.change_summary ?? ''
   recipeBody.value = normalizeRecipeBody(row.recipe_body_json, headerForm.industry_type, versionForm.schema_code)
-  targetMetricsText.value = JSON.stringify(recipeBody.value.quality.target_metrics ?? [], null, 2)
+  syncTargetMetricRowsFromBody()
   releaseCriteriaText.value = JSON.stringify(recipeBody.value.quality.release_criteria ?? {}, null, 2)
 }
 
@@ -2461,23 +2671,10 @@ function syncProcessTreeCompatibility() {
 }
 
 function syncReleaseCriteriaFromEditor() {
-  recipeBody.value.quality.target_metrics = parseTargetMetricsText(
-    targetMetricsText.value,
-  )
   recipeBody.value.quality.release_criteria = parseJsonObjectText(
     releaseCriteriaText.value,
     t('recipe.edit.releaseCriteriaInvalid'),
   )
-}
-
-function parseTargetMetricsText(text: string) {
-  return parseJsonArrayText(text, t('recipe.edit.targetMetricsInvalid')).map((row, index) => {
-    const metric = normalizeTargetMetric(row)
-    if (!metric) {
-      throw new Error(t('recipe.edit.targetMetricRowInvalid', { index: index + 1 }))
-    }
-    return metric
-  })
 }
 
 async function persistRecipe(showToast = true) {
@@ -2486,6 +2683,7 @@ async function persistRecipe(showToast = true) {
 
   try {
     syncRecipeBodyWithHeader()
+    syncTargetMetricsFromRows()
     syncReleaseCriteriaFromEditor()
     syncProcessTreeCompatibility()
   } catch (error: unknown) {
@@ -3055,10 +3253,28 @@ function deleteGlobalQualityCheck(index: number) {
   recipeBody.value.quality.global_checks.splice(index, 1)
 }
 
+function addTargetMetricRow() {
+  targetMetricRows.value.push({
+    key: `new-target-metric-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    metric_code: '',
+    label: '',
+    data_type: 'number',
+    target: '',
+    min: '',
+    max: '',
+    uom_code: '',
+    required: false,
+    identity_locked: false,
+  })
+}
+
+function deleteTargetMetricRow(key: string) {
+  targetMetricRows.value = targetMetricRows.value.filter((row) => row.key !== key || row.identity_locked)
+}
+
 function applyReleaseCriteria() {
   try {
     syncReleaseCriteriaFromEditor()
-    targetMetricsText.value = JSON.stringify(recipeBody.value.quality.target_metrics ?? [], null, 2)
     releaseCriteriaText.value = JSON.stringify(recipeBody.value.quality.release_criteria ?? {}, null, 2)
     toast.success(t('recipe.edit.qualityJsonApplied'))
   } catch (error: unknown) {

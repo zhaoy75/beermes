@@ -593,18 +593,19 @@ function formatPercent(value: number | null) {
 }
 
 function targetValue(keys: string[], defaultUom = '') {
+  const normalizedKeys = keys.map(normalizeCode)
   for (const key of keys) {
-    const infoValue = recipeInfoTargets.value[key] ?? recipeInfoTargets.value[normalizeCode(key)]
-    const infoNumber = asNumber(infoValue)
-    if (infoNumber != null) return defaultUom ? formatQuantity(infoNumber, defaultUom) : formatNumber(infoNumber, Number.isInteger(infoNumber) ? 0 : 1)
-  }
-  for (const metric of targetMetrics.value) {
-    const code = normalizeCode(asString(metric.metric_code))
-    if (!keys.some((key) => normalizeCode(key) === code)) continue
+    const metric = targetMetrics.value.find((row) => normalizeCode(asString(row.metric_code)) === normalizeCode(key))
+    if (!metric || metric.target === null || metric.target === undefined || metric.target === '') continue
     const value = asNumber(metric.target)
     if (value == null) return asString(metric.target)
     const uom = asString(metric.uom_code) || defaultUom
     return uom ? formatQuantity(value, uom) : formatNumber(value, Number.isInteger(value) ? 0 : 1)
+  }
+  for (const [key, infoValue] of Object.entries(recipeInfoTargets.value)) {
+    if (!normalizedKeys.includes(normalizeCode(key))) continue
+    const infoNumber = asNumber(infoValue)
+    if (infoNumber != null) return defaultUom ? formatQuantity(infoNumber, defaultUom) : formatNumber(infoNumber, Number.isInteger(infoNumber) ? 0 : 1)
   }
   return ''
 }

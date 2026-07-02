@@ -100,12 +100,21 @@
 - Recipe Edit material grid rows use compact vertical padding, and material type/class code metadata is displayed in its own column immediately left of the material name column.
 - Recipe Edit material grid row actions use compact icon buttons aligned with the Process Tree row action style.
 - Recipe Edit header section uses compact form spacing, shorter fields, and tighter summary-card padding to reduce vertical height.
+- Recipe Edit header section does not show editable Industry Type or Schema Code fields; those values remain internal metadata loaded from the recipe/version.
+- Recipe Edit header section has the same display ON/OFF switch style as other editor sections and folds or expands the header form and schema summary.
+- Recipe Edit top-level section headers must show only the section name and header controls; do not show descriptive detail text under the section name.
+- Recipe Edit process-step section defaults to display OFF when the page opens.
 - Recipe Edit material-action labels, table headers, validation messages, and enum option labels are locale-driven through i18n keys.
 - Recipe Edit must include direct locale entries for every material-action modal key used by Vue templates, including `recipe.edit.material`.
 - Recipe Edit must include `recipe.itemEditor.*` locale entries for material-action modal table headers reused from the item-editor namespace.
 - Add a read-only recipe preview page that renders the selected recipe version as an Excel-like craft-beer recipe sheet based on the B0349 reference layout.
 - Recipe List and Recipe Edit must provide navigation to the preview page for the selected recipe version.
 - The craft-beer process template must define editable recipe target metrics for `FIRST_WORT`, `OG`, `FG`, `SRM`, `IBU`, `ABV`, `GV`, and `MALT_WATER_RATIO`.
+- Recipe Edit must provide structured UI rows for editing `recipe_body_json.quality.target_metrics[]` instead of requiring users to edit raw JSON for 目標指標.
+- Recipe Edit target metric rows copied from the recipe template must not allow editing `metric_code` or `label`; only recipe-specific values such as target/min/max/UOM/required remain editable.
+- Recipe Edit target metric rows copied from the recipe template must not be deletable.
+- Recipe Edit target metrics must be shown as their own top-level `目標指標` section between Recipe Header and Materials, not inside the Quality section.
+- Refresh the B0349 Highly Lively IPA #10 recipe DML so the seeded recipe matches the current craft-beer template target metric contract.
 
 ## Validation Plan
 - Validate JSON files:
@@ -151,10 +160,19 @@
 - Missing `recipe.itemEditor.*` material-action header locale keys are fixed in both English and Japanese locale files.
 - Recipe preview is a browser-rendered sheet view in this task; creating or downloading a physical `.xlsx` file is out of scope for this pass.
 - Recipe preview maps existing `recipe_body_json` sections into B0349-style blocks: header, targets, malt, hop, water, yeast, mash, boil, and fermentation memo.
+- Recipe preview target values must prefer edited `quality.target_metrics[]` over legacy `recipe_info.targets` values.
 - Recipe preview is available at `/recipePreview/:recipeId/:versionId` and can be opened from Recipe List or Recipe Edit.
 - New craft-beer recipes start with target metric definition rows for first wort, OG, FG, SRM, IBU, ABV, GV, and malt-to-water ratio; values remain `null` until edited on the recipe.
+- Target metrics are edited as table rows in Recipe Edit and serialized back to `quality.target_metrics[]` on save/version-up.
+- Template-provided target metric rows keep their identity locked in Recipe Edit: `コード` and `指標名` render read-only, while added custom metric rows can edit those cells.
+- Template-provided target metric rows cannot be deleted; only manually added custom target metric rows can be removed.
+- The `目標指標` editor is a separate top-level section immediately after Recipe Header and before Materials; the Quality section remains for global quality checks and release criteria.
 - Existing/current recipe source and `recipe_body_v1` compatibility are retained until a separate migration plan explicitly removes them.
 - The existing Copy action keeps copying the selected source recipe version unchanged; it does not replace source process data with the craft-beer template.
+- The Recipe Header section remains visible as a header row while its body can be folded with the same ON/OFF switch used by other sections.
+- The Process Tree / Flow Steps section is still available when supported by schema, but its body starts folded by default.
+- Top-level Recipe Edit section headers omit subtitle/detail text such as `recipe_body_json.*` storage hints.
+- The B0349 Highly Lively IPA #10 recipe seed remains recipe-specific, but its target metric rows follow the current craft-beer template identity-lock contract and include `MALT_WATER_RATIO`.
 
 ## Validation Results
 - Craft beer template seed validation:
@@ -275,3 +293,80 @@
   - `npx eslint src/views/Pages/RecipePreview.vue --max-warnings=0`: passed.
   - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
   - `git diff --check -- specs/current-task.md DB/dml/registry_def/craft_beer_process_template_v1.sql beeradmin_tail/src/views/Pages/RecipePreview.vue`: passed.
+- Recipe Edit target metrics UI validation:
+  - Added structured table editing for `recipe_body_json.quality.target_metrics[]` in the Quality section.
+  - Target metric rows support metric code, label, data type, target, min, max, UOM code, required flag, add, and delete.
+  - Save/version-up serializes target metric rows into `quality.target_metrics[]`; release criteria remains JSON-edited.
+  - Metric code is required and unique; number/json fields are validated before save.
+  - `jq empty beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+  - Missing-key scan across recipe pages: passed for 327 `recipe.*` references.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue beeradmin_tail/src/locales/en.json beeradmin_tail/src/locales/ja.json`: passed.
+- Recipe Edit header field visibility validation:
+  - Removed editable Industry Type and Schema Code fields from the Recipe Edit header form.
+  - Kept industry type and schema code as internal metadata used by load/save/schema behavior.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+- Recipe Edit header display control validation:
+  - Added a Recipe Header display ON/OFF control that folds the header form and schema summary.
+  - Process Tree / Flow Steps now defaults to display OFF while remaining available from its section header.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+- Recipe Edit header display style validation:
+  - Replaced the Recipe Header display radio group with the same switch-style control used by the other editor sections.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+- Recipe Edit target metric identity-lock validation:
+  - Craft-beer template target metrics now carry `identity_locked: true`.
+  - Recipe Edit renders locked target metric `コード` and `指標名` as read-only text; added custom rows remain editable.
+  - Template SQL embedded JSON parses and all 8 default target metrics have `identity_locked: true`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue DB/dml/registry_def/craft_beer_process_template_v1.sql`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+- Recipe Edit target metrics section placement validation:
+  - Moved `目標指標` out of the Quality section into its own top-level section between Recipe Header and Materials.
+  - The new `目標指標` section uses the standard display switch and keeps the existing target metric add/delete/edit behavior.
+  - Quality now contains global quality checks and release criteria only.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+- Recipe Preview target metric precedence validation:
+  - Preview target cells now read nonblank `quality.target_metrics[]` values before falling back to legacy `recipe_info.targets`.
+  - This fixes edited ABV/OG/FG/SRM/IBU/GV values being hidden by stale legacy target fields.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipePreview.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipe_preview.md beeradmin_tail/src/views/Pages/RecipePreview.vue`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+- Recipe Edit template target metric delete-lock validation:
+  - Template-provided target metric rows no longer render a delete action.
+  - `deleteTargetMetricRow()` preserves locked rows even if called with their row key.
+  - Manually added target metric rows remain deletable.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+- Recipe Edit section header subtitle removal validation:
+  - Removed top-level section subtitle/detail lines from Recipe Header, Materials, Outputs, Quality, and Documents.
+  - Confirmed `RecipeEdit.vue` no longer references `headerSubtitle`, `materialsStoredIn`, `outputsStoredIn`, `qualityStoredIn`, or `documentsStoredIn`.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.

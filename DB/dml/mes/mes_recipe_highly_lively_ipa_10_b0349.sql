@@ -105,7 +105,7 @@ BEGIN
     "source_document": "製造レシピ - B0349.pdf",
     "source_recipe_code": "B0349",
     "recipe_type": "process_manufacturing",
-    "industry_type": "beer",
+    "industry_type": "craft_beer",
     "description": "Highly Lively IPA #10 recipe captured from the uploaded B0349 recipe PDF.",
     "batch_strategy": "fixed",
     "style": "American IPA",
@@ -3329,7 +3329,8 @@ BEGIN
     "target_metrics": [
       {
         "metric_code": "FIRST_WORT",
-        "label": "First wort",
+        "label": "1st wort",
+        "identity_locked": true,
         "data_type": "number",
         "target": 18,
         "uom_code": "P",
@@ -3338,6 +3339,7 @@ BEGIN
       {
         "metric_code": "OG",
         "label": "Original gravity",
+        "identity_locked": true,
         "data_type": "number",
         "target": 15,
         "uom_code": "P",
@@ -3346,6 +3348,7 @@ BEGIN
       {
         "metric_code": "FG",
         "label": "Final gravity",
+        "identity_locked": true,
         "data_type": "number",
         "target": 3.1,
         "uom_code": "P",
@@ -3354,6 +3357,7 @@ BEGIN
       {
         "metric_code": "SRM",
         "label": "Color",
+        "identity_locked": true,
         "data_type": "number",
         "target": 8,
         "uom_code": "SRM",
@@ -3362,6 +3366,7 @@ BEGIN
       {
         "metric_code": "IBU",
         "label": "Bitterness",
+        "identity_locked": true,
         "data_type": "number",
         "target": 30,
         "uom_code": "IBU",
@@ -3370,6 +3375,7 @@ BEGIN
       {
         "metric_code": "ABV",
         "label": "Alcohol by volume",
+        "identity_locked": true,
         "data_type": "number",
         "target": 6.4,
         "uom_code": "%",
@@ -3378,8 +3384,18 @@ BEGIN
       {
         "metric_code": "GV",
         "label": "GV",
+        "identity_locked": true,
         "data_type": "number",
         "target": 2.8,
+        "required": true
+      },
+      {
+        "metric_code": "MALT_WATER_RATIO",
+        "label": "Malt : Water",
+        "identity_locked": true,
+        "data_type": "number",
+        "target": 3,
+        "uom_code": "L/kg",
         "required": true
       }
     ]
@@ -3430,7 +3446,7 @@ $json$::jsonb;
     'RCP_B0349_HIGHLY_LIVELY_IPA_10',
     'Highly Lively IPA #10',
     'beer',
-    'beer',
+    'craft_beer',
     'active',
     NULL
   )

@@ -38,6 +38,7 @@ values (
         {
           "metric_code": "FIRST_WORT",
           "label": "1st wort",
+          "identity_locked": true,
           "data_type": "number",
           "target": null,
           "uom_code": "P",
@@ -46,6 +47,7 @@ values (
         {
           "metric_code": "OG",
           "label": "Original gravity",
+          "identity_locked": true,
           "data_type": "number",
           "target": null,
           "uom_code": "P",
@@ -54,6 +56,7 @@ values (
         {
           "metric_code": "FG",
           "label": "Final gravity",
+          "identity_locked": true,
           "data_type": "number",
           "target": null,
           "uom_code": "P",
@@ -62,6 +65,7 @@ values (
         {
           "metric_code": "SRM",
           "label": "Color",
+          "identity_locked": true,
           "data_type": "number",
           "target": null,
           "uom_code": "SRM",
@@ -70,6 +74,7 @@ values (
         {
           "metric_code": "IBU",
           "label": "Bitterness",
+          "identity_locked": true,
           "data_type": "number",
           "target": null,
           "uom_code": "IBU",
@@ -78,6 +83,7 @@ values (
         {
           "metric_code": "ABV",
           "label": "Alcohol by volume",
+          "identity_locked": true,
           "data_type": "number",
           "target": null,
           "uom_code": "%",
@@ -86,6 +92,7 @@ values (
         {
           "metric_code": "GV",
           "label": "GV",
+          "identity_locked": true,
           "data_type": "number",
           "target": null,
           "required": false
@@ -93,6 +100,7 @@ values (
         {
           "metric_code": "MALT_WATER_RATIO",
           "label": "Malt : Water",
+          "identity_locked": true,
           "data_type": "number",
           "target": null,
           "required": false

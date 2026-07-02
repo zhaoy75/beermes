@@ -31,6 +31,7 @@
   - `recipe_body_json.recipe_info.style`
 - Targets:
   - `recipe_body_json.quality.target_metrics[]`
+  - legacy `recipe_body_json.recipe_info.targets` only as fallback when a target metric is absent or blank
 - Materials:
   - top-level `recipe_body_json.materials.required[]`
   - top-level `recipe_body_json.materials.optional[]`

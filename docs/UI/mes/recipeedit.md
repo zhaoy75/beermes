@@ -31,6 +31,7 @@
 - Top-level section headers should be compact:
   - use narrow vertical padding so the page scans as a dense editor
   - keep section title, display switch, and primary actions on one short header row when viewport width allows
+  - show only the section name and header controls; do not show descriptive detail text under the section name
   - use compact action-button padding in section headers
   - keep body/table spacing unchanged unless a section explicitly needs further density tuning
 
@@ -41,24 +42,43 @@
 - Layout:
   - use compact field height and narrow grid gaps to keep the header section short
   - keep the schema summary card dense with reduced padding and smaller vertical spacing
+  - do not show editable `Industry Type` or `Schema Code` fields in the header form
+  - keep industry type and schema code as internal metadata loaded from recipe/version records
+  - provide the same `表示` ON/OFF switch control used by the other section headers
+  - when display is OFF, fold the recipe header form and schema summary while keeping the section header visible
+  - do not show a subtitle under the section name
 - Header actions:
   - `Refresh`
   - `Load Schema`
   - `Save`
   - `Version Up`
 
-### Section 2: Materials
+### Section 2: Target Metrics
+- Purpose:
+  - maintain `recipe_body_json.quality.target_metrics`
+- Position:
+  - render immediately after Recipe Header
+  - render before Materials
+- UI intent:
+  - keep recipe-level targets separate from quality check/release-criteria editing
+  - use the same section display switch pattern as the other top-level sections
+  - template-provided rows show `コード` and `指標名` as read-only values
+  - template-provided rows cannot be deleted
+  - manually added rows may edit `コード` and `指標名`
+  - manually added rows may be deleted
+
+### Section 3: Materials
 - Purpose:
   - maintain `recipe_body_json.materials.required`
   - maintain `recipe_body_json.materials.optional`
 
-### Section 3: Outputs
+### Section 4: Outputs
 - Purpose:
   - maintain `recipe_body_json.outputs.primary`
   - maintain `recipe_body_json.outputs.co_products`
   - maintain `recipe_body_json.outputs.waste`
 
-### Section 4: Process Tree / Flow Steps
+### Section 5: Process Tree / Flow Steps
 - Purpose:
   - maintain `recipe_body_json.flow.process_tree` for nested recipes
   - maintain or regenerate `recipe_body_json.flow.steps` as a compatibility flat executable-step view during migration
@@ -71,28 +91,36 @@
   - make `工程ステップ` feel like a structured operation editor, not a raw JSON table
   - let users understand hierarchy, execution order, missing details, and validation state without opening every node
   - keep frequent edits available from the row while moving detailed executable-step editing to `RecipeStepEditor`
+  - default this section to display OFF when the editor opens
 
-### Section 5: Quality
+### Section 6: Quality
 - Purpose:
   - maintain `recipe_body_json.quality.global_checks`
   - maintain `recipe_body_json.quality.release_criteria`
 
-### Section 6: Documents
+### Section 7: Documents
 - Purpose:
   - maintain `recipe_body_json.documents`
 
-### Section 7: Schema Summary
+### Section 8: Schema Summary
 - Purpose:
   - show schema key, scope, and visible top-level sections
 
 ### Section Visibility Control
 - Each top-level editor section has a display switch in the section header.
 - Supported sections:
+  - `Recipe Header`
+  - `Target Metrics`
   - `Materials`
   - `Outputs`
   - `Process Tree / Flow Steps`
   - `Quality`
   - `Documents`
+- Default state:
+  - `Recipe Header`: ON
+  - `Target Metrics`: ON
+  - `Process Tree / Flow Steps`: OFF
+  - all other supported sections: ON
 - When the switch is turned off:
   - the section stays on the page
   - the section body is folded
@@ -119,6 +147,7 @@
   - bound to `mes.mst_recipe.recipe_category`
 - `Industry Type`
   - bound to `mes.mst_recipe.industry_type`
+  - internal metadata; not shown as an editable header field
 - `Recipe Status`
   - bound to `mes.mst_recipe.status`
   - values:
@@ -133,6 +162,7 @@
 - `Schema Code`
   - bound to `mes.mst_recipe_version.schema_code`
   - required for schema-driven behavior
+  - internal metadata; not shown as an editable header field
 - `Version Status`
   - bound to `mes.mst_recipe_version.status`
   - values:
@@ -355,6 +385,22 @@
   - required flag
   - acceptance-criteria JSON
   - notes
+- Target metrics section:
+  - edits `quality.target_metrics[]` as structured table rows
+  - renders as a top-level section between Recipe Header and Materials
+  - fields:
+    - metric code
+    - label
+    - data type
+    - target
+    - min
+    - max
+    - UOM code
+    - required flag
+  - blank numeric target/min/max cells save as `null`/omitted values rather than deleting the row
+  - metric code must be present and unique
+  - template-provided target metric rows show `コード` and `指標名` as read-only values
+  - rows added manually in the editor may edit `コード` and `指標名`
 - Release criteria editor:
   - `recipe_body_json.quality.release_criteria`
   - edited as JSON object text

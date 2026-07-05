@@ -33,8 +33,10 @@ public.create_batch_from_recipe_release(
 - Calls the existing `public.create_batch_from_recipe` with server-derived tenant id.
 - Sets first created step to `ready` and later `open` steps remain `open`.
 - Optionally sets batch status to `ready` when a recipe-backed batch has steps.
+- When recipe material inputs include a resolvable concrete material reference, the delegated release stores `material_id`, `material_code`, `material_name`, and `material_type_code` in `mes.batch_material_plan.requirement_json` and `snapshot_json`.
+- `mes.batch_material_plan.material_type_id` remains populated for compatibility filtering; the concrete material identity is carried in the JSON snapshot because the plan table has no `material_id` column.
 
 ## Compatibility
-- Additive function. Existing batch creation function remains unchanged.
+- Additive wrapper. Existing batch creation function remains signature-compatible.
 - For nested `recipe_body_v2` recipes with `flow.process_tree[]`, use `public.create_batch_from_recipe_tree_release` instead of this flat wrapper.
 - Do not silently flatten tree recipes inside this wrapper until that behavior is approved in a separate compatibility task.

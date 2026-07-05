@@ -1,5 +1,94 @@
 # Current Task
 
+## Active Implementation Task: Recipe Material Identity Release To Batch
+
+## Goal
+- When creating a batch from a recipe, copy the concrete recipe material identity into batch execution data instead of carrying only the material type.
+- Make batch step execution preselect the recipe material when the released recipe requirement is bound to a material master row.
+
+## Scope
+- Update this spec before changing source code.
+- Review existing batch/recipe docs and release functions.
+- Resolve `material_id` from recipe `material_id`, `material_code`, or material-code-shaped `material_type` when releasing flat and process-tree recipes.
+- Preserve broad `material_type_id` on `mes.batch_material_plan` for compatibility, but enrich `requirement_json` and `snapshot_json` with concrete `material_id`, `material_code`, `material_name`, and `material_type_code` when resolvable.
+- Initialize batch step actual material rows from the released plan material identity.
+- Update stored-function docs/comments.
+
+## Non-Goals
+- Do not add a `material_id` column to `mes.batch_material_plan` in this slice.
+- Do not change recipe editing behavior.
+- Do not change backflush inventory posting rules.
+- Do not modify unrelated 酒母 export work already in progress.
+
+## Affected Files
+- `specs/current-task.md`
+- `docs/db/function/public.create_batch_from_recipe_release.md`
+- `docs/db/function/public.create_batch_from_recipe_tree_release.md`
+- `DB/function/14_public.create_batch_from_recipe.sql`
+- `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+
+## Validation Plan
+- Run SQL static review for material identity resolution and function comment version bumps.
+- Run focused ESLint for `BatchStepExecution.vue`.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- `public.create_batch_from_recipe(...)` now resolves concrete material identity for flat recipe material inputs and recipe-level material fallbacks.
+- `public.create_batch_from_recipe_tree_release(jsonb)` now resolves concrete material identity for process-tree material requirements, legacy material inputs, and recipe-level material fallbacks.
+- Resolved `material_id`, `material_code`, `material_name`, and `material_type_code` are copied into `mes.batch_material_plan.requirement_json` and `snapshot_json`.
+- `mes.batch_material_plan.material_type_id` is still populated for compatibility filtering; no DDL migration was added.
+- `BatchStepExecution.vue` initializes actual material rows from the copied plan `material_id` when present.
+- Validations run:
+  - `npx eslint src/views/Pages/BatchStepExecution.vue --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check -- specs/current-task.md docs/db/function/public.create_batch_from_recipe_release.md docs/db/function/public.create_batch_from_recipe_tree_release.md DB/function/14_public.create_batch_from_recipe.sql DB/function/105_public.create_batch_from_recipe_tree_release.sql beeradmin_tail/src/views/Pages/BatchStepExecution.vue`: passed.
+
+## Active Implementation Task: Shubo Yeast Form And Ledger Excel Export
+
+## Goal
+- Implement the next safe `酒母` feature slice after gap analysis.
+- Add starter-aware yeast form seed data and provide Excel export for `酒母受払管理表` from posted shubo ledger rows.
+
+## Scope
+- Update this spec before changing source code.
+- Extend craft-beer material attribute seed `yeast_form` allowed values with `shubo`.
+- Add a browser-side `.xlsx` export helper for shubo ledger rows using the existing workbook utility.
+- Add `Excel出力` / `Export Excel` action on `酒母管理`.
+- Export the current filtered ledger rows with gray bold header cells and bordered table rows.
+- Keep Excel data sourced from `public.shubo_ledger_get(jsonb)` rows already loaded by the page.
+
+## Non-Goals
+- Do not implement historical PDF movement seeding in this slice.
+- Do not implement process-step `SHUBO` consume/produce posting in this slice.
+- Do not implement transfer/split or `shubo_transfer`.
+- Do not add new npm dependencies.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/shubo-management-grand-design.md`
+- `docs/UI/shubo_inventory.md`
+- `DB/dml/mes/craft_beer_material_equipment_master_seed.sql`
+- `beeradmin_tail/src/lib/shuboLedgerExport.ts`
+- `beeradmin_tail/src/views/Pages/ShuboInventory.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+## Validation Plan
+- Run focused ESLint for `ShuboInventory.vue` and `shuboLedgerExport.ts`.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `git diff --check` for touched files.
+- Static-review seed allowed values and export workbook styling.
+
+## Final Decisions
+- `yeast_form` allowed values now include `shubo` so starter material attributes can distinguish usable starter stock from generic yeast forms.
+- `酒母管理` now has an `Excel出力` action that exports the currently loaded and filtered ledger rows.
+- The workbook is generated as `.xlsx` with one `酒母受払管理表` sheet, gray bold header cells, and bordered table rows.
+- Receipt/issue zero quantities are blank in the report, while `払出後在庫` shows zero as `0 L`.
+- Receipt-side fallback fields are exported only for rows with `receipt_qty > 0`, and issue-side fallback fields are exported only for rows with `issue_qty > 0`.
+- Historical PDF movement seeding and process-step starter posting remain separate implementation slices.
+
 ## Active Implementation Task: Craft Beer Type/Attribute Seed Idempotency
 
 ## Goal

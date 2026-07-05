@@ -1657,7 +1657,8 @@
     },
     "actions": {
       "add": "Add",
-      "dispose": "Dispose"
+      "dispose": "Dispose",
+      "exportExcel": "Export Excel"
     },
     "table": {
       "material": "Starter",
@@ -1708,7 +1709,9 @@
     },
     "errors": {
       "addRequired": "Enter date, starter, site, generation, reason, and a positive quantity.",
-      "disposeQty": "Enter date, reason, and a positive disposal quantity not greater than available stock."
+      "disposeQty": "Enter date, reason, and a positive disposal quantity not greater than available stock.",
+      "exportNoData": "There are no ledger rows to export.",
+      "exportFailed": "Failed to export the yeast starter ledger."
     }
   },
   "rawMaterialInventoryEdit": {

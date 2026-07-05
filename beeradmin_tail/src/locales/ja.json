@@ -1660,7 +1660,8 @@
     },
     "actions": {
       "add": "追加",
-      "dispose": "廃棄"
+      "dispose": "廃棄",
+      "exportExcel": "Excel出力"
     },
     "table": {
       "material": "酒母",
@@ -1711,7 +1712,9 @@
     },
     "errors": {
       "addRequired": "年月日、酒母、保管先、世代、理由、0より大きい数量を入力してください。",
-      "disposeQty": "年月日、理由、0より大きく在庫数量以下の廃棄数量を入力してください。"
+      "disposeQty": "年月日、理由、0より大きく在庫数量以下の廃棄数量を入力してください。",
+      "exportNoData": "出力対象の受払履歴がありません。",
+      "exportFailed": "酒母受払管理表のExcel出力に失敗しました。"
     }
   },
   "rawMaterialInventoryEdit": {

@@ -26,7 +26,8 @@
 - Add and dispose dialogs collect a business date and submit it to the RPC as `movement_at`.
 - After add or dispose succeeds, refresh both current stock and ledger rows.
 - Transfer/split actions are hidden in this slice.
-- Excel export is not implemented in this slice; the ledger shape should support a later export feature.
+- Excel export generates `酒母受払管理表_YYYYMMDD.xlsx` from the currently loaded and filtered ledger rows.
+- The export uses bordered table rows with gray bold header cells.
 
 ## Current Stock Columns
 - `酒母名`
@@ -43,6 +44,20 @@
 - `年月日`
 - `酒母名`
 - `ロット`
+- `区分`
+- `受入元`
+- `受入時世代`
+- `受入先/容器`
+- `受入量 (L)`
+- `払出先`
+- `払出Batch`
+- `払出量 (L)`
+- `払出後在庫`
+- `備考`
+
+## Excel Export Columns
+- `年月日`
+- `酒母名`
 - `区分`
 - `受入元`
 - `受入時世代`

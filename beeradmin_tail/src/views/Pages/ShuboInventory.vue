@@ -8,6 +8,9 @@
           <button class="rounded bg-blue-600 px-3 py-2 text-sm text-white hover:bg-blue-700" type="button" @click="openAddDialog">
             {{ t('shuboInventory.actions.add') }}
           </button>
+          <button class="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-50" type="button" :disabled="loading || exporting" @click="exportLedgerExcel">
+            {{ exporting ? t('common.loading') : t('shuboInventory.actions.exportExcel') }}
+          </button>
           <button class="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-50" type="button" :disabled="loading" @click="refreshAll">
             {{ t('common.refresh') }}
           </button>
@@ -240,6 +243,11 @@ import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { supabase } from '@/lib/supabase'
+import {
+  buildShuboLedgerFileName,
+  createShuboLedgerWorkbookBlob,
+  type ShuboLedgerExportRow,
+} from '@/lib/shuboLedgerExport'
 
 type JsonMap = Record<string, unknown>
 
@@ -268,7 +276,10 @@ type LedgerRow = {
   balanceAfter: number
   uomCode: string
   receiptSource: string
+  receiptGeneration: string
+  receiptContainer: string
   issueDestination: string
+  issueBatchCode: string
   srcSiteName: string
   destSiteName: string
   movementNotes: string
@@ -303,10 +314,11 @@ type SiteTypeRow = {
   spec: JsonMap | null
 }
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const loading = ref(false)
 const saving = ref(false)
+const exporting = ref(false)
 const loadError = ref('')
 const activeTab = ref<'stock' | 'ledger'>('stock')
 const stockRows = ref<StockRow[]>([])
@@ -526,7 +538,10 @@ async function loadLedger() {
     balanceAfter: toNumber(row.balance_after_l),
     uomCode: toText(row.uom_code) || 'L',
     receiptSource: toText(row.receipt_source),
+    receiptGeneration: toText(row.receipt_generation),
+    receiptContainer: toText(row.receipt_container),
     issueDestination: toText(row.issue_destination),
+    issueBatchCode: toText(row.issue_batch_code),
     srcSiteName: toText(row.src_site_name),
     destSiteName: toText(row.dest_site_name),
     movementNotes: toText(row.movement_notes),
@@ -640,6 +655,58 @@ async function submitDispose() {
     toast.error(formError.value)
   } finally {
     saving.value = false
+  }
+}
+
+function toExportRow(row: LedgerRow): ShuboLedgerExportRow {
+  const hasReceipt = row.receiptQty > 0
+  const hasIssue = row.issueQty > 0
+
+  return {
+    businessDate: row.businessDate || formatDate(row.movementAt),
+    materialName: row.materialName,
+    intentLabel: intentLabel(row.shuboIntent),
+    receiptSource: hasReceipt ? row.receiptSource || row.srcSiteName : '',
+    receiptGeneration: hasReceipt ? row.receiptGeneration : '',
+    receiptContainer: hasReceipt ? row.receiptContainer : '',
+    receiptQty: row.receiptQty,
+    issueDestination: hasIssue ? row.issueDestination || row.destSiteName : '',
+    issueBatchCode: hasIssue ? row.issueBatchCode : '',
+    issueQty: row.issueQty,
+    balanceAfter: row.balanceAfter,
+    uomCode: row.uomCode || 'L',
+    note: row.ledgerNote || row.movementNotes,
+  }
+}
+
+function downloadBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+function exportLedgerExcel() {
+  if (filteredLedgerRows.value.length === 0) {
+    toast.error(t('shuboInventory.errors.exportNoData'))
+    return
+  }
+
+  try {
+    exporting.value = true
+    const createdAt = new Date()
+    const blob = createShuboLedgerWorkbookBlob({
+      rows: filteredLedgerRows.value.map(toExportRow),
+      locale: locale.value,
+      createdAt,
+    })
+    downloadBlob(blob, buildShuboLedgerFileName(createdAt))
+  } catch (error) {
+    toast.error(messageText(error) || t('shuboInventory.errors.exportFailed'))
+  } finally {
+    exporting.value = false
   }
 }
 

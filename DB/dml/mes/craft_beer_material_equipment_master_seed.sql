@@ -330,7 +330,7 @@ BEGIN
       ('material', 'beta_acid_pct', 'Beta Acid', '{"ja":"β酸","en":"Beta Acid"}', 'number', '%', false, 0, 100, NULL, 'Beta acid percentage', 230, '{"group":"hops"}'),
       ('material', 'crop_year', 'Crop Year', '{"ja":"収穫年","en":"Crop Year"}', 'number', NULL, false, 2000, 2100, NULL, 'Harvest crop year for hops', 240, '{"group":"hops"}'),
       ('material', 'strain_code', 'Strain Code', '{"ja":"菌株コード","en":"Strain Code"}', 'string', NULL, false, NULL::numeric, NULL::numeric, NULL, 'Supplier strain identifier', 310, '{"group":"yeast"}'),
-      ('material', 'yeast_form', 'Yeast Form', '{"ja":"酵母形状","en":"Yeast Form"}', 'string', NULL, false, NULL::numeric, NULL::numeric, '["dry","liquid","slurry"]', 'Physical form of yeast', 320, '{"group":"yeast"}'),
+      ('material', 'yeast_form', 'Yeast Form', '{"ja":"酵母形状","en":"Yeast Form"}', 'string', NULL, false, NULL::numeric, NULL::numeric, '["dry","liquid","slurry","shubo"]', 'Physical form of yeast', 320, '{"group":"yeast"}'),
       ('material', 'attenuation_pct', 'Attenuation', '{"ja":"発酵度","en":"Attenuation"}', 'number', '%', false, 0, 100, NULL, 'Typical apparent attenuation percentage', 330, '{"group":"yeast"}'),
       ('material', 'fermentation_temp_min_c', 'Fermentation Temp Min', '{"ja":"発酵温度下限","en":"Fermentation Temp Min"}', 'number', 'C', false, -10, 60, NULL, 'Minimum recommended fermentation temperature', 340, '{"group":"yeast"}'),
       ('material', 'fermentation_temp_max_c', 'Fermentation Temp Max', '{"ja":"発酵温度上限","en":"Fermentation Temp Max"}', 'number', 'C', false, -10, 60, NULL, 'Maximum recommended fermentation temperature', 350, '{"group":"yeast"}'),

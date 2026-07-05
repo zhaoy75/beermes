@@ -3095,9 +3095,11 @@ function synchronizeActualMaterialRows() {
     const assignedRow = linkedRows.shift() ?? orphanRows.shift() ?? createActualMaterialRow({
       plannedPlanId: plannedRow.id,
       uomId: plannedRow.uom_id,
+      materialId: plannedMaterialId(plannedRow),
     })
     assignedRow.planned_plan_id = plannedRow.id
     if (!assignedRow.uom_id) assignedRow.uom_id = plannedRow.uom_id
+    if (!assignedRow.material_id) assignedRow.material_id = plannedMaterialId(plannedRow)
     synchronized.push(assignedRow)
 
     linkedRows.forEach((row) => {
@@ -3107,6 +3109,12 @@ function synchronizeActualMaterialRows() {
   })
 
   actualMaterialForms.value = [...synchronized, ...orphanRows, ...extraRows]
+}
+
+function plannedMaterialId(row: BatchMaterialPlanRow) {
+  return safeText(row.requirement_json?.material_id)
+    || safeText(row.snapshot_json?.material_id)
+    || ''
 }
 
 function plannedMaterialConsumptionMode(row: BatchMaterialPlanRow) {

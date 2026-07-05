@@ -50,6 +50,10 @@ declare
   v_material jsonb;
   v_material_type_code text;
   v_material_type_id uuid;
+  v_material_id uuid;
+  v_material_code text;
+  v_material_name text;
+  v_material_identity_json jsonb;
   v_material_role text;
   v_uom_code text;
   v_uom_id uuid;
@@ -592,16 +596,21 @@ begin
       v_material_type_code := coalesce(
         case
           when nullif(btrim(coalesce(v_material ->> 'requirement_code', '')), '') is not null
-            then nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), '')
+            then nullif(btrim(coalesce(v_material ->> 'material_type_code', '')), '')
           else nullif(btrim(coalesce(v_material ->> 'material_type_code', '')), '')
         end,
         case
           when nullif(btrim(coalesce(v_material ->> 'requirement_code', '')), '') is not null
-            then nullif(btrim(coalesce(v_material ->> 'material_type_code', '')), '')
+            then nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), '')
           else nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), '')
         end,
         nullif(btrim(coalesce(v_material ->> 'material_type', '')), '')
       );
+      v_material_id := nullif(btrim(coalesce(v_material ->> 'material_id', '')), '')::uuid;
+      v_material_code := nullif(btrim(coalesce(v_material ->> 'material_code', '')), '');
+      v_material_name := null;
+      v_material_type_id := null;
+      v_material_identity_json := '{}'::jsonb;
       v_uom_code := nullif(btrim(coalesce(v_material ->> 'uom_code', '')), '');
       v_planned_qty := coalesce((v_material ->> 'qty')::numeric, 0);
 
@@ -614,19 +623,66 @@ begin
           using detail = jsonb_build_object('step_code', v_step_code, 'node_id', v_node ->> 'node_id', 'material_type', v_material_type_code)::text;
       end if;
 
-      select td.type_id
-        into v_material_type_id
-      from public.type_def td
-      where td.tenant_id = v_tenant
-        and td.domain = 'material_type'
-        and td.code = v_material_type_code
-      order by td.created_at
-      limit 1;
+      if v_material_id is not null then
+        select m.id, m.material_code, m.material_name, m.material_type_id
+          into v_material_id, v_material_code, v_material_name, v_material_type_id
+        from mes.mst_material m
+        where m.tenant_id = v_tenant
+          and m.id = v_material_id
+          and m.status = 'active'
+        limit 1;
+      end if;
+      if v_material_id is null then
+        v_material_code := nullif(btrim(coalesce(v_material ->> 'material_code', '')), '');
+      end if;
+
+      if v_material_id is null and v_material_code is not null then
+        select m.id, m.material_code, m.material_name, m.material_type_id
+          into v_material_id, v_material_code, v_material_name, v_material_type_id
+        from mes.mst_material m
+        where m.tenant_id = v_tenant
+          and m.material_code = v_material_code
+          and m.status = 'active'
+        order by m.updated_at desc
+        limit 1;
+      end if;
+
+      if v_material_id is null
+         and nullif(btrim(coalesce(v_material ->> 'material_type_code', '')), '') is not null
+         and nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), '') is not null
+         and nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), '') <> v_material_type_code then
+        select m.id, m.material_code, m.material_name, m.material_type_id
+          into v_material_id, v_material_code, v_material_name, v_material_type_id
+        from mes.mst_material m
+        where m.tenant_id = v_tenant
+          and m.material_code = nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), '')
+          and m.status = 'active'
+        order by m.updated_at desc
+        limit 1;
+      end if;
+
+      if v_material_type_id is null then
+        select td.type_id
+          into v_material_type_id
+        from public.type_def td
+        where td.tenant_id = v_tenant
+          and td.domain = 'material_type'
+          and td.code = v_material_type_code
+        order by td.created_at
+        limit 1;
+      end if;
 
       if v_material_type_id is null then
         raise exception 'CBTR022: material type not found'
           using detail = jsonb_build_object('material_type', v_material_type_code, 'step_code', v_step_code)::text;
       end if;
+
+      v_material_identity_json := jsonb_strip_nulls(jsonb_build_object(
+        'material_id', v_material_id,
+        'material_code', v_material_code,
+        'material_name', coalesce(v_material_name, nullif(btrim(coalesce(v_material ->> 'material_name', '')), '')),
+        'material_type_code', v_material_type_code
+      ));
 
       select u.id
         into v_uom_id
@@ -660,7 +716,7 @@ begin
         v_material_type_id,
         v_planned_qty,
         v_uom_id,
-        v_material,
+        v_material || v_material_identity_json,
         jsonb_build_object(
           'source', case
             when nullif(btrim(coalesce(v_material ->> 'requirement_code', '')), '') is null
@@ -672,7 +728,7 @@ begin
           'step_code', v_step_code,
           'step_no', v_step_no,
           'hierarchy', v_hierarchy
-        ) || v_material
+        ) || v_material || v_material_identity_json
       );
     end loop;
   end loop;
@@ -689,6 +745,11 @@ begin
       nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), ''),
       nullif(btrim(coalesce(v_material ->> 'material_type', '')), '')
     );
+    v_material_id := nullif(btrim(coalesce(v_material ->> 'material_id', '')), '')::uuid;
+    v_material_code := nullif(btrim(coalesce(v_material ->> 'material_code', '')), '');
+    v_material_name := null;
+    v_material_type_id := null;
+    v_material_identity_json := '{}'::jsonb;
     v_material_role := nullif(btrim(coalesce(v_material ->> 'material_role', '')), '');
     v_uom_code := nullif(btrim(coalesce(v_material ->> 'uom_code', '')), '');
     v_planned_qty := coalesce((v_material ->> 'qty')::numeric, 0);
@@ -722,12 +783,12 @@ begin
       where coalesce(
         case
           when nullif(btrim(coalesce(input_row.value ->> 'requirement_code', '')), '') is not null
-            then nullif(btrim(split_part(coalesce(input_row.value ->> 'material_type', ''), ':', 1)), '')
+            then nullif(btrim(coalesce(input_row.value ->> 'material_type_code', '')), '')
           else nullif(btrim(coalesce(input_row.value ->> 'material_type_code', '')), '')
         end,
         case
           when nullif(btrim(coalesce(input_row.value ->> 'requirement_code', '')), '') is not null
-            then nullif(btrim(coalesce(input_row.value ->> 'material_type_code', '')), '')
+            then nullif(btrim(split_part(coalesce(input_row.value ->> 'material_type', ''), ':', 1)), '')
           else nullif(btrim(split_part(coalesce(input_row.value ->> 'material_type', ''), ':', 1)), '')
         end,
         nullif(btrim(coalesce(input_row.value ->> 'material_type', '')), '')
@@ -738,19 +799,66 @@ begin
       continue;
     end if;
 
-    select td.type_id
-      into v_material_type_id
-    from public.type_def td
-    where td.tenant_id = v_tenant
-      and td.domain = 'material_type'
-      and td.code = v_material_type_code
-    order by td.created_at
-    limit 1;
+    if v_material_id is not null then
+      select m.id, m.material_code, m.material_name, m.material_type_id
+        into v_material_id, v_material_code, v_material_name, v_material_type_id
+      from mes.mst_material m
+      where m.tenant_id = v_tenant
+        and m.id = v_material_id
+        and m.status = 'active'
+      limit 1;
+    end if;
+    if v_material_id is null then
+      v_material_code := nullif(btrim(coalesce(v_material ->> 'material_code', '')), '');
+    end if;
+
+    if v_material_id is null and v_material_code is not null then
+      select m.id, m.material_code, m.material_name, m.material_type_id
+        into v_material_id, v_material_code, v_material_name, v_material_type_id
+      from mes.mst_material m
+      where m.tenant_id = v_tenant
+        and m.material_code = v_material_code
+        and m.status = 'active'
+      order by m.updated_at desc
+      limit 1;
+    end if;
+
+    if v_material_id is null
+       and nullif(btrim(coalesce(v_material ->> 'material_type_code', '')), '') is not null
+       and nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), '') is not null
+       and nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), '') <> v_material_type_code then
+      select m.id, m.material_code, m.material_name, m.material_type_id
+        into v_material_id, v_material_code, v_material_name, v_material_type_id
+      from mes.mst_material m
+      where m.tenant_id = v_tenant
+        and m.material_code = nullif(btrim(split_part(coalesce(v_material ->> 'material_type', ''), ':', 1)), '')
+        and m.status = 'active'
+      order by m.updated_at desc
+      limit 1;
+    end if;
+
+    if v_material_type_id is null then
+      select td.type_id
+        into v_material_type_id
+      from public.type_def td
+      where td.tenant_id = v_tenant
+        and td.domain = 'material_type'
+        and td.code = v_material_type_code
+      order by td.created_at
+      limit 1;
+    end if;
 
     if v_material_type_id is null then
       raise exception 'CBTR022: material type not found'
         using detail = jsonb_build_object('material_type', v_material_type_code, 'source', 'materials.required_or_optional')::text;
     end if;
+
+    v_material_identity_json := jsonb_strip_nulls(jsonb_build_object(
+      'material_id', v_material_id,
+      'material_code', v_material_code,
+      'material_name', coalesce(v_material_name, nullif(btrim(coalesce(v_material ->> 'material_name', '')), '')),
+      'material_type_code', v_material_type_code
+    ));
 
     select u.id
       into v_uom_id
@@ -784,8 +892,8 @@ begin
       v_material_type_id,
       v_planned_qty,
       v_uom_id,
-      v_material,
-      jsonb_build_object('source', 'materials.required_or_optional') || v_material
+      v_material || v_material_identity_json,
+      jsonb_build_object('source', 'materials.required_or_optional') || v_material || v_material_identity_json
     );
   end loop;
 
@@ -863,4 +971,4 @@ end;
 $$;
 revoke execute on function public.create_batch_from_recipe_tree_release(jsonb) from public, anon;
 grant execute on function public.create_batch_from_recipe_tree_release(jsonb) to authenticated, service_role;
-comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":5}';
+comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":6}';

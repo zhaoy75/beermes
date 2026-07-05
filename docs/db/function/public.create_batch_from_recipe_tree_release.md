@@ -39,7 +39,8 @@ public.create_batch_from_recipe_tree_release(
 - Preserve source executable `node_id` in each generated step snapshot and hierarchy metadata.
 - Store dotted/tree display order separately in hierarchy metadata.
 - Insert step-level material plans from executable-node `material_requirements[]` first.
-- For step-level `material_requirements[]`, resolve material type from `material_type` before `material_type_code` so edited requirement rows do not release with stale compatibility codes.
+- For step-level `material_requirements[]`, resolve concrete material identity from `material_id`, `material_code`, or material-code-shaped `material_type` when possible.
+- Store resolved `material_id`, `material_code`, `material_name`, and `material_type_code` in `mes.batch_material_plan.requirement_json` and `snapshot_json` while continuing to populate `material_type_id` for compatibility filtering.
 - Fall back to executable-node `material_inputs[]` for legacy v2 recipes.
 - Snapshot `material_requirements[]` into `mes.batch_step.snapshot_json`.
 - Derive legacy `material_inputs[]` and `material_outputs[]` snapshot fields from material requirements where needed for existing execution consumers.

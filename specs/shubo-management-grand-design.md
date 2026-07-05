@@ -481,9 +481,10 @@
 ## Excel Export
 
 ### Report Source
-- The Excel report must be generated from `public.shubo_ledger_get`, not from client-only data.
-- It must reproduce the source ledger structure:
-  - group by `酒母名`
+- The Excel report must be generated from rows returned by `public.shubo_ledger_get`, not independently reconstructed from client-only state.
+- The inventory page may export the currently loaded and filtered `public.shubo_ledger_get` rows.
+- It must preserve the source ledger fields:
+  - show `酒母名`
   - show receipt and issue columns side by side
   - show running `払出後在庫`
   - include disposal notes
@@ -501,8 +502,8 @@
   - always add lines to the table
   - quantities display with `L`
 - Sheet strategy:
-  - one sheet per starter when practical
-  - if sheet count/name limits are a concern, use one grouped sheet with repeated `酒母名` sections
+  - Phase 2 uses one sheet with `酒母名` as a column so filtered ledger rows can be exported directly.
+  - A later hardening slice may add one section or one sheet per starter if strict PDF visual parity becomes required.
 - Use JST business date rules for displayed dates.
 
 ## Security and Audit
@@ -549,7 +550,7 @@
 - Implement current stock table from `public.inventory_lot_balance_search(jsonb)` filtered to `SHUBO`.
 - Implement add and dispose dialogs.
 - Implement ledger tab.
-- Implement Excel export.
+- Implement Excel export from loaded `public.shubo_ledger_get` rows.
 
 ### Phase 3: Process-Step Integration
 - Allow `SHUBO` material requirements/actions in recipe step editing.

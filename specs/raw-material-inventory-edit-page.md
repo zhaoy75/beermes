@@ -70,6 +70,7 @@
 - material required in create mode
 - quantity required and must be greater than `0`
 - location required
+- location and move destination must be inventory-counting sites where the site type's `inventory_count_flg` is not `false`, matching `public.inventory_lot_balance_search`
 - move destination must differ from current location
 - type-driven attributes must follow `attr_def` validation rules
 

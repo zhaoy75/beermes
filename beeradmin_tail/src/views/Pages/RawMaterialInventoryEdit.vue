@@ -303,6 +303,19 @@ type SiteOption = {
   label: string
 }
 
+type SiteRow = {
+  id: string
+  name: string | null
+  site_type_id: string | null
+}
+
+type SiteTypeRow = {
+  def_id: string | number
+  spec?: {
+    inventory_count_flg?: boolean | null
+  } | null
+}
+
 type UomRow = {
   id: string
   code: string
@@ -692,7 +705,7 @@ async function loadReferenceOptions(kind: string | null, domain: string | null) 
 }
 
 async function loadBaseData() {
-  const [typeResult, materialResult, siteResult, uomResult] = await Promise.all([
+  const [typeResult, materialResult, siteResult, siteTypeResult, uomResult] = await Promise.all([
     supabase
       .from('type_def')
       .select('type_id, code, name, name_i18n, parent_type_id, sort_order')
@@ -707,8 +720,13 @@ async function loadBaseData() {
       .order('material_code', { ascending: true }),
     supabase
       .from('mst_sites')
-      .select('id, name')
+      .select('id, name, site_type_id')
       .order('name', { ascending: true }),
+    supabase
+      .from('registry_def')
+      .select('def_id, spec')
+      .eq('kind', 'site_type')
+      .eq('is_active', true),
     supabase
       .from('mst_uom')
       .select('id, code, name')
@@ -718,7 +736,14 @@ async function loadBaseData() {
   if (typeResult.error) throw typeResult.error
   if (materialResult.error) throw materialResult.error
   if (siteResult.error) throw siteResult.error
+  if (siteTypeResult.error) throw siteTypeResult.error
   if (uomResult.error) throw uomResult.error
+
+  const inventoryCountingSiteTypeIds = new Set(
+    ((siteTypeResult.data ?? []) as SiteTypeRow[])
+      .filter((row) => row.spec?.inventory_count_flg !== false)
+      .map((row) => String(row.def_id)),
+  )
 
   materialTypes.value = (typeResult.data ?? []) as MaterialTypeRow[]
   materialRows.value = (materialResult.data ?? []).map((row) => ({
@@ -729,10 +754,12 @@ async function loadBaseData() {
     base_uom_id: typeof row.base_uom_id === 'string' ? row.base_uom_id : null,
     status: String(row.status ?? ''),
   }))
-  siteOptions.value = (siteResult.data ?? []).map((row) => ({
-    value: String(row.id),
-    label: typeof row.name === 'string' ? row.name : String(row.id),
-  }))
+  siteOptions.value = ((siteResult.data ?? []) as SiteRow[])
+    .filter((row) => row.site_type_id && inventoryCountingSiteTypeIds.has(String(row.site_type_id)))
+    .map((row) => ({
+      value: String(row.id),
+      label: typeof row.name === 'string' ? row.name : String(row.id),
+    }))
   uomRows.value = (uomResult.data ?? []) as UomRow[]
 }
 

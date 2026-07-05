@@ -35,6 +35,9 @@ Settings:
   REMOTE_SQL_DIR, REMOTE_BACKUP_DIR, REMOTE_SUPABASE_DOCKER_DIR,
   REMOTE_FUNCTIONS_DIR, DB_CONTAINER, DB_USER, DB_NAME.
 
+Notes:
+  SQL files under scripts/ are operator/helper scripts and are never included.
+
 Examples:
   scripts/deploy_remote.sh --dry-run --env test --current HEAD~1 --target HEAD
   scripts/deploy_remote.sh --env prod --current <current-sha> --target <target-sha>
@@ -125,9 +128,9 @@ print_prefixed_list() {
   done
 }
 
-is_operator_only_sql_file() {
+is_deployable_sql_file() {
   local sql_file=$1
-  [[ $sql_file == "scripts/delete_transaction_data_by_tenant.sql" ]]
+  [[ $sql_file != scripts/* ]]
 }
 
 check_sql_file_safety() {
@@ -378,7 +381,7 @@ fi
 sql_files=()
 while IFS= read -r file; do
   [[ -z $file ]] && continue
-  is_operator_only_sql_file "$file" && continue
+  is_deployable_sql_file "$file" || continue
   sql_files+=("$file")
 done < <(git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- '*.sql' '*.SQL')
 

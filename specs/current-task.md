@@ -1,5 +1,138 @@
 # Current Task
 
+## Active Implementation Task: Raw Material Inventory Visible Site Hardening
+
+## Goal
+- Fix raw-material inventory records that can be saved but then disappear from `原材料在庫管理`.
+- Keep raw-material inventory create, adjust, and move destinations aligned with the inventory read model: only inventory-counting sites may receive visible stock.
+
+## Scope
+- Update this spec before changing code.
+- Review existing raw-material inventory specs/docs and the `inventory_lot_balance_search` read model.
+- Filter `RawMaterialInventoryEdit.vue` site choices to `mst_sites` rows whose `registry_def(kind = 'site_type').spec.inventory_count_flg` is not `false`.
+- Add server-side validation to `raw_material_inventory_create`, `raw_material_inventory_adjust`, and `raw_material_inventory_move` so direct RPC calls cannot create, adjust, or move stock into non-inventory-counting sites.
+- Document the edit-page validation expectation.
+
+## Non-Goals
+- Do not backfill or move already-created movements/lots.
+- Do not change `inventory_lot_balance_search` visibility rules.
+- Do not change site master behavior or add foreign keys.
+- Do not create opening inventory quantities for the SHUBO material-master seed.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/raw-material-inventory-edit-page.md`
+- `beeradmin_tail/src/views/Pages/RawMaterialInventoryEdit.vue`
+- `DB/function/94_public.raw_material_transactional_commands.sql`
+
+## Validation Plan
+- Run focused ESLint for `RawMaterialInventoryEdit.vue`.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `git diff --check` for touched files.
+- Static-review SQL function version comments after validation behavior changes.
+
+## Final Decisions
+- `RawMaterialInventoryEdit.vue` loads `mst_sites.site_type_id` plus active `registry_def(kind = 'site_type')` rows and only offers sites whose `inventory_count_flg` is not `false`.
+- `public._raw_material_assert_inventory_counting_site(uuid, uuid, text)` centralizes raw-material inventory site validation.
+- `public.raw_material_inventory_create(jsonb)`, `public.raw_material_inventory_adjust(uuid, jsonb)`, and `public.raw_material_inventory_move(uuid, jsonb)` now reject non-inventory-counting sites before posting movements.
+- Existing hidden stock was not migrated; this change prevents new invisible stock from being created.
+
+## Active Implementation Task: Shubo Material Seed From PDF
+
+## Goal
+- Create an idempotent SQL seed for every distinct `酒母名` listed in `/Users/zhao/Downloads/酒母受払管理表.xlsx.pdf`.
+- Insert the listed starters as `mes.mst_material` rows under material type `SHUBO` with base UOM `L`.
+
+## Scope
+- Update this spec before creating the SQL seed.
+- Extract distinct starter names from the PDF.
+- Add a new `DB/dml/mes/*` seed SQL file for material master rows only.
+- Use existing `type_def(domain = 'material_type', code = 'SHUBO')` and `mst_uom.code = 'L'`.
+- Make the seed tenant-scoped and idempotent with `ON CONFLICT (tenant_id, material_code) DO UPDATE`.
+
+## Non-Goals
+- Do not create lots, movements, ledger rows, or inventory balances in this seed.
+- Do not parse the PDF at runtime.
+- Do not create missing `SHUBO` type or `L` UOM rows in this seed.
+
+## Affected Files
+- `specs/current-task.md`
+- `DB/dml/mes/shubo_material_seed_from_pdf.sql`
+
+## Validation Plan
+- Verify extracted starter names against the PDF text.
+- Run `git diff --check` for touched files.
+- Run a SQL-shape/static review for required type/UOM checks and idempotent upsert.
+
+## Final Decisions
+- Seed contains 13 distinct `酒母名` values from the PDF.
+- Seed inserts/updates `mes.mst_material` only; historical lot/movement seeding remains a later task.
+
+## Active Implementation Task: Fix Shubo Site Type Loading
+
+## Goal
+- Fix the `酒母管理` page load failure caused by a PostgREST embedded relationship lookup from `mst_sites.site_type_id`.
+- Keep the page's site selector limited to inventory-counting site types without depending on undeclared database foreign keys.
+
+## Scope
+- Update this spec before changing source code.
+- Replace the `mst_sites.select('..., site_type:site_type_id(spec)')` query in `ShuboInventory.vue`.
+- Load `mst_sites.site_type_id` and `registry_def(kind = site_type)` rows separately, then join them in frontend memory by `def_id`.
+- Keep the existing interpretation that `inventory_count_flg !== false` means the site can be shown.
+
+## Non-Goals
+- Do not add a database foreign key from `mst_sites.site_type_id` to `registry_def.def_id`.
+- Do not change `shubo_receive` server-side site validation in this fix.
+- Do not change generic site master behavior.
+
+## Affected Files
+- `specs/current-task.md`
+- `beeradmin_tail/src/views/Pages/ShuboInventory.vue`
+
+## Validation Plan
+- Run focused ESLint for `ShuboInventory.vue`.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- `ShuboInventory.vue` now loads site type specs from `registry_def` explicitly and no longer relies on a PostgREST relationship between `mst_sites` and `site_type_id`.
+
+## Active Implementation Task: SQL Deploy Scripts Exclude Scripts SQL
+
+## Goal
+- Prevent SQL deploy scripts from deploying operator/helper SQL files that live under the repository `scripts/` folder.
+- Keep local SQL deployment focused on database schema/function/seed SQL under normal deploy directories such as `DB/`.
+
+## Scope
+- Update this spec before changing the shell script.
+- Modify `scripts/sql_deploy_local.sh` so changed SQL files whose repository path starts with `scripts/` are excluded before safety checks, dry-run output, and execution.
+- Apply the same exclusion to `scripts/deploy_remote.sh` and its SQL command preview path.
+- Keep existing dry-run, Docker target, remote target, and high-risk SQL safety behavior unchanged for deployable SQL files.
+
+## Non-Goals
+- Do not move or rename any SQL files.
+- Do not change operator-only cleanup scripts.
+
+## Affected Files
+- `specs/current-task.md`
+- `scripts/sql_deploy_local.sh`
+- `scripts/deploy_remote.sh`
+- `scripts/export_sql_deploy_commands.sh`
+
+## Validation Plan
+- Run `bash -n scripts/sql_deploy_local.sh`.
+- Run `bash -n scripts/deploy_remote.sh`.
+- Run `bash -n scripts/export_sql_deploy_commands.sh`.
+- Run `scripts/sql_deploy_local.sh --help`.
+- Run `scripts/deploy_remote.sh --help`.
+- Run `scripts/export_sql_deploy_commands.sh --help`.
+- Verify the scripts-folder path predicate excludes `scripts/*.sql` and does not exclude `DB/**/*.sql`.
+
+## Final Decisions
+- `scripts/sql_deploy_local.sh` filters changed SQL files through `is_deployable_sql_file`.
+- `scripts/deploy_remote.sh` and `scripts/export_sql_deploy_commands.sh` use the same deployable SQL predicate.
+- Any changed SQL path under `scripts/` is omitted from printed deploy lists, safety scans, dry-run/preview command lists, copy steps, and execution loops.
+
 ## Active Implementation Task: Shubo Phase 1 Inventory Foundation
 
 ## Goal

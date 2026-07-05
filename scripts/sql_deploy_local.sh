@@ -13,6 +13,9 @@ Options:
   -n, --dry-run  Print changed SQL files and psql commands without executing them.
   -h, --help     Show this help.
 
+Notes:
+  SQL files under scripts/ are operator/helper scripts and are never included.
+
 Environment:
   DB_CONTAINER  Local Docker database container. Default: supabase_db_beer
   DB_USER       PostgreSQL user. Default: postgres
@@ -63,6 +66,11 @@ check_sql_file_safety() {
   done < "$sql_file"
 
   return "$blocked"
+}
+
+is_deployable_sql_file() {
+  local sql_file=$1
+  [[ $sql_file != scripts/* ]]
 }
 
 check_sql_files_safety() {
@@ -133,7 +141,10 @@ if ! git rev-parse --verify --quiet "${base_hash}^{commit}" >/dev/null; then
   exit 1
 fi
 
-sql_files=$(git diff --name-only --diff-filter=ACMR "$base_hash" -- '*.sql' '*.SQL')
+sql_files=$(git diff --name-only --diff-filter=ACMR "$base_hash" -- '*.sql' '*.SQL' | while IFS= read -r sql_file; do
+  is_deployable_sql_file "$sql_file" || continue
+  printf "%s\n" "$sql_file"
+done)
 
 if [[ -z $sql_files ]]; then
   printf "# No changed SQL files found since %s\n" "$base_hash"

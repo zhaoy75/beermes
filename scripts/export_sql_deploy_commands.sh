@@ -23,6 +23,9 @@ Environment:
   DB_USER       PostgreSQL user. Default: postgres
   DB_NAME       PostgreSQL database. Default: postgres
 
+Notes:
+  SQL files under scripts/ are operator/helper scripts and are never included.
+
 Examples:
   scripts/export_sql_deploy_commands.sh 6967546d2925acaafcbbde34ee6b52778064b5b3 1.2.3.4
   scripts/export_sql_deploy_commands.sh --pem-file ~/.ssh/craftbeer.pem 6967546d2925acaafcbbde34ee6b52778064b5b3 1.2.3.4
@@ -69,9 +72,9 @@ check_sql_file_safety() {
   return "$blocked"
 }
 
-is_operator_only_sql_file() {
+is_deployable_sql_file() {
   local sql_file=$1
-  [[ $sql_file == "scripts/delete_transaction_data_by_tenant.sql" ]]
+  [[ $sql_file != scripts/* ]]
 }
 
 check_sql_files_safety() {
@@ -79,7 +82,6 @@ check_sql_files_safety() {
   local sql_file
   while IFS= read -r sql_file; do
     [[ -z $sql_file ]] && continue
-    is_operator_only_sql_file "$sql_file" && continue
     check_sql_file_safety "$sql_file" || blocked=1
   done <<< "$sql_files"
   if [[ $blocked == 1 ]]; then
@@ -149,7 +151,7 @@ if ! git rev-parse --verify --quiet "${base_hash}^{commit}" >/dev/null; then
 fi
 
 sql_files=$(git diff --name-only --diff-filter=ACMR "$base_hash" -- '*.sql' '*.SQL' | while IFS= read -r sql_file; do
-  is_operator_only_sql_file "$sql_file" && continue
+  is_deployable_sql_file "$sql_file" || continue
   printf "%s\n" "$sql_file"
 done)
 

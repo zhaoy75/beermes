@@ -295,9 +295,12 @@ type MaterialMasterRow = {
 type SiteMasterRow = {
   id: string
   name: string | null
-  site_type?: {
-    spec?: JsonMap | null
-  } | null
+  site_type_id: string | null
+}
+
+type SiteTypeRow = {
+  def_id: string
+  spec: JsonMap | null
 }
 
 const { t } = useI18n()
@@ -432,16 +435,18 @@ function resetAddForm() {
 }
 
 async function loadMasterData() {
-  const [uomResult, typeResult, materialResult, siteResult] = await Promise.all([
+  const [uomResult, typeResult, materialResult, siteResult, siteTypeResult] = await Promise.all([
     supabase.from('mst_uom').select('id, code').ilike('code', 'L').limit(1),
     supabase.from('type_def').select('type_id, code, parent_type_id').eq('domain', 'material_type').eq('is_active', true),
     supabase.schema('mes').from('mst_material').select('id, material_code, material_name, material_type_id').eq('status', 'active').order('material_name', { ascending: true }),
-    supabase.from('mst_sites').select('id, name, site_type:site_type_id(spec)').order('name', { ascending: true }),
+    supabase.from('mst_sites').select('id, name, site_type_id').order('name', { ascending: true }),
+    supabase.from('registry_def').select('def_id, spec').eq('kind', 'site_type').eq('is_active', true),
   ])
   if (uomResult.error) throw uomResult.error
   if (typeResult.error) throw typeResult.error
   if (materialResult.error) throw materialResult.error
   if (siteResult.error) throw siteResult.error
+  if (siteTypeResult.error) throw siteTypeResult.error
 
   literUomId.value = toText(uomResult.data?.[0]?.id)
 
@@ -468,8 +473,12 @@ async function loadMasterData() {
       id: row.id,
       label: `${row.material_code} — ${row.material_name}`,
     }))
+  const siteTypeSpecById = new Map(
+    ((siteTypeResult.data ?? []) as SiteTypeRow[])
+      .map((row) => [row.def_id, row.spec] as const),
+  )
   siteOptions.value = ((siteResult.data ?? []) as SiteMasterRow[])
-    .filter((row) => row.site_type?.spec?.inventory_count_flg !== false)
+    .filter((row) => siteTypeSpecById.get(String(row.site_type_id ?? ''))?.inventory_count_flg !== false)
     .map((row) => ({ id: row.id, name: row.name ?? row.id }))
 }
 

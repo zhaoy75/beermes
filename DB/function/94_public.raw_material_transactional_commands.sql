@@ -214,6 +214,39 @@ begin
 end;
 $$;
 
+create or replace function public._raw_material_assert_inventory_counting_site(
+  p_tenant uuid,
+  p_site_id uuid,
+  p_error_code text default 'RMSITE001'
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if p_tenant is null or p_site_id is null then
+    raise exception '%: tenant and site id are required', coalesce(nullif(p_error_code, ''), 'RMSITE001');
+  end if;
+
+  if not exists (
+    select 1
+    from public.mst_sites site
+    join public.registry_def site_type
+      on site_type.def_id = site.site_type_id
+     and site_type.kind = 'site_type'
+     and site_type.is_active = true
+    where site.tenant_id = p_tenant
+      and site.id = p_site_id
+      and coalesce((site_type.spec ->> 'inventory_count_flg')::boolean, true) = true
+  ) then
+    raise exception '%: site must be inventory-counting', coalesce(nullif(p_error_code, ''), 'RMSITE001');
+  end if;
+end;
+$$;
+
+comment on function public._raw_material_assert_inventory_counting_site(uuid, uuid, text) is '{"version":1}';
+
 create or replace function public._raw_material_save_lot_attrs(
   p_tenant uuid,
   p_lot_id uuid,
@@ -391,6 +424,7 @@ begin
   if v_material_id is null or v_site_id is null or v_uom_id is null or v_qty <= 0 then
     raise exception 'RMINVC002: material_id, site_id, uom_id, and positive qty are required';
   end if;
+  perform public._raw_material_assert_inventory_counting_site(v_tenant, v_site_id, 'RMINVC003');
 
   insert into public.lot (
     tenant_id,
@@ -481,6 +515,8 @@ begin
 end;
 $$;
 
+comment on function public.raw_material_inventory_create(jsonb) is '{"version":2}';
+
 create or replace function public.raw_material_inventory_adjust(p_lot_id uuid, p_doc jsonb)
 returns jsonb
 language plpgsql
@@ -519,6 +555,7 @@ begin
   if v_lot.site_id is null then
     raise exception 'RMINVA003: lot site is required';
   end if;
+  perform public._raw_material_assert_inventory_counting_site(v_tenant, v_lot.site_id, 'RMINVA006');
 
   v_next_qty := coalesce(nullif(p_doc ->> 'next_qty', '')::numeric, nullif(p_doc ->> 'qty', '')::numeric);
   v_uom_id := coalesce(nullif(p_doc ->> 'uom_id', '')::uuid, v_lot.uom_id);
@@ -612,6 +649,8 @@ begin
 end;
 $$;
 
+comment on function public.raw_material_inventory_adjust(uuid, jsonb) is '{"version":3}';
+
 create or replace function public.raw_material_inventory_move(p_lot_id uuid, p_doc jsonb)
 returns jsonb
 language plpgsql
@@ -659,6 +698,7 @@ begin
   if v_dest_site_id is null or v_dest_site_id = v_lot.site_id then
     raise exception 'RMINVM004: different destination site is required';
   end if;
+  perform public._raw_material_assert_inventory_counting_site(v_tenant, v_dest_site_id, 'RMINVM007');
   if v_uom_id is null or v_qty <= 0 then
     raise exception 'RMINVM005: move requires positive current quantity and uom_id';
   end if;
@@ -742,6 +782,8 @@ begin
   return jsonb_build_object('lot_id', p_lot_id, 'movement_id', v_movement_id);
 end;
 $$;
+
+comment on function public.raw_material_inventory_move(uuid, jsonb) is '{"version":3}';
 
 create or replace function public.raw_material_inventory_dispose(p_lot_id uuid, p_doc jsonb default '{}'::jsonb)
 returns jsonb
@@ -1222,6 +1264,7 @@ revoke execute on function public._raw_material_generate_doc_no(text, timestampt
 revoke execute on function public._raw_material_generate_lot_no(text, timestamptz) from public, anon, authenticated;
 revoke execute on function public._raw_material_lot_site_qty(uuid, uuid, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public._raw_material_refresh_projection_locked(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public._raw_material_assert_inventory_counting_site(uuid, uuid, text) from public, anon, authenticated;
 revoke execute on function public._raw_material_save_lot_attrs(uuid, uuid, jsonb, jsonb) from public, anon, authenticated;
 revoke execute on function public._raw_material_posted_movement(uuid, text, public.inv_doc_type, timestamptz, uuid, uuid, text, text, jsonb) from public, anon, authenticated;
 
@@ -1245,9 +1288,6 @@ grant execute on function public.raw_material_receipt_save_and_post(jsonb) to au
 grant execute on function public.raw_material_receipt_delete(uuid) to authenticated, service_role;
 grant execute on function public.inv_inventory_refresh_projection(uuid[]) to service_role;
 
-comment on function public.raw_material_inventory_create(jsonb) is '{"version":1}';
-comment on function public.raw_material_inventory_adjust(uuid, jsonb) is '{"version":2}';
-comment on function public.raw_material_inventory_move(uuid, jsonb) is '{"version":2}';
 comment on function public.raw_material_inventory_dispose(uuid, jsonb) is '{"version":3}';
 comment on function public.raw_material_receipt_save(jsonb) is '{"version":1}';
 comment on function public.raw_material_receipt_post(uuid) is '{"version":1}';

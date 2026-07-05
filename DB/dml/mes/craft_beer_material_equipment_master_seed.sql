@@ -7,14 +7,10 @@
 -- Behavior:
 --   1. resolves tenant from session setting app.seed_tenant_id
 --   2. resolves industry from public.industry.code = 'CRAFT_BEER'
---   3. clears tenant rows for:
---        - public.type_def            domain in ('material_type','equipment_type')
---        - public.attr_def            domain in ('material','equipment')
---        - public.attr_set            domain in ('material','equipment')
---        - public.attr_set_rule       rows attached to the above
---        - public.entity_attr_set     entity_type in ('material_type','equipment_type')
---   4. inserts craft-beer-oriented type tree, attr defs, attr sets, set rules,
---      and type-to-attr_set assignments
+--   3. refreshes tenant rows for craft-beer material/equipment type trees,
+--      attr defs, attr sets, set rules, and type-to-attr_set assignments
+--   4. preserves existing type_def.type_id, attr_def.attr_id, and
+--      attr_set.attr_set_id values so referenced business rows remain valid
 
 DO $seed$
 DECLARE
@@ -97,23 +93,11 @@ BEGIN
        )
      );
 
-  DELETE FROM public.attr_set
-   WHERE tenant_id = v_tenant
-     AND domain IN ('material', 'equipment');
-
-  DELETE FROM public.attr_def
-   WHERE tenant_id = v_tenant
-     AND domain IN ('material', 'equipment');
-
   DELETE FROM public.entity_attr_set
    WHERE tenant_id = v_tenant
      AND entity_type IN ('material_type', 'equipment_type');
 
-  DELETE FROM public.type_def
-   WHERE tenant_id = v_tenant
-     AND domain IN ('material_type', 'equipment_type');
-
-  WITH type_seed AS (
+  WITH raw_type_seed AS (
     SELECT
       seed.domain,
       seed.code,
@@ -122,8 +106,7 @@ BEGIN
       seed.name_i18n::jsonb AS name_i18n,
       seed.sort_order,
       seed.description,
-      seed.meta::jsonb AS meta,
-      gen_random_uuid() AS type_id
+      seed.meta::jsonb AS meta
     FROM (
       VALUES
         ('material_type', 'MATERIAL', NULL, 'Material', '{"ja":"原材料・資材","en":"Material"}', 10, 'Root node for craft-beer material classification', '{"level":"root","recommended_attr_sets":[]}'),
@@ -228,6 +211,24 @@ BEGIN
         ('equipment_type', 'MICROBIOLOGY_INCUBATOR', 'QUALITY_CONTROL', 'Microbiology Incubator', '{"ja":"微生物培養器","en":"Microbiology Incubator"}', 20, 'Microbiology incubation equipment', '{"recommended_attr_sets":["equipment_common"]}')
     ) AS seed(domain, code, parent_code, name, name_i18n, sort_order, description, meta)
   ),
+  type_seed AS (
+    SELECT
+      raw.domain,
+      raw.code,
+      raw.parent_code,
+      raw.name,
+      raw.name_i18n,
+      raw.sort_order,
+      raw.description,
+      raw.meta,
+      COALESCE(existing.type_id, gen_random_uuid()) AS type_id
+    FROM raw_type_seed raw
+    LEFT JOIN public.type_def existing
+      ON existing.tenant_id = v_tenant
+     AND existing.domain = raw.domain
+     AND existing.industry_id IS NOT DISTINCT FROM v_industry_id
+     AND existing.code = raw.code
+  ),
   resolved_tree AS (
     SELECT
       node.type_id,
@@ -263,7 +264,19 @@ BEGIN
     description,
     meta,
     true
-  FROM resolved_tree;
+  FROM resolved_tree
+  ON CONFLICT (tenant_id, domain, industry_id, code)
+  DO UPDATE SET
+    scope = EXCLUDED.scope,
+    owner_id = EXCLUDED.owner_id,
+    name = EXCLUDED.name,
+    name_i18n = EXCLUDED.name_i18n,
+    parent_type_id = EXCLUDED.parent_type_id,
+    sort_order = EXCLUDED.sort_order,
+    description = EXCLUDED.description,
+    meta = EXCLUDED.meta,
+    is_active = EXCLUDED.is_active,
+    updated_at = now();
 
   INSERT INTO public.attr_def (
     tenant_id, domain, scope, owner_id, industry_id, code, name, name_i18n,
@@ -352,7 +365,26 @@ BEGIN
       ('equipment', 'package_format', 'Package Format', '{"ja":"包装形態","en":"Package Format"}', 'string', NULL, false, NULL::numeric, NULL::numeric, '["bottle","can","keg","mixed"]', 'Supported package format', 410, '{"group":"packaging_line"}'),
       ('equipment', 'rated_speed_cph', 'Rated Speed CPH', '{"ja":"定格能力 CPH","en":"Rated Speed CPH"}', 'number', NULL, false, 0, NULL::numeric, NULL, 'Rated speed in containers per hour', 420, '{"group":"packaging_line"}'),
       ('equipment', 'rinser_integrated', 'Rinser Integrated', '{"ja":"リンサー内蔵","en":"Rinser Integrated"}', 'boolean', NULL, false, NULL::numeric, NULL::numeric, NULL, 'Whether rinser is integrated', 430, '{"group":"packaging_line"}')
-  ) AS defs(domain, code, name, name_i18n, data_type, uom_code, required, num_min, num_max, allowed_values, description, sort_order, meta);
+  ) AS defs(domain, code, name, name_i18n, data_type, uom_code, required, num_min, num_max, allowed_values, description, sort_order, meta)
+  ON CONFLICT (tenant_id, domain, industry_id, code)
+  DO UPDATE SET
+    scope = EXCLUDED.scope,
+    owner_id = EXCLUDED.owner_id,
+    name = EXCLUDED.name,
+    name_i18n = EXCLUDED.name_i18n,
+    data_type = EXCLUDED.data_type,
+    uom_id = EXCLUDED.uom_id,
+    ref_kind = EXCLUDED.ref_kind,
+    ref_domain = EXCLUDED.ref_domain,
+    required = EXCLUDED.required,
+    num_min = EXCLUDED.num_min,
+    num_max = EXCLUDED.num_max,
+    allowed_values = EXCLUDED.allowed_values,
+    description = EXCLUDED.description,
+    sort_order = EXCLUDED.sort_order,
+    meta = EXCLUDED.meta,
+    is_active = EXCLUDED.is_active,
+    updated_at = now();
 
   INSERT INTO public.attr_set (
     tenant_id, domain, scope, owner_id, industry_id, code, name, name_i18n,
@@ -385,7 +417,18 @@ BEGIN
       ('equipment', 'equipment_brewhouse', 'Equipment Brewhouse', '{"ja":"仕込設備属性","en":"Equipment Brewhouse"}', 'Brewhouse equipment attributes', 30, '{"category":"brewhouse"}'),
       ('equipment', 'equipment_cold_side', 'Equipment Cold Side', '{"ja":"セラー設備属性","en":"Equipment Cold Side"}', 'Cold-side equipment attributes', 40, '{"category":"cold_side"}'),
       ('equipment', 'equipment_packaging_line', 'Equipment Packaging Line', '{"ja":"包装設備属性","en":"Equipment Packaging Line"}', 'Packaging line equipment attributes', 50, '{"category":"packaging_line"}')
-  ) AS sets(domain, code, name, name_i18n, description, sort_order, meta);
+  ) AS sets(domain, code, name, name_i18n, description, sort_order, meta)
+  ON CONFLICT (tenant_id, domain, industry_id, code)
+  DO UPDATE SET
+    scope = EXCLUDED.scope,
+    owner_id = EXCLUDED.owner_id,
+    name = EXCLUDED.name,
+    name_i18n = EXCLUDED.name_i18n,
+    description = EXCLUDED.description,
+    sort_order = EXCLUDED.sort_order,
+    meta = EXCLUDED.meta,
+    is_active = EXCLUDED.is_active,
+    updated_at = now();
 
   INSERT INTO public.attr_set_rule (
     tenant_id, attr_set_id, attr_id, required, ui_section, ui_widget, help_text,

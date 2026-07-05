@@ -1,5 +1,36 @@
 # Current Task
 
+## Active Implementation Task: Craft Beer Type/Attribute Seed Idempotency
+
+## Goal
+- Fix `DB/dml/mes/craft_beer_material_equipment_master_seed.sql` so rerunning it does not delete `public.type_def` rows referenced by `mes.mst_material`.
+- Preserve stable IDs for existing craft-beer material/equipment type and attribute definitions.
+
+## Scope
+- Update this spec before changing the seed.
+- Review existing type/attribute docs and schema constraints.
+- Replace destructive delete/reinsert behavior for `type_def`, `attr_def`, and `attr_set` with id-preserving upserts.
+- Keep assignment/rule tables refreshable where they do not hold business values.
+
+## Non-Goals
+- Do not migrate or rewrite existing `mes.mst_material` rows.
+- Do not remove obsolete user-created types or attributes.
+- Do not change table DDL or FK behavior.
+
+## Affected Files
+- `specs/current-task.md`
+- `DB/dml/mes/craft_beer_material_equipment_master_seed.sql`
+
+## Validation Plan
+- Run SQL static review for delete statements and `ON CONFLICT` targets.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- `craft_beer_material_equipment_master_seed.sql` no longer deletes `public.type_def`, `public.attr_def`, or `public.attr_set` rows for material/equipment domains.
+- Existing `type_def.type_id` values are reused by matching tenant/domain/industry/code before inserting; missing seed rows still receive new UUIDs.
+- `type_def`, `attr_def`, and `attr_set` now use `ON CONFLICT (tenant_id, domain, industry_id, code) DO UPDATE` to refresh seeded metadata in place.
+- `attr_set_rule` and `entity_attr_set` are still refreshed by delete/reinsert because they are seed-owned assignment rows, not business-value definitions.
+
 ## Active Implementation Task: Raw Material Inventory Visible Site Hardening
 
 ## Goal

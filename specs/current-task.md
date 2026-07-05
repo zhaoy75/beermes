@@ -46,6 +46,10 @@
   - preview validates new node extension shapes where practical
   - tree release snapshots material requirements
   - tree release derives material plans from `material_requirements[]` while preserving legacy input fallback
+- Add an operator-only script to remove all `mes.mst_material` master rows for a single tenant.
+- Add a local shell entrypoint, patterned after `scripts/sql_deploy_local.sh`, that runs the material cleanup SQL with `tenant_id` as the required positional parameter.
+- Add a workbook-derived craft-beer material seed from `原材料受払簿.xlsx`, using only the `Malt`, `Hop`, and `Yeast` sheets.
+- Rewrite the B0349 Highly Lively IPA recipe seed so recipe material rows bind to `mes.mst_material` through `material_code`, and the seed validates/snapshots resolved material IDs.
 
 ## Non-Goals
 - Do not add new physical tables in this task.
@@ -58,6 +62,7 @@
 - Do not remove `recipe_body_v1` support in this task; template population is scoped to new craft-beer `recipe_body_v2` creation.
 - Do not add new batch trace or material action confirmation tables in this task.
 - Do not change existing batch execution RPC signatures for this task.
+- Do not delete material type definitions, UOM rows, equipment, recipes, batches, lots, or inventory movements when removing material master rows.
 
 ## Affected Files
 - `specs/current-task.md`
@@ -85,6 +90,9 @@
 - `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
 - `beeradmin_tail/src/locales/en.json`
 - `beeradmin_tail/src/locales/ja.json`
+- `scripts/delete_material_master_by_tenant.sql`
+- `scripts/delete_material_master_by_tenant_local.sh`
+- `DB/dml/mes/mst_material_from_raw_material_ledger.sql`
 
 ## Data Model / API Changes
 - No new tables are introduced.
@@ -122,6 +130,7 @@
 - Recipe Edit target metric rows copied from the recipe template must not be deletable.
 - Recipe Edit target metrics must be shown as their own top-level `目標指標` section between Recipe Header and Materials, not inside the Quality section.
 - Recipe Edit must hide the top-level `品質` section; existing `quality.global_checks` and `quality.release_criteria` data stays preserved but is not edited from this page.
+- Recipe Edit must hide the top-level `文書` section; existing `recipe_body_json.documents` data stays preserved but is not edited from this page.
 - Refresh the B0349 Highly Lively IPA #10 recipe DML so the seeded recipe matches the current craft-beer template target metric contract.
 - Batch Step Execution displays material-action execution metadata from `mes.batch_material_plan.requirement_json.execution` or `snapshot_json.execution`.
 - Batch Step Execution captures material-action confirmation fields on the actual material row and persists them as `snapshot_json.material_action_confirmation`.
@@ -192,6 +201,7 @@
 - Template-provided target metric rows cannot be deleted; only manually added custom target metric rows can be removed.
 - The `目標指標` editor is a separate top-level section immediately after Recipe Header and before Materials; the Quality section remains for global quality checks and release criteria.
 - The top-level `品質` section is hidden in Recipe Edit until quality-check/release-criteria editing is reintroduced.
+- The top-level `文書` section is hidden in Recipe Edit until document-reference editing is reintroduced.
 - Existing/current recipe source and `recipe_body_v1` compatibility are retained until a separate migration plan explicitly removes them.
 - The existing Copy action keeps copying the selected source recipe version unchanged; it does not replace source process data with the craft-beer template.
 - The Recipe Header section remains visible as a header row while its body can be folded with the same ON/OFF switch used by other sections.
@@ -218,6 +228,11 @@
 - Recipe creation keeps concrete trace definitions out of process nodes; `data_capture_template_codes[]` is preserved as authoring intent for batch release.
 - `仕込簿` template population must not write values into non-anchor cells inside merged ranges; Excel treats those as repairable workbook damage. The exporter should preserve the template's existing cell style attributes when replacing cell values.
 - `仕込簿` cell replacement must match self-closing `<c .../>` cells before normal `<c ...>...</c>` cells. Otherwise the regex can consume adjacent cells through the next closing `</c>`, causing Excel to delete worksheet cell records during repair.
+- Material master cleanup is tenant-scoped and operator-only. By default it refuses to delete if material master rows are referenced by batch actuals, lots, or inventory movement lines. With explicit `allow_reference_cleanup=true`, it clears nullable references that can be cleared without deleting transaction rows, but still refuses inventory movement lines that would violate `inv_mov_line_has_item`.
+- Local material master cleanup runs through `scripts/delete_material_master_by_tenant_local.sh <tenant-id>`, which validates the tenant UUID, targets the configured local Docker database, prompts for confirmation on real deletes, and delegates the guarded data changes to `scripts/delete_material_master_by_tenant.sql`.
+- Workbook-derived material seed inserts or updates `mes.mst_material` rows only. It stores source workbook/sheet/row and ledger unit-price/summary quantities in `meta_json`; receipt and issue transaction rows are not generated by this material master seed.
+- B0349 recipe JSON uses `material_code` as the stable recipe-to-material-master binding, while `resolved_reference_json.materials[]` snapshots the current `mes.mst_material.id` for approval/release traceability.
+- B0349 recipe material-code scanning must use a PostgreSQL-compatible recursive CTE shape with one recursive term. Avoid `pg_temp`-qualified `DROP TABLE` for temporary staging tables before a temp schema exists.
 
 ## Validation Results
 - Craft beer template seed validation:
@@ -497,3 +512,55 @@
   - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
   - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
   - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+- Recipe Edit Documents section hide validation:
+  - Hidden the top-level `文書` section in Recipe Edit and removed its schema-summary badge.
+  - Existing `recipe_body_json.documents` remains preserved by load/save normalization.
+  - Updated `docs/UI/mes/recipeedit.md` to describe the hidden-current-UI behavior.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `npm run build` in `beeradmin_tail`: passed with the existing large-chunk Vite warning.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+- Material master cleanup script validation:
+  - Added `scripts/delete_material_master_by_tenant.sql` as an operator-only psql script.
+  - Added `scripts/delete_material_master_by_tenant_local.sh` as the local Docker/psql entrypoint with `tenant_id` as the required positional parameter.
+  - `rg -n "[ \t]+$" specs/current-task.md scripts/delete_material_master_by_tenant.sql scripts/delete_material_master_by_tenant_local.sh`: passed with no trailing whitespace matches.
+  - `git diff --check -- specs/current-task.md`: passed.
+  - `bash -n scripts/delete_material_master_by_tenant_local.sh`: passed.
+  - `scripts/delete_material_master_by_tenant_local.sh --help`: passed.
+  - `scripts/delete_material_master_by_tenant_local.sh not-a-uuid`: failed fast with the expected UUID validation error.
+  - `psql --version`: passed, PostgreSQL client 18.4 is available.
+  - `shellcheck`: not run because the command is not installed.
+  - SQL apply/dry-run execution: not run because no local PostgreSQL server is listening on `/tmp:5432`.
+- Raw material ledger material seed validation:
+  - Read `/Users/zhao/Downloads/原材料受払簿.xlsx` sheets `Malt`, `Hop`, and `Yeast`.
+  - Added `DB/dml/mes/mst_material_from_raw_material_ledger.sql` with 157 idempotent `mes.mst_material` source rows.
+  - Workbook extraction count matched SQL source rows: 52 `Malt`, 74 `Hop`, 31 `Yeast`.
+  - SQL material code uniqueness check passed: 157 material codes, no duplicates.
+  - SQL type distribution check passed: 43 `MALT`, 68 `HOPS`, 29 `YEAST`, 15 `ADJUNCT`, 1 `PROCESS_AID`, 1 `FINING`.
+  - `rg -n "[ \t]+$" specs/current-task.md DB/dml/mes/mst_material_from_raw_material_ledger.sql`: passed with no trailing whitespace matches.
+  - `git diff --check -- specs/current-task.md`: passed.
+  - SQL apply test: not run because no local PostgreSQL server is listening on `/tmp:5432`.
+- B0349 material master reference rewrite validation:
+  - Rewrote `DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql` so recipe material rows include `material_code` bindings to `mes.mst_material`.
+  - Added B0349 material-reference seed rows for missing process-aid/material masters, while preserving existing workbook-derived material rows with `ON CONFLICT DO NOTHING`.
+  - Added seed-time validation that scans every `material_code` in `v_recipe_body` and fails when the code is not present in `mes.mst_material`.
+  - Added `resolved_reference_json.materials[]` snapshot with `material_code`, resolved `material_id`, material name, material type id, and status.
+  - Embedded recipe JSON parse: passed.
+  - Material-code coverage check passed: 118 material-name objects, 0 missing material codes, 18 distinct recipe material codes.
+  - Material-reference consistency check passed: JSON material codes exactly match the B0349 material-reference table codes.
+  - Process material-type guard passed: no process `material_requirements[]` row had `material_type` accidentally replaced with a `MAT_*` material code.
+  - `rg -n "[ \t]+$" specs/current-task.md DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`: passed with no trailing whitespace matches.
+  - `git diff --check -- specs/current-task.md DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`: passed.
+  - SQL apply test: not run because no local PostgreSQL server is listening on `/tmp:5432`.
+- B0349 material-code scan SQL follow-up validation:
+  - Fixed PostgreSQL recursive CTE error by rewriting the JSON walk as one recursive term with a lateral child stream.
+  - Removed the B0349 `pg_temp`-qualified temp-table drop that emitted `schema "pg_temp" does not exist, skipping`.
+  - Embedded recipe JSON parse: passed.
+  - Material-code coverage check passed: 118 material-name objects, 0 missing material codes, 18 distinct recipe material codes.
+  - Material-reference consistency check passed: JSON material codes exactly match the B0349 material-reference table codes.
+  - B0349-specific `DROP TABLE IF EXISTS pg_temp.b0349_material_ref` count: 0.
+  - Recursive walk checks: 2 recursive scans and 2 lateral child streams.
+  - `rg -n "[ \t]+$" specs/current-task.md DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`: passed with no trailing whitespace matches.
+  - `git diff --check -- specs/current-task.md DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`: passed.
+  - SQL apply test: not run because no local PostgreSQL server is listening on `/tmp:5432`.

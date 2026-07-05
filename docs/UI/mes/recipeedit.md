@@ -104,6 +104,9 @@
 ### Section 7: Documents
 - Purpose:
   - maintain `recipe_body_json.documents`
+- Current UI:
+  - hidden from Recipe Edit
+  - existing JSON data is preserved on save
 
 ### Section 8: Schema Summary
 - Purpose:
@@ -117,7 +120,6 @@
   - `Materials`
   - `Outputs`
   - `Process Tree / Flow Steps`
-  - `Documents`
 - Default state:
   - `Recipe Header`: ON
   - `Target Metrics`: ON
@@ -410,6 +412,9 @@
 ### Documents Grid
 - Source:
   - `recipe_body_json.documents`
+- Current UI:
+  - hidden from Recipe Edit
+  - existing JSON data is preserved on save
 - Main fields per row:
   - document code
   - document type
@@ -565,7 +570,7 @@
 
 ## Notes
 - This page is already aligned to the `mes` schema model rather than the deleted legacy recipe tables.
-- Top-level schema sections `outputs`, `quality`, and `documents` now have editable UI sections in addition to schema badges.
+- Top-level schema section `outputs` has an editable UI section in addition to schema badges; `quality` and `documents` are currently hidden while their JSON data is preserved.
 - Detailed flow-step editing is documented separately in:
   - [recipe_step_editor.md](/Users/zhao/dev/other/beer/docs/UI/mes/recipe_step_editor.md)
 - Nested process-tree design is documented in:

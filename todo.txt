@@ -1395,3 +1395,13 @@ I have a idea, recipe definition and process step related information should be 
     - for example, fermentation step, we need to record the fermentation temperature, fermentation pressure, fermentation pH, fermentation S.G. and fermentation time. so the trace data definition should include these fields and their data type.
       Date		Time	Sample	Tank Temp			Sample Temp	S.G.			Extract	pH	Name	Memo	
 - the open question is how to define additional material in process step at certain timing and condition  
+
+I have a problem, I have defined target_abv and actul_abv in phase 1. for phase 2, i already put 
+
+
+設備
+
+酒母
+
+在庫
+

@@ -4,6 +4,7 @@
 --   select set_config('app.seed_tenant_id', '<tenant-uuid>', false);
 --   \i DB/dml/uom_dml.sql
 --   \i DB/dml/mes/craft_beer_material_equipment_master_seed.sql
+--   \i DB/dml/mes/mst_material_from_raw_material_ledger.sql
 --   \i DB/dml/registry_def/recipe_body_schema_v2.sql
 --   \i DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql
 --
@@ -16,6 +17,9 @@
 --   - public.mst_uom contains kg, g, L, C, min, hour, and %
 --   - public.type_def contains craft-beer material_type rows seeded by
 --     craft_beer_material_equipment_master_seed.sql
+--   - mes.mst_material contains workbook-derived material rows seeded by
+--     mst_material_from_raw_material_ledger.sql. This seed inserts missing
+--     B0349-only process-aid/material rows when needed.
 --   - mes.mst_recipe and mes.mst_recipe_version exist from DB/ddl/mes_recipe.sql
 
 DO $seed$
@@ -29,6 +33,8 @@ DECLARE
   v_recipe_id uuid;
   v_recipe_version_id uuid;
   v_recipe_body jsonb;
+  v_resolved_reference_json jsonb;
+  v_missing_material_refs text;
 BEGIN
   SELECT industry_id
     INTO v_industry_id
@@ -98,6 +104,123 @@ BEGIN
     RAISE EXCEPTION 'Required craft-beer material_type rows are missing. Run craft_beer_material_equipment_master_seed.sql first.';
   END IF;
 
+  CREATE TEMP TABLE b0349_material_ref ON COMMIT DROP AS
+  SELECT *
+    FROM (
+      VALUES
+        ('MAT_B0349_BREWING_WATER', 'Brewing water', 'WATER', 'L', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"B0349_BREWING_WATER"}'::jsonb),
+        ('MAT_LEDGER_MALT_019', 'Crisp Maris Otter', 'BASE_MALT', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_MALT_019"}'::jsonb),
+        ('MAT_LEDGER_MALT_048', 'Weyermann Pils', 'BASE_MALT', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_MALT_048"}'::jsonb),
+        ('MAT_LEDGER_MALT_046', 'Weyermann Munich 1', 'SPECIALTY_MALT', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_MALT_046"}'::jsonb),
+        ('MAT_LEDGER_MALT_037', 'Weyermann Cara Amber', 'SPECIALTY_MALT', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_MALT_037"}'::jsonb),
+        ('MAT_LEDGER_MALT_045', 'Weyermann Melanoidin', 'SPECIALTY_MALT', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_MALT_045"}'::jsonb),
+        ('MAT_LEDGER_MALT_035', 'Weyermann Acidulated', 'SPECIALTY_MALT', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_MALT_035"}'::jsonb),
+        ('MAT_B0349_CASO4', 'CaSO4', 'PROCESS_AID', 'g', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"B0349_CASO4"}'::jsonb),
+        ('MAT_B0349_CACL2', 'CaCl2', 'PROCESS_AID', 'g', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"B0349_CACL2"}'::jsonb),
+        ('MAT_B0349_MGSO4', 'MgSO4', 'PROCESS_AID', 'g', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"B0349_MGSO4"}'::jsonb),
+        ('MAT_B0349_SERVOMYCES', 'Servomyces', 'PROCESS_AID', 'g', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"B0349_SERVOMYCES"}'::jsonb),
+        ('MAT_B0349_ALDC', 'ALDC', 'ENZYME', 'g', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"B0349_ALDC"}'::jsonb),
+        ('MAT_LEDGER_YEAST_037', 'Koppakleer', 'FINING', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_YEAST_037"}'::jsonb),
+        ('MAT_LEDGER_YEAST_007', 'LalBrew BRY-97', 'DRY_YEAST', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_YEAST_007"}'::jsonb),
+        ('MAT_LEDGER_HOP_014', 'Centennial', 'HOP_PELLET', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_HOP_014"}'::jsonb),
+        ('MAT_LEDGER_HOP_019', 'Columbus', 'HOP_PELLET', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_HOP_019"}'::jsonb),
+        ('MAT_LEDGER_HOP_006', 'Amarillo', 'HOP_PELLET', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_HOP_006"}'::jsonb),
+        ('MAT_LEDGER_HOP_011', 'Cascade', 'HOP_PELLET', 'kg', 'raw_material', '{"source":"b0349_recipe_seed","material_key":"MAT_LEDGER_HOP_011"}'::jsonb)
+    ) AS ref(
+      material_code,
+      material_name,
+      material_type_code,
+      uom_code,
+      material_category,
+      meta_json
+    );
+
+  WITH resolved AS (
+    SELECT
+      ref.*,
+      td.type_id AS material_type_id,
+      u.id AS uom_id
+    FROM b0349_material_ref ref
+    LEFT JOIN LATERAL (
+      SELECT type_id
+        FROM public.type_def td
+       WHERE td.tenant_id = v_tenant
+         AND td.domain = 'material_type'
+         AND td.industry_id = v_industry_id
+         AND td.code = ref.material_type_code
+       ORDER BY td.created_at
+       LIMIT 1
+    ) td ON true
+    LEFT JOIN LATERAL (
+      SELECT id
+        FROM public.mst_uom u
+       WHERE u.code = ref.uom_code
+         AND (u.tenant_id = v_tenant OR u.tenant_id IS NULL)
+       ORDER BY CASE WHEN u.tenant_id = v_tenant THEN 0 ELSE 1 END
+       LIMIT 1
+    ) u ON true
+  )
+  SELECT string_agg(material_code || ':' || coalesce(material_type_code, '?') || '/' || coalesce(uom_code, '?'), ', ' ORDER BY material_code)
+    INTO v_missing_material_refs
+    FROM resolved
+   WHERE material_type_id IS NULL
+      OR uom_id IS NULL;
+
+  IF v_missing_material_refs IS NOT NULL THEN
+    RAISE EXCEPTION 'B0349 material master references could not resolve type/uom: %', v_missing_material_refs;
+  END IF;
+
+  WITH resolved AS (
+    SELECT
+      ref.*,
+      td.type_id AS material_type_id,
+      u.id AS uom_id
+    FROM b0349_material_ref ref
+    JOIN LATERAL (
+      SELECT type_id
+        FROM public.type_def td
+       WHERE td.tenant_id = v_tenant
+         AND td.domain = 'material_type'
+         AND td.industry_id = v_industry_id
+         AND td.code = ref.material_type_code
+       ORDER BY td.created_at
+       LIMIT 1
+    ) td ON true
+    JOIN LATERAL (
+      SELECT id
+        FROM public.mst_uom u
+       WHERE u.code = ref.uom_code
+         AND (u.tenant_id = v_tenant OR u.tenant_id IS NULL)
+       ORDER BY CASE WHEN u.tenant_id = v_tenant THEN 0 ELSE 1 END
+       LIMIT 1
+    ) u ON true
+  )
+  INSERT INTO mes.mst_material (
+    tenant_id,
+    material_code,
+    material_name,
+    material_type_id,
+    base_uom_id,
+    material_category,
+    is_batch_managed,
+    is_lot_managed,
+    meta_json,
+    status
+  )
+  SELECT
+    v_tenant,
+    material_code,
+    material_name,
+    material_type_id,
+    uom_id,
+    material_category,
+    true,
+    true,
+    meta_json,
+    'active'
+  FROM resolved
+  ON CONFLICT (tenant_id, material_code) DO NOTHING;
+
   v_recipe_body := $json$
 {
   "schema_version": "recipe_body_v2",
@@ -162,7 +285,8 @@ BEGIN
         "basis": "per_batch",
         "attr_values": {
           "grist_pct": 51.8
-        }
+        },
+        "material_code": "MAT_LEDGER_MALT_019"
       },
       {
         "material_type": "BASE_MALT",
@@ -173,7 +297,8 @@ BEGIN
         "basis": "per_batch",
         "attr_values": {
           "grist_pct": 23.3
-        }
+        },
+        "material_code": "MAT_LEDGER_MALT_048"
       },
       {
         "material_type": "SPECIALTY_MALT",
@@ -184,7 +309,8 @@ BEGIN
         "basis": "per_batch",
         "attr_values": {
           "grist_pct": 13
-        }
+        },
+        "material_code": "MAT_LEDGER_MALT_046"
       },
       {
         "material_type": "SPECIALTY_MALT",
@@ -195,7 +321,8 @@ BEGIN
         "basis": "per_batch",
         "attr_values": {
           "grist_pct": 6.7
-        }
+        },
+        "material_code": "MAT_LEDGER_MALT_037"
       },
       {
         "material_type": "SPECIALTY_MALT",
@@ -206,7 +333,8 @@ BEGIN
         "basis": "per_batch",
         "attr_values": {
           "grist_pct": 3.1
-        }
+        },
+        "material_code": "MAT_LEDGER_MALT_045"
       },
       {
         "material_type": "SPECIALTY_MALT",
@@ -217,7 +345,8 @@ BEGIN
         "basis": "per_batch",
         "attr_values": {
           "grist_pct": 2.1
-        }
+        },
+        "material_code": "MAT_LEDGER_MALT_035"
       },
       {
         "material_type": "WATER",
@@ -225,7 +354,8 @@ BEGIN
         "material_role": "process_water",
         "qty": 1191,
         "uom_code": "L",
-        "basis": "per_batch"
+        "basis": "per_batch",
+        "material_code": "MAT_B0349_BREWING_WATER"
       },
       {
         "material_type": "PROCESS_AID",
@@ -233,7 +363,8 @@ BEGIN
         "material_role": "water_adjustment",
         "qty": 90,
         "uom_code": "g",
-        "basis": "per_batch"
+        "basis": "per_batch",
+        "material_code": "MAT_B0349_CASO4"
       },
       {
         "material_type": "PROCESS_AID",
@@ -241,7 +372,8 @@ BEGIN
         "material_role": "water_adjustment",
         "qty": 120,
         "uom_code": "g",
-        "basis": "per_batch"
+        "basis": "per_batch",
+        "material_code": "MAT_B0349_CACL2"
       },
       {
         "material_type": "PROCESS_AID",
@@ -249,7 +381,8 @@ BEGIN
         "material_role": "water_adjustment",
         "qty": 25,
         "uom_code": "g",
-        "basis": "per_batch"
+        "basis": "per_batch",
+        "material_code": "MAT_B0349_MGSO4"
       },
       {
         "material_type": "PROCESS_AID",
@@ -260,7 +393,8 @@ BEGIN
         "basis": "per_batch",
         "attr_values": {
           "source_timing_mark": "b"
-        }
+        },
+        "material_code": "MAT_B0349_SERVOMYCES"
       },
       {
         "material_type": "ENZYME",
@@ -271,7 +405,8 @@ BEGIN
         "basis": "per_batch",
         "attr_values": {
           "source_timing_mark": "b"
-        }
+        },
+        "material_code": "MAT_B0349_ALDC"
       },
       {
         "material_type": "FINING",
@@ -282,7 +417,8 @@ BEGIN
         "basis": "per_batch",
         "attr_values": {
           "source_timing_mark": "a"
-        }
+        },
+        "material_code": "MAT_LEDGER_YEAST_037"
       },
       {
         "material_type": "DRY_YEAST",
@@ -290,7 +426,8 @@ BEGIN
         "material_role": "yeast",
         "qty": 500,
         "uom_code": "g",
-        "basis": "per_batch"
+        "basis": "per_batch",
+        "material_code": "MAT_LEDGER_YEAST_007"
       },
       {
         "material_type": "HOP_PELLET",
@@ -302,7 +439,8 @@ BEGIN
         "attr_values": {
           "alpha_acid_pct": 9.7,
           "timing": "70 min"
-        }
+        },
+        "material_code": "MAT_LEDGER_HOP_014"
       },
       {
         "material_type": "HOP_PELLET",
@@ -314,7 +452,8 @@ BEGIN
         "attr_values": {
           "alpha_acid_pct": 14.3,
           "timing": "30 min"
-        }
+        },
+        "material_code": "MAT_LEDGER_HOP_019"
       },
       {
         "material_type": "HOP_PELLET",
@@ -326,7 +465,8 @@ BEGIN
         "attr_values": {
           "alpha_acid_pct": 7.3,
           "timing": "78 C WP"
-        }
+        },
+        "material_code": "MAT_LEDGER_HOP_006"
       },
       {
         "material_type": "HOP_PELLET",
@@ -338,7 +478,8 @@ BEGIN
         "attr_values": {
           "alpha_acid_pct": 9.7,
           "timing": "78 C WP"
-        }
+        },
+        "material_code": "MAT_LEDGER_HOP_014"
       },
       {
         "material_type": "HOP_PELLET",
@@ -350,7 +491,8 @@ BEGIN
         "attr_values": {
           "alpha_acid_pct": 14.3,
           "timing": "78 C WP"
-        }
+        },
+        "material_code": "MAT_LEDGER_HOP_019"
       },
       {
         "material_type": "HOP_PELLET",
@@ -362,7 +504,8 @@ BEGIN
         "attr_values": {
           "alpha_acid_pct": 7.3,
           "timing": "DH"
-        }
+        },
+        "material_code": "MAT_LEDGER_HOP_006"
       },
       {
         "material_type": "HOP_PELLET",
@@ -374,7 +517,8 @@ BEGIN
         "attr_values": {
           "alpha_acid_pct": 9.7,
           "timing": "DH"
-        }
+        },
+        "material_code": "MAT_LEDGER_HOP_014"
       },
       {
         "material_type": "HOP_PELLET",
@@ -386,7 +530,8 @@ BEGIN
         "attr_values": {
           "alpha_acid_pct": 5.9,
           "timing": "DH"
-        }
+        },
+        "material_code": "MAT_LEDGER_HOP_011"
       }
     ],
     "optional": []
@@ -416,42 +561,48 @@ BEGIN
                 "material_name": "Crisp Maris Otter",
                 "qty": 100,
                 "uom_code": "kg",
-                "basis": "per_batch"
+                "basis": "per_batch",
+                "material_code": "MAT_LEDGER_MALT_019"
               },
               {
                 "material_type": "BASE_MALT",
                 "material_name": "Weyermann Pils",
                 "qty": 45,
                 "uom_code": "kg",
-                "basis": "per_batch"
+                "basis": "per_batch",
+                "material_code": "MAT_LEDGER_MALT_048"
               },
               {
                 "material_type": "SPECIALTY_MALT",
                 "material_name": "Weyermann Munich1",
                 "qty": 25,
                 "uom_code": "kg",
-                "basis": "per_batch"
+                "basis": "per_batch",
+                "material_code": "MAT_LEDGER_MALT_046"
               },
               {
                 "material_type": "SPECIALTY_MALT",
                 "material_name": "Weyermann Cara amber",
                 "qty": 13,
                 "uom_code": "kg",
-                "basis": "per_batch"
+                "basis": "per_batch",
+                "material_code": "MAT_LEDGER_MALT_037"
               },
               {
                 "material_type": "SPECIALTY_MALT",
                 "material_name": "Weyermann Melanoidin",
                 "qty": 6,
                 "uom_code": "kg",
-                "basis": "per_batch"
+                "basis": "per_batch",
+                "material_code": "MAT_LEDGER_MALT_045"
               },
               {
                 "material_type": "SPECIALTY_MALT",
                 "material_name": "Weyermann Acid",
                 "qty": 4,
                 "uom_code": "kg",
-                "basis": "per_batch"
+                "basis": "per_batch",
+                "material_code": "MAT_LEDGER_MALT_035"
               }
             ],
             "parameters": [
@@ -495,7 +646,8 @@ BEGIN
                     "value": 51.8,
                     "uom_code": "%"
                   }
-                ]
+                ],
+                "material_code": "MAT_LEDGER_MALT_019"
               },
               {
                 "material_type": "BASE_MALT",
@@ -529,7 +681,8 @@ BEGIN
                     "value": 23.3,
                     "uom_code": "%"
                   }
-                ]
+                ],
+                "material_code": "MAT_LEDGER_MALT_048"
               },
               {
                 "material_type": "SPECIALTY_MALT",
@@ -563,7 +716,8 @@ BEGIN
                     "value": 13,
                     "uom_code": "%"
                   }
-                ]
+                ],
+                "material_code": "MAT_LEDGER_MALT_046"
               },
               {
                 "material_type": "SPECIALTY_MALT",
@@ -597,7 +751,8 @@ BEGIN
                     "value": 6.7,
                     "uom_code": "%"
                   }
-                ]
+                ],
+                "material_code": "MAT_LEDGER_MALT_037"
               },
               {
                 "material_type": "SPECIALTY_MALT",
@@ -631,7 +786,8 @@ BEGIN
                     "value": 3.1,
                     "uom_code": "%"
                   }
-                ]
+                ],
+                "material_code": "MAT_LEDGER_MALT_045"
               },
               {
                 "material_type": "SPECIALTY_MALT",
@@ -665,7 +821,8 @@ BEGIN
                     "value": 2.1,
                     "uom_code": "%"
                   }
-                ]
+                ],
+                "material_code": "MAT_LEDGER_MALT_035"
               }
             ]
           },
@@ -692,28 +849,32 @@ BEGIN
                     "material_name": "Mashing water",
                     "qty": 659,
                     "uom_code": "L",
-                    "basis": "per_batch"
+                    "basis": "per_batch",
+                    "material_code": "MAT_B0349_BREWING_WATER"
                   },
                   {
                     "material_type": "PROCESS_AID",
                     "material_name": "CaSO4",
                     "qty": 90,
                     "uom_code": "g",
-                    "basis": "per_batch"
+                    "basis": "per_batch",
+                    "material_code": "MAT_B0349_CASO4"
                   },
                   {
                     "material_type": "PROCESS_AID",
                     "material_name": "CaCl2",
                     "qty": 120,
                     "uom_code": "g",
-                    "basis": "per_batch"
+                    "basis": "per_batch",
+                    "material_code": "MAT_B0349_CACL2"
                   },
                   {
                     "material_type": "PROCESS_AID",
                     "material_name": "MgSO4",
                     "qty": 25,
                     "uom_code": "g",
-                    "basis": "per_batch"
+                    "basis": "per_batch",
+                    "material_code": "MAT_B0349_MGSO4"
                   }
                 ],
                 "parameters": [
@@ -754,7 +915,8 @@ BEGIN
                         "type": "always"
                       },
                       "operator_confirmation_required": true
-                    }
+                    },
+                    "material_code": "MAT_B0349_BREWING_WATER"
                   },
                   {
                     "material_type": "PROCESS_AID",
@@ -779,7 +941,8 @@ BEGIN
                         "type": "always"
                       },
                       "operator_confirmation_required": true
-                    }
+                    },
+                    "material_code": "MAT_B0349_CASO4"
                   },
                   {
                     "material_type": "PROCESS_AID",
@@ -804,7 +967,8 @@ BEGIN
                         "type": "always"
                       },
                       "operator_confirmation_required": true
-                    }
+                    },
+                    "material_code": "MAT_B0349_CACL2"
                   },
                   {
                     "material_type": "PROCESS_AID",
@@ -829,7 +993,8 @@ BEGIN
                         "type": "always"
                       },
                       "operator_confirmation_required": true
-                    }
+                    },
+                    "material_code": "MAT_B0349_MGSO4"
                   }
                 ]
               },
@@ -920,7 +1085,8 @@ BEGIN
                     "material_name": "Under LT plate water",
                     "qty": 80,
                     "uom_code": "L",
-                    "basis": "per_batch"
+                    "basis": "per_batch",
+                    "material_code": "MAT_B0349_BREWING_WATER"
                   }
                 ],
                 "material_requirements": [
@@ -947,7 +1113,8 @@ BEGIN
                         "type": "always"
                       },
                       "operator_confirmation_required": true
-                    }
+                    },
+                    "material_code": "MAT_B0349_BREWING_WATER"
                   }
                 ]
               },
@@ -983,7 +1150,8 @@ BEGIN
                     "material_name": "Sparge water",
                     "qty": 452,
                     "uom_code": "L",
-                    "basis": "per_batch"
+                    "basis": "per_batch",
+                    "material_code": "MAT_B0349_BREWING_WATER"
                   }
                 ],
                 "parameters": [
@@ -1018,7 +1186,8 @@ BEGIN
                         "type": "always"
                       },
                       "operator_confirmation_required": true
-                    }
+                    },
+                    "material_code": "MAT_B0349_BREWING_WATER"
                   }
                 ]
               }
@@ -1042,7 +1211,8 @@ BEGIN
                 "uom_code": "g",
                 "basis": "per_batch",
                 "alpha_acid_pct": 9.7,
-                "timing": "70 min"
+                "timing": "70 min",
+                "material_code": "MAT_LEDGER_HOP_014"
               },
               {
                 "material_type": "HOP_PELLET",
@@ -1051,21 +1221,24 @@ BEGIN
                 "uom_code": "g",
                 "basis": "per_batch",
                 "alpha_acid_pct": 14.3,
-                "timing": "30 min"
+                "timing": "30 min",
+                "material_code": "MAT_LEDGER_HOP_019"
               },
               {
                 "material_type": "PROCESS_AID",
                 "material_name": "Servomyces",
                 "qty": 10,
                 "uom_code": "g",
-                "basis": "per_batch"
+                "basis": "per_batch",
+                "material_code": "MAT_B0349_SERVOMYCES"
               },
               {
                 "material_type": "ENZYME",
                 "material_name": "ALDC",
                 "qty": 45,
                 "uom_code": "g",
-                "basis": "per_batch"
+                "basis": "per_batch",
+                "material_code": "MAT_B0349_ALDC"
               }
             ],
             "parameters": [
@@ -1113,7 +1286,8 @@ BEGIN
                     "value": 9.7,
                     "uom_code": "%"
                   }
-                ]
+                ],
+                "material_code": "MAT_LEDGER_HOP_014"
               },
               {
                 "material_type": "HOP_PELLET",
@@ -1151,7 +1325,8 @@ BEGIN
                     "value": 14.3,
                     "uom_code": "%"
                   }
-                ]
+                ],
+                "material_code": "MAT_LEDGER_HOP_019"
               },
               {
                 "material_type": "PROCESS_AID",
@@ -1176,7 +1351,8 @@ BEGIN
                     "type": "always"
                   },
                   "operator_confirmation_required": true
-                }
+                },
+                "material_code": "MAT_B0349_SERVOMYCES"
               },
               {
                 "material_type": "ENZYME",
@@ -1201,7 +1377,8 @@ BEGIN
                     "type": "always"
                   },
                   "operator_confirmation_required": true
-                }
+                },
+                "material_code": "MAT_B0349_ALDC"
               }
             ],
             "quality_checks": [
@@ -1279,7 +1456,8 @@ BEGIN
                     "uom_code": "g",
                     "basis": "per_batch",
                     "alpha_acid_pct": 7.3,
-                    "timing": "78 C WP"
+                    "timing": "78 C WP",
+                    "material_code": "MAT_LEDGER_HOP_006"
                   },
                   {
                     "material_type": "HOP_PELLET",
@@ -1288,7 +1466,8 @@ BEGIN
                     "uom_code": "g",
                     "basis": "per_batch",
                     "alpha_acid_pct": 9.7,
-                    "timing": "78 C WP"
+                    "timing": "78 C WP",
+                    "material_code": "MAT_LEDGER_HOP_014"
                   },
                   {
                     "material_type": "HOP_PELLET",
@@ -1297,14 +1476,16 @@ BEGIN
                     "uom_code": "g",
                     "basis": "per_batch",
                     "alpha_acid_pct": 14.3,
-                    "timing": "78 C WP"
+                    "timing": "78 C WP",
+                    "material_code": "MAT_LEDGER_HOP_019"
                   },
                   {
                     "material_type": "FINING",
                     "material_name": "Koppakleer",
                     "qty": 45,
                     "uom_code": "g",
-                    "basis": "per_batch"
+                    "basis": "per_batch",
+                    "material_code": "MAT_LEDGER_YEAST_037"
                   }
                 ],
                 "parameters": [
@@ -1351,7 +1532,8 @@ BEGIN
                         "value": 7.3,
                         "uom_code": "%"
                       }
-                    ]
+                    ],
+                    "material_code": "MAT_LEDGER_HOP_006"
                   },
                   {
                     "material_type": "HOP_PELLET",
@@ -1388,7 +1570,8 @@ BEGIN
                         "value": 9.7,
                         "uom_code": "%"
                       }
-                    ]
+                    ],
+                    "material_code": "MAT_LEDGER_HOP_014"
                   },
                   {
                     "material_type": "HOP_PELLET",
@@ -1425,7 +1608,8 @@ BEGIN
                         "value": 14.3,
                         "uom_code": "%"
                       }
-                    ]
+                    ],
+                    "material_code": "MAT_LEDGER_HOP_019"
                   },
                   {
                     "material_type": "FINING",
@@ -1450,7 +1634,8 @@ BEGIN
                         "type": "always"
                       },
                       "operator_confirmation_required": true
-                    }
+                    },
+                    "material_code": "MAT_LEDGER_YEAST_037"
                   }
                 ]
               },
@@ -1491,7 +1676,8 @@ BEGIN
             "material_name": "LalBrew BRY-97",
             "qty": 500,
             "uom_code": "g",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_LEDGER_YEAST_007"
           },
           {
             "material_type": "HOP_PELLET",
@@ -1500,7 +1686,8 @@ BEGIN
             "uom_code": "g",
             "basis": "per_batch",
             "alpha_acid_pct": 7.3,
-            "timing": "DH"
+            "timing": "DH",
+            "material_code": "MAT_LEDGER_HOP_006"
           },
           {
             "material_type": "HOP_PELLET",
@@ -1509,7 +1696,8 @@ BEGIN
             "uom_code": "g",
             "basis": "per_batch",
             "alpha_acid_pct": 9.7,
-            "timing": "DH"
+            "timing": "DH",
+            "material_code": "MAT_LEDGER_HOP_014"
           },
           {
             "material_type": "HOP_PELLET",
@@ -1518,7 +1706,8 @@ BEGIN
             "uom_code": "g",
             "basis": "per_batch",
             "alpha_acid_pct": 5.9,
-            "timing": "DH"
+            "timing": "DH",
+            "material_code": "MAT_LEDGER_HOP_011"
           }
         ],
         "parameters": [
@@ -1590,7 +1779,8 @@ BEGIN
                 "type": "always"
               },
               "operator_confirmation_required": true
-            }
+            },
+            "material_code": "MAT_LEDGER_YEAST_007"
           },
           {
             "material_type": "HOP_PELLET",
@@ -1627,7 +1817,8 @@ BEGIN
                 "value": 7.3,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_HOP_006"
           },
           {
             "material_type": "HOP_PELLET",
@@ -1664,7 +1855,8 @@ BEGIN
                 "value": 9.7,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_HOP_014"
           },
           {
             "material_type": "HOP_PELLET",
@@ -1701,7 +1893,8 @@ BEGIN
                 "value": 5.9,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_HOP_011"
           }
         ]
       }
@@ -1721,42 +1914,48 @@ BEGIN
             "material_name": "Crisp Maris Otter",
             "qty": 100,
             "uom_code": "kg",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_LEDGER_MALT_019"
           },
           {
             "material_type": "BASE_MALT",
             "material_name": "Weyermann Pils",
             "qty": 45,
             "uom_code": "kg",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_LEDGER_MALT_048"
           },
           {
             "material_type": "SPECIALTY_MALT",
             "material_name": "Weyermann Munich1",
             "qty": 25,
             "uom_code": "kg",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_LEDGER_MALT_046"
           },
           {
             "material_type": "SPECIALTY_MALT",
             "material_name": "Weyermann Cara amber",
             "qty": 13,
             "uom_code": "kg",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_LEDGER_MALT_037"
           },
           {
             "material_type": "SPECIALTY_MALT",
             "material_name": "Weyermann Melanoidin",
             "qty": 6,
             "uom_code": "kg",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_LEDGER_MALT_045"
           },
           {
             "material_type": "SPECIALTY_MALT",
             "material_name": "Weyermann Acid",
             "qty": 4,
             "uom_code": "kg",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_LEDGER_MALT_035"
           }
         ],
         "parameters": [
@@ -1814,7 +2013,8 @@ BEGIN
                 "value": 51.8,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_MALT_019"
           },
           {
             "material_type": "BASE_MALT",
@@ -1848,7 +2048,8 @@ BEGIN
                 "value": 23.3,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_MALT_048"
           },
           {
             "material_type": "SPECIALTY_MALT",
@@ -1882,7 +2083,8 @@ BEGIN
                 "value": 13,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_MALT_046"
           },
           {
             "material_type": "SPECIALTY_MALT",
@@ -1916,7 +2118,8 @@ BEGIN
                 "value": 6.7,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_MALT_037"
           },
           {
             "material_type": "SPECIALTY_MALT",
@@ -1950,7 +2153,8 @@ BEGIN
                 "value": 3.1,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_MALT_045"
           },
           {
             "material_type": "SPECIALTY_MALT",
@@ -1984,7 +2188,8 @@ BEGIN
                 "value": 2.1,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_MALT_035"
           }
         ]
       },
@@ -2002,28 +2207,32 @@ BEGIN
             "material_name": "Mashing water",
             "qty": 659,
             "uom_code": "L",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_B0349_BREWING_WATER"
           },
           {
             "material_type": "PROCESS_AID",
             "material_name": "CaSO4",
             "qty": 90,
             "uom_code": "g",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_B0349_CASO4"
           },
           {
             "material_type": "PROCESS_AID",
             "material_name": "CaCl2",
             "qty": 120,
             "uom_code": "g",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_B0349_CACL2"
           },
           {
             "material_type": "PROCESS_AID",
             "material_name": "MgSO4",
             "qty": 25,
             "uom_code": "g",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_B0349_MGSO4"
           }
         ],
         "parameters": [
@@ -2080,7 +2289,8 @@ BEGIN
                 "type": "always"
               },
               "operator_confirmation_required": true
-            }
+            },
+            "material_code": "MAT_B0349_BREWING_WATER"
           },
           {
             "material_type": "PROCESS_AID",
@@ -2105,7 +2315,8 @@ BEGIN
                 "type": "always"
               },
               "operator_confirmation_required": true
-            }
+            },
+            "material_code": "MAT_B0349_CASO4"
           },
           {
             "material_type": "PROCESS_AID",
@@ -2130,7 +2341,8 @@ BEGIN
                 "type": "always"
               },
               "operator_confirmation_required": true
-            }
+            },
+            "material_code": "MAT_B0349_CACL2"
           },
           {
             "material_type": "PROCESS_AID",
@@ -2155,7 +2367,8 @@ BEGIN
                 "type": "always"
               },
               "operator_confirmation_required": true
-            }
+            },
+            "material_code": "MAT_B0349_MGSO4"
           }
         ]
       },
@@ -2295,7 +2508,8 @@ BEGIN
             "material_name": "Under LT plate water",
             "qty": 80,
             "uom_code": "L",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_B0349_BREWING_WATER"
           }
         ],
         "hierarchy": {
@@ -2338,7 +2552,8 @@ BEGIN
                 "type": "always"
               },
               "operator_confirmation_required": true
-            }
+            },
+            "material_code": "MAT_B0349_BREWING_WATER"
           }
         ]
       },
@@ -2403,7 +2618,8 @@ BEGIN
             "material_name": "Sparge water",
             "qty": 452,
             "uom_code": "L",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_B0349_BREWING_WATER"
           }
         ],
         "parameters": [
@@ -2454,7 +2670,8 @@ BEGIN
                 "type": "always"
               },
               "operator_confirmation_required": true
-            }
+            },
+            "material_code": "MAT_B0349_BREWING_WATER"
           }
         ]
       },
@@ -2475,7 +2692,8 @@ BEGIN
             "uom_code": "g",
             "basis": "per_batch",
             "alpha_acid_pct": 9.7,
-            "timing": "70 min"
+            "timing": "70 min",
+            "material_code": "MAT_LEDGER_HOP_014"
           },
           {
             "material_type": "HOP_PELLET",
@@ -2484,21 +2702,24 @@ BEGIN
             "uom_code": "g",
             "basis": "per_batch",
             "alpha_acid_pct": 14.3,
-            "timing": "30 min"
+            "timing": "30 min",
+            "material_code": "MAT_LEDGER_HOP_019"
           },
           {
             "material_type": "PROCESS_AID",
             "material_name": "Servomyces",
             "qty": 10,
             "uom_code": "g",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_B0349_SERVOMYCES"
           },
           {
             "material_type": "ENZYME",
             "material_name": "ALDC",
             "qty": 45,
             "uom_code": "g",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_B0349_ALDC"
           }
         ],
         "parameters": [
@@ -2560,7 +2781,8 @@ BEGIN
                 "value": 9.7,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_HOP_014"
           },
           {
             "material_type": "HOP_PELLET",
@@ -2598,7 +2820,8 @@ BEGIN
                 "value": 14.3,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_HOP_019"
           },
           {
             "material_type": "PROCESS_AID",
@@ -2623,7 +2846,8 @@ BEGIN
                 "type": "always"
               },
               "operator_confirmation_required": true
-            }
+            },
+            "material_code": "MAT_B0349_SERVOMYCES"
           },
           {
             "material_type": "ENZYME",
@@ -2648,7 +2872,8 @@ BEGIN
                 "type": "always"
               },
               "operator_confirmation_required": true
-            }
+            },
+            "material_code": "MAT_B0349_ALDC"
           }
         ],
         "quality_checks": [
@@ -2717,7 +2942,8 @@ BEGIN
             "uom_code": "g",
             "basis": "per_batch",
             "alpha_acid_pct": 7.3,
-            "timing": "78 C WP"
+            "timing": "78 C WP",
+            "material_code": "MAT_LEDGER_HOP_006"
           },
           {
             "material_type": "HOP_PELLET",
@@ -2726,7 +2952,8 @@ BEGIN
             "uom_code": "g",
             "basis": "per_batch",
             "alpha_acid_pct": 9.7,
-            "timing": "78 C WP"
+            "timing": "78 C WP",
+            "material_code": "MAT_LEDGER_HOP_014"
           },
           {
             "material_type": "HOP_PELLET",
@@ -2735,14 +2962,16 @@ BEGIN
             "uom_code": "g",
             "basis": "per_batch",
             "alpha_acid_pct": 14.3,
-            "timing": "78 C WP"
+            "timing": "78 C WP",
+            "material_code": "MAT_LEDGER_HOP_019"
           },
           {
             "material_type": "FINING",
             "material_name": "Koppakleer",
             "qty": 45,
             "uom_code": "g",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_LEDGER_YEAST_037"
           }
         ],
         "parameters": [
@@ -2805,7 +3034,8 @@ BEGIN
                 "value": 7.3,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_HOP_006"
           },
           {
             "material_type": "HOP_PELLET",
@@ -2842,7 +3072,8 @@ BEGIN
                 "value": 9.7,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_HOP_014"
           },
           {
             "material_type": "HOP_PELLET",
@@ -2879,7 +3110,8 @@ BEGIN
                 "value": 14.3,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_HOP_019"
           },
           {
             "material_type": "FINING",
@@ -2904,7 +3136,8 @@ BEGIN
                 "type": "always"
               },
               "operator_confirmation_required": true
-            }
+            },
+            "material_code": "MAT_LEDGER_YEAST_037"
           }
         ]
       },
@@ -2968,7 +3201,8 @@ BEGIN
             "material_name": "LalBrew BRY-97",
             "qty": 500,
             "uom_code": "g",
-            "basis": "per_batch"
+            "basis": "per_batch",
+            "material_code": "MAT_LEDGER_YEAST_007"
           },
           {
             "material_type": "HOP_PELLET",
@@ -2977,7 +3211,8 @@ BEGIN
             "uom_code": "g",
             "basis": "per_batch",
             "alpha_acid_pct": 7.3,
-            "timing": "DH"
+            "timing": "DH",
+            "material_code": "MAT_LEDGER_HOP_006"
           },
           {
             "material_type": "HOP_PELLET",
@@ -2986,7 +3221,8 @@ BEGIN
             "uom_code": "g",
             "basis": "per_batch",
             "alpha_acid_pct": 9.7,
-            "timing": "DH"
+            "timing": "DH",
+            "material_code": "MAT_LEDGER_HOP_014"
           },
           {
             "material_type": "HOP_PELLET",
@@ -2995,7 +3231,8 @@ BEGIN
             "uom_code": "g",
             "basis": "per_batch",
             "alpha_acid_pct": 5.9,
-            "timing": "DH"
+            "timing": "DH",
+            "material_code": "MAT_LEDGER_HOP_011"
           }
         ],
         "parameters": [
@@ -3079,7 +3316,8 @@ BEGIN
                 "type": "always"
               },
               "operator_confirmation_required": true
-            }
+            },
+            "material_code": "MAT_LEDGER_YEAST_007"
           },
           {
             "material_type": "HOP_PELLET",
@@ -3116,7 +3354,8 @@ BEGIN
                 "value": 7.3,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_HOP_006"
           },
           {
             "material_type": "HOP_PELLET",
@@ -3153,7 +3392,8 @@ BEGIN
                 "value": 9.7,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_HOP_014"
           },
           {
             "material_type": "HOP_PELLET",
@@ -3190,7 +3430,8 @@ BEGIN
                 "value": 5.9,
                 "uom_code": "%"
               }
-            ]
+            ],
+            "material_code": "MAT_LEDGER_HOP_011"
           }
         ]
       }
@@ -3432,6 +3673,91 @@ BEGIN
 }
 $json$::jsonb;
 
+  WITH RECURSIVE walk(value) AS (
+    SELECT v_recipe_body
+    UNION ALL
+    SELECT child.value
+      FROM walk
+      CROSS JOIN LATERAL (
+        SELECT array_child.value
+          FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(walk.value) = 'array' THEN walk.value ELSE '[]'::jsonb END
+          ) AS array_child(value)
+        UNION ALL
+        SELECT object_child.value
+          FROM jsonb_each(
+            CASE WHEN jsonb_typeof(walk.value) = 'object' THEN walk.value ELSE '{}'::jsonb END
+          ) AS object_child(key, value)
+      ) AS child(value)
+  ),
+  material_codes AS (
+    SELECT DISTINCT nullif(btrim(value ->> 'material_code'), '') AS material_code
+      FROM walk
+     WHERE jsonb_typeof(value) = 'object'
+       AND value ? 'material_code'
+       AND nullif(btrim(value ->> 'material_code'), '') IS NOT NULL
+  )
+  SELECT string_agg(material_codes.material_code, ', ' ORDER BY material_codes.material_code)
+    INTO v_missing_material_refs
+    FROM material_codes
+    LEFT JOIN mes.mst_material material
+      ON material.tenant_id = v_tenant
+     AND material.material_code = material_codes.material_code
+   WHERE material.id IS NULL;
+
+  IF v_missing_material_refs IS NOT NULL THEN
+    RAISE EXCEPTION 'B0349 recipe material_code values are missing from mes.mst_material: %', v_missing_material_refs;
+  END IF;
+
+  WITH RECURSIVE walk(value) AS (
+    SELECT v_recipe_body
+    UNION ALL
+    SELECT child.value
+      FROM walk
+      CROSS JOIN LATERAL (
+        SELECT array_child.value
+          FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(walk.value) = 'array' THEN walk.value ELSE '[]'::jsonb END
+          ) AS array_child(value)
+        UNION ALL
+        SELECT object_child.value
+          FROM jsonb_each(
+            CASE WHEN jsonb_typeof(walk.value) = 'object' THEN walk.value ELSE '{}'::jsonb END
+          ) AS object_child(key, value)
+      ) AS child(value)
+  ),
+  material_codes AS (
+    SELECT DISTINCT nullif(btrim(value ->> 'material_code'), '') AS material_code
+      FROM walk
+     WHERE jsonb_typeof(value) = 'object'
+       AND value ? 'material_code'
+       AND nullif(btrim(value ->> 'material_code'), '') IS NOT NULL
+  ),
+  material_refs AS (
+    SELECT jsonb_agg(
+             jsonb_build_object(
+               'material_code', material.material_code,
+               'material_id', material.id,
+               'material_name', material.material_name,
+               'material_type_id', material.material_type_id,
+               'status', material.status
+             )
+             ORDER BY material.material_code
+           ) AS refs
+      FROM material_codes
+      JOIN mes.mst_material material
+        ON material.tenant_id = v_tenant
+       AND material.material_code = material_codes.material_code
+  )
+  SELECT jsonb_build_object(
+           'source', '製造レシピ - B0349.pdf',
+           'recipe_code', 'B0349',
+           'recipe_name', 'Highly Lively IPA #10',
+           'material_reference_policy', 'recipe material_code values resolved to mes.mst_material.id during seed execution',
+           'materials', coalesce((SELECT refs FROM material_refs), '[]'::jsonb)
+         )
+    INTO v_resolved_reference_json;
+
   INSERT INTO mes.mst_recipe (
     tenant_id,
     recipe_code,
@@ -3481,12 +3807,7 @@ $json$::jsonb;
     1,
     'B0349 v1.0',
     v_recipe_body,
-    jsonb_build_object(
-      'source', '製造レシピ - B0349.pdf',
-      'recipe_code', 'B0349',
-      'recipe_name', 'Highly Lively IPA #10',
-      'material_reference_policy', 'vendor names stored in recipe JSON; master material selection optional'
-    ),
+    v_resolved_reference_json,
     'recipe_body_v2',
     'craft_beer_b0349',
     'approved',

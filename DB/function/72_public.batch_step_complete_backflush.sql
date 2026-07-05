@@ -405,6 +405,7 @@ begin
           line_no,
           material_id,
           batch_id,
+          lot_id,
           qty,
           uom_id,
           meta
@@ -414,6 +415,7 @@ begin
           v_line_no,
           v_current_material_id,
           v_batch_id,
+          v_current_lot_id,
           v_current_actual_qty,
           v_current_uom_id,
           jsonb_build_object(
@@ -518,6 +520,7 @@ begin
             line_no,
             material_id,
             batch_id,
+            lot_id,
             qty,
             uom_id,
             meta
@@ -527,6 +530,7 @@ begin
             v_line_no,
             v_current_material_id,
             v_batch_id,
+            v_candidate_lot_id,
             v_candidate_take_qty,
             v_current_uom_id,
             jsonb_build_object(
@@ -636,4 +640,4 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":3}';
+comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":4}';

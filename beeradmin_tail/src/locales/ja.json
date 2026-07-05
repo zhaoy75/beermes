@@ -1556,7 +1556,8 @@
       "warehouseRequired": "倉庫を選択してください",
       "materialRequired": "原材料を選択してください",
       "qtyRequired": "数量は0より大きい値を入力してください",
-      "linesRequired": "確定する前に明細を入力してください"
+      "linesRequired": "確定する前に明細を入力してください",
+      "rawMaterialTypeMissing": "RAW_MATERIAL 種別が存在しないため、原材料選択を無効化しました。"
     },
     "status": {
       "open": "未確定",
@@ -1597,6 +1598,9 @@
     "dispose": {
       "title": "原材料在庫を廃棄",
       "confirm": "原材料: {material}\nロット: {lotNo}\n数量: {qty}\n保管場所: {location}\n\nこの在庫を廃棄しますか？",
+      "qtyLabel": "廃棄数量",
+      "fullQty": "全量",
+      "availableQty": "在庫: {qty} {uom}",
       "done": "在庫を廃棄しました。"
     },
     "empty": {
@@ -1638,7 +1642,76 @@
     },
     "errors": {
       "locationRequired": "保管場所が設定されていないため廃棄できません。",
-      "uomRequired": "単位が設定されていないため廃棄できません。"
+      "uomRequired": "単位が設定されていないため廃棄できません。",
+      "disposeQtyPositive": "廃棄数量は正の数で入力してください。",
+      "disposeQtyExceeds": "廃棄数量は {qty} {uom} 以下で入力してください。"
+    }
+  },
+  "shuboInventory": {
+    "title": "酒母管理",
+    "tabs": {
+      "stock": "現在在庫",
+      "ledger": "受払履歴"
+    },
+    "filters": {
+      "keyword": "キーワード",
+      "dateFrom": "日付(自)",
+      "dateTo": "日付(至)"
+    },
+    "actions": {
+      "add": "追加",
+      "dispose": "廃棄"
+    },
+    "table": {
+      "material": "酒母",
+      "lot": "ロット",
+      "generation": "世代",
+      "qty": "数量",
+      "location": "保管先",
+      "container": "容器",
+      "status": "状態"
+    },
+    "ledger": {
+      "date": "年月日",
+      "intent": "区分",
+      "receiptQty": "受入量",
+      "issueQty": "払出量",
+      "balanceAfter": "払出後在庫",
+      "source": "受入元",
+      "destination": "払出先",
+      "note": "備考"
+    },
+    "form": {
+      "date": "年月日",
+      "material": "酒母",
+      "site": "保管先",
+      "qty": "数量 (L)",
+      "generation": "世代",
+      "container": "容器",
+      "source": "受入元",
+      "notes": "備考",
+      "reason": "理由"
+    },
+    "add": {
+      "title": "酒母を追加"
+    },
+    "dispose": {
+      "title": "酒母を廃棄",
+      "available": "在庫: {qty} {uom}",
+      "done": "酒母在庫を廃棄しました。"
+    },
+    "intent": {
+      "SHUBO_RECEIVE": "受入",
+      "SHUBO_CREATE": "作成",
+      "SHUBO_HARVEST": "回収",
+      "SHUBO_PITCH": "使用",
+      "SHUBO_DISPOSE": "廃棄",
+      "SHUBO_TRANSFER": "移動",
+      "unknown": "不明"
+    },
+    "errors": {
+      "addRequired": "年月日、酒母、保管先、世代、理由、0より大きい数量を入力してください。",
+      "disposeQty": "年月日、理由、0より大きく在庫数量以下の廃棄数量を入力してください。"
     }
   },
   "rawMaterialInventoryEdit": {
@@ -3137,6 +3210,7 @@
       "beerInventory": "ビール在庫管理",
       "rawMaterialReceipts": "原材料受入",
       "rawMaterialInventory": "原材料在庫管理",
+      "shuboInventory": "酒母管理",
       "producedBeer": "移入出登録",
       "waste": "廃棄物管理",
       "masterMaintenance": "マスタ管理",

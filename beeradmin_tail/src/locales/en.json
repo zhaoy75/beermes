@@ -1553,7 +1553,8 @@
       "warehouseRequired": "Warehouse is required",
       "materialRequired": "Material is required",
       "qtyRequired": "Quantity must be greater than zero",
-      "linesRequired": "Add at least one line before posting"
+      "linesRequired": "Add at least one line before posting",
+      "rawMaterialTypeMissing": "RAW_MATERIAL type is missing. Material selection is disabled."
     },
     "status": {
       "open": "Open",
@@ -1594,6 +1595,9 @@
     "dispose": {
       "title": "Dispose raw material inventory",
       "confirm": "Material: {material}\nLot: {lotNo}\nQuantity: {qty}\nLocation: {location}\n\nDo you want to dispose this inventory?",
+      "qtyLabel": "Disposal quantity",
+      "fullQty": "Full",
+      "availableQty": "Available: {qty} {uom}",
       "done": "Inventory was disposed."
     },
     "empty": {
@@ -1635,7 +1639,76 @@
     },
     "errors": {
       "locationRequired": "Location is required before disposing inventory.",
-      "uomRequired": "UOM is required before disposing inventory."
+      "uomRequired": "UOM is required before disposing inventory.",
+      "disposeQtyPositive": "Disposal quantity must be positive.",
+      "disposeQtyExceeds": "Disposal quantity cannot exceed {qty} {uom}."
+    }
+  },
+  "shuboInventory": {
+    "title": "Yeast Starter Management",
+    "tabs": {
+      "stock": "Current Stock",
+      "ledger": "Ledger"
+    },
+    "filters": {
+      "keyword": "Keyword",
+      "dateFrom": "From",
+      "dateTo": "To"
+    },
+    "actions": {
+      "add": "Add",
+      "dispose": "Dispose"
+    },
+    "table": {
+      "material": "Starter",
+      "lot": "Lot",
+      "generation": "Generation",
+      "qty": "Quantity",
+      "location": "Location",
+      "container": "Container",
+      "status": "Status"
+    },
+    "ledger": {
+      "date": "Date",
+      "intent": "Type",
+      "receiptQty": "Receipt Qty",
+      "issueQty": "Issue Qty",
+      "balanceAfter": "Balance After",
+      "source": "Source",
+      "destination": "Destination",
+      "note": "Note"
+    },
+    "form": {
+      "date": "Date",
+      "material": "Starter",
+      "site": "Site",
+      "qty": "Quantity (L)",
+      "generation": "Generation",
+      "container": "Container",
+      "source": "Source",
+      "notes": "Notes",
+      "reason": "Reason"
+    },
+    "add": {
+      "title": "Add Yeast Starter"
+    },
+    "dispose": {
+      "title": "Dispose Yeast Starter",
+      "available": "Available: {qty} {uom}",
+      "done": "Starter stock was disposed."
+    },
+    "intent": {
+      "SHUBO_RECEIVE": "Receipt",
+      "SHUBO_CREATE": "Created",
+      "SHUBO_HARVEST": "Harvested",
+      "SHUBO_PITCH": "Pitched",
+      "SHUBO_DISPOSE": "Disposed",
+      "SHUBO_TRANSFER": "Transfer",
+      "unknown": "Unknown"
+    },
+    "errors": {
+      "addRequired": "Enter date, starter, site, generation, reason, and a positive quantity.",
+      "disposeQty": "Enter date, reason, and a positive disposal quantity not greater than available stock."
     }
   },
   "rawMaterialInventoryEdit": {
@@ -3142,6 +3215,7 @@
       "beerInventory": "Beer Inventory Management",
       "rawMaterialReceipts": "Raw Material Receipts",
       "rawMaterialInventory": "Raw Material Inventory Management",
+      "shuboInventory": "Yeast Starter Management",
       "producedBeer": "Inbound/Outbound Register",
       "waste": "Waste",
       "masterMaintenance": "Master Maintenance",

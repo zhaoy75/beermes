@@ -370,16 +370,84 @@
       </div>
     </div>
 
-    <ConfirmActionDialog
-      :open="confirmDialog.open"
-      :title="confirmDialog.title"
-      :message="confirmDialog.message"
-      :confirm-label="confirmDialog.confirmLabel"
-      :cancel-label="confirmDialog.cancelLabel"
-      :tone="confirmDialog.tone"
-      @cancel="cancelConfirmation"
-      @confirm="acceptConfirmation"
-    />
+    <Modal v-if="disposeDialogOpen" :fullScreenBackdrop="true" @close="closeDisposeDialog">
+      <template #body>
+        <div class="relative z-[100000] w-full max-w-[92vw] px-4 py-6">
+          <form
+            class="mx-auto w-full max-w-md rounded-xl border border-gray-200 bg-white shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            :aria-label="t('rawMaterialInventory.dispose.title')"
+            @submit.prevent="submitDispose"
+          >
+            <header class="border-b border-gray-200 px-5 py-4">
+              <h2 class="text-lg font-semibold text-gray-900">{{ t('rawMaterialInventory.dispose.title') }}</h2>
+              <p class="mt-1 text-sm text-gray-500">
+                {{ disposeTargetRow?.materialName || '—' }}
+              </p>
+            </header>
+
+            <div class="space-y-4 px-5 py-4">
+              <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                <div class="rounded border border-gray-200 bg-gray-50 px-3 py-2">
+                  <dt class="text-xs text-gray-500">{{ t('rawMaterialInventory.detailDialog.historyTable.lotNo') }}</dt>
+                  <dd class="mt-1 font-medium text-gray-900">{{ disposeTargetRow?.lotNo || disposeTargetRow?.lotId || '—' }}</dd>
+                </div>
+                <div class="rounded border border-gray-200 bg-gray-50 px-3 py-2">
+                  <dt class="text-xs text-gray-500">{{ t('rawMaterialInventory.table.location') }}</dt>
+                  <dd class="mt-1 font-medium text-gray-900">{{ disposeTargetRow?.locationLabel || '—' }}</dd>
+                </div>
+              </dl>
+
+              <div>
+                <label class="mb-1 block text-sm text-gray-600">
+                  {{ t('rawMaterialInventory.dispose.qtyLabel') }}
+                </label>
+                <div class="flex gap-2">
+                  <input
+                    v-model.trim="disposeQty"
+                    type="number"
+                    min="0"
+                    :max="disposeTargetRow?.qty ?? undefined"
+                    step="0.000001"
+                    class="h-[40px] min-w-0 flex-1 rounded border border-gray-300 px-3"
+                  />
+                  <button
+                    type="button"
+                    class="h-[40px] rounded border border-gray-300 px-3 text-sm text-gray-700 hover:bg-gray-50"
+                    @click="fillDisposeQty"
+                  >
+                    {{ t('rawMaterialInventory.dispose.fullQty') }}
+                  </button>
+                </div>
+                <p class="mt-1 text-xs text-gray-500">
+                  {{ t('rawMaterialInventory.dispose.availableQty', { qty: formatQuantity(disposeTargetRow?.qty ?? 0), uom: disposeTargetRow?.uomLabel || '—' }) }}
+                </p>
+                <p v-if="disposeError" class="mt-1 text-xs text-red-600">{{ disposeError }}</p>
+              </div>
+            </div>
+
+            <footer class="flex justify-end gap-2 border-t border-gray-200 px-5 py-4">
+              <button
+                type="button"
+                class="rounded border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                :disabled="Boolean(disposingLotId)"
+                @click="closeDisposeDialog"
+              >
+                {{ t('common.cancel') }}
+              </button>
+              <button
+                type="submit"
+                class="rounded bg-red-600 px-3 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                :disabled="Boolean(disposingLotId)"
+              >
+                {{ t('rawMaterialInventory.actions.dispose') }}
+              </button>
+            </footer>
+          </form>
+        </div>
+      </template>
+    </Modal>
 
     <Modal v-if="detailDialogOpen" :fullScreenBackdrop="true" @close="closeMaterialDetail">
       <template #body>
@@ -560,11 +628,9 @@ import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
-import ConfirmActionDialog from '@/components/common/ConfirmActionDialog.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import Modal from '@/components/ui/Modal.vue'
-import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { supabase } from '@/lib/supabase'
 import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
 
@@ -592,15 +658,6 @@ type MaterialTreeEntry = {
   depth: number
 }
 
-type MaterialRow = {
-  id: string
-  material_code: string
-  material_name: string
-  material_type_id: string | null
-  base_uom_id: string | null
-  status: string
-}
-
 type SiteRow = {
   id: string
   name: string | null
@@ -610,22 +667,6 @@ type UomRow = {
   id: string
   code: string
   name: string | null
-}
-
-type LotRow = {
-  id: string
-  material_id: string | null
-  site_id: string | null
-  uom_id: string | null
-  lot_no: string | null
-  status: string | null
-}
-
-type MovementHeaderRow = {
-  id: string
-  status: string
-  src_site_id: string | null
-  dest_site_id: string | null
 }
 
 type InventoryLotRow = {
@@ -674,24 +715,6 @@ type MaterialLocationSummaryRow = {
   lotCount: number
 }
 
-type MovementLineHistoryRow = {
-  movement_id: string
-  lot_id: string | null
-  qty: number
-  uom_id: string | null
-  meta: unknown
-}
-
-type MovementHistoryHeaderRow = {
-  id: string
-  doc_no: string | null
-  doc_type: string | null
-  status: string
-  movement_at: string | null
-  src_site_id: string | null
-  dest_site_id: string | null
-}
-
 type MaterialMovementHistoryRow = {
   movementId: string
   docNo: string
@@ -707,6 +730,37 @@ type MaterialMovementHistoryRow = {
 type ActionMenuPosition = {
   top: string
   left: string
+}
+
+type InventoryBalanceRpcRow = {
+  lot_id?: unknown
+  lot_no?: unknown
+  lot_status?: unknown
+  site_id?: unknown
+  site_name?: unknown
+  material_id?: unknown
+  material_code?: unknown
+  material_name?: unknown
+  material_type_id?: unknown
+  material_type_name?: unknown
+  qty?: unknown
+  uom_id?: unknown
+  uom_code?: unknown
+  uom_name?: unknown
+}
+
+type InventoryLedgerRpcRow = {
+  movement_id?: unknown
+  doc_no?: unknown
+  doc_type?: unknown
+  movement_at?: unknown
+  lot_id?: unknown
+  lot_no?: unknown
+  qty?: unknown
+  uom_code?: unknown
+  uom_name?: unknown
+  src_site_name?: unknown
+  dest_site_name?: unknown
 }
 
 function sortTypeRows(rows: MaterialTypeRow[]) {
@@ -740,8 +794,6 @@ function messageText(error: unknown) {
 const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const mesClient = () => supabase.schema('mes')
-const { confirmDialog, requestConfirmation, cancelConfirmation, acceptConfirmation } = useConfirmDialog()
 
 const isIntermediateInventory = computed(() => route.name === 'IntermediateInventory' || route.query.stockClass === 'intermediate')
 const inventoryRootCode = computed(() => (isIntermediateInventory.value ? 'INTERMEDIATE_PRODUCT' : 'RAW_MATERIAL'))
@@ -752,6 +804,10 @@ const tenantId = ref('')
 const loading = ref(false)
 const loadError = ref('')
 const disposingLotId = ref('')
+const disposeDialogOpen = ref(false)
+const disposeTargetRow = ref<InventoryLotRow | null>(null)
+const disposeQty = ref('')
+const disposeError = ref('')
 const typeSearchTerm = ref('')
 const showTypePanel = ref(true)
 const expandedTypeIds = ref<Set<string>>(new Set())
@@ -768,10 +824,8 @@ const detailHistoryError = ref('')
 const detailHistoryRows = ref<MaterialMovementHistoryRow[]>([])
 
 const materialTypes = ref<MaterialTypeRow[]>([])
-const materialRows = ref<MaterialRow[]>([])
 const siteRows = ref<SiteRow[]>([])
 const uomRows = ref<UomRow[]>([])
-const lotRows = ref<LotRow[]>([])
 const inventoryLotRows = ref<InventoryLotRow[]>([])
 
 const filters = reactive({
@@ -786,30 +840,12 @@ const materialTypeMap = computed(() => {
   return map
 })
 
-const materialMap = computed(() => {
-  const map = new Map<string, MaterialRow>()
-  materialRows.value.forEach((row) => map.set(row.id, row))
-  return map
-})
-
-const lotMap = computed(() => {
-  const map = new Map<string, LotRow>()
-  lotRows.value.forEach((row) => map.set(row.id, row))
-  return map
-})
-
 const expandableTypeIds = computed(() => {
   const parentIds = new Set<string>()
   for (const row of materialTypes.value) {
     if (row.parent_type_id) parentIds.add(row.parent_type_id)
   }
   return parentIds
-})
-
-const siteMap = computed(() => {
-  const map = new Map<string, SiteRow>()
-  siteRows.value.forEach((row) => map.set(row.id, row))
-  return map
 })
 
 const uomMap = computed(() => {
@@ -1157,11 +1193,6 @@ function formatListText(values: string[]) {
   return normalized.length > 0 ? normalized.join(', ') : '—'
 }
 
-function siteLabel(siteId: string | null | undefined) {
-  if (!siteId) return '—'
-  return siteMap.value.get(siteId)?.name ?? siteId
-}
-
 function uomLabel(uomId: string | null | undefined) {
   if (!uomId) return '—'
   const uom = uomMap.value.get(uomId)
@@ -1304,14 +1335,6 @@ function handleViewportChange() {
   if (openActionMenuLotId.value) closeActionMenu()
 }
 
-function readLotIdFromMeta(value: unknown) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const lotId = (value as { lot_id?: unknown }).lot_id
-  if (typeof lotId !== 'string') return null
-  const trimmed = lotId.trim()
-  return trimmed.length > 0 ? trimmed : null
-}
-
 async function ensureTenant() {
   if (tenantId.value) return tenantId.value
   const ctx = await getCurrentTenantContext()
@@ -1321,65 +1344,37 @@ async function ensureTenant() {
 }
 
 async function loadMaterialMovementHistory(materialIdValue: string) {
-  const linesResult = await supabase
-    .from('inv_movement_lines')
-    .select('movement_id, lot_id, qty, uom_id, meta')
-    .eq('material_id', materialIdValue)
-
-  if (linesResult.error) throw linesResult.error
-
-  const lines = ((linesResult.data ?? []) as Array<{ movement_id: unknown, lot_id: unknown, qty: unknown, uom_id: unknown, meta: unknown }>)
-    .map((row) => ({
-      movement_id: String(row.movement_id),
-      lot_id: typeof row.lot_id === 'string' ? row.lot_id : null,
-      qty: Number(row.qty ?? 0),
-      uom_id: typeof row.uom_id === 'string' ? row.uom_id : null,
-      meta: row.meta,
-    } satisfies MovementLineHistoryRow))
-
-  const movementIds = Array.from(new Set(lines.map((row) => row.movement_id)))
-  if (movementIds.length === 0) return [] as MaterialMovementHistoryRow[]
-
-  const movementResult = await supabase
-    .from('inv_movements')
-    .select('id, doc_no, doc_type, status, movement_at, src_site_id, dest_site_id')
-    .in('id', movementIds)
-    .order('movement_at', { ascending: false })
-
-  if (movementResult.error) throw movementResult.error
-
-  const movementMap = new Map<string, MovementHistoryHeaderRow>()
-  ;((movementResult.data ?? []) as Array<Record<string, unknown>>).forEach((row) => {
-    movementMap.set(String(row.id), {
-      id: String(row.id),
-      doc_no: typeof row.doc_no === 'string' ? row.doc_no : null,
-      doc_type: typeof row.doc_type === 'string' ? row.doc_type : null,
-      status: typeof row.status === 'string' ? row.status : '',
-      movement_at: typeof row.movement_at === 'string' ? row.movement_at : null,
-      src_site_id: typeof row.src_site_id === 'string' ? row.src_site_id : null,
-      dest_site_id: typeof row.dest_site_id === 'string' ? row.dest_site_id : null,
-    })
+  const ledgerResult = await supabase.rpc('inventory_movement_ledger_get', {
+    p_filter: {
+      material_id: materialIdValue,
+    },
   })
 
-  return lines
-    .map((line) => {
-      const movement = movementMap.get(line.movement_id)
-      if (!movement || movement.status !== 'posted') return null
-      const lotId = line.lot_id ?? readLotIdFromMeta(line.meta)
-      const lotNo = lotId ? (lotMap.value.get(lotId)?.lot_no ?? lotId) : '—'
+  if (ledgerResult.error) throw ledgerResult.error
+
+  const rows = Array.isArray(ledgerResult.data?.rows)
+    ? ledgerResult.data.rows as InventoryLedgerRpcRow[]
+    : []
+
+  return rows
+    .map((row) => {
+      const movementId = typeof row.movement_id === 'string' ? row.movement_id : ''
+      const lotId = typeof row.lot_id === 'string' ? row.lot_id : ''
       return {
-        movementId: movement.id,
-        docNo: movement.doc_no || movement.id,
-        docType: movement.doc_type || '—',
-        occurredAt: movement.movement_at,
-        lotNo,
-        qty: line.qty,
-        uomLabel: uomLabel(line.uom_id),
-        srcSiteLabel: siteLabel(movement.src_site_id),
-        destSiteLabel: siteLabel(movement.dest_site_id),
+        movementId,
+        docNo: typeof row.doc_no === 'string' && row.doc_no ? row.doc_no : movementId,
+        docType: typeof row.doc_type === 'string' && row.doc_type ? row.doc_type : '—',
+        occurredAt: typeof row.movement_at === 'string' ? row.movement_at : null,
+        lotNo: typeof row.lot_no === 'string' && row.lot_no ? row.lot_no : lotId || '—',
+        qty: Number(row.qty ?? 0),
+        uomLabel: typeof row.uom_code === 'string' && row.uom_code
+          ? row.uom_code
+          : typeof row.uom_name === 'string' && row.uom_name ? row.uom_name : '—',
+        srcSiteLabel: typeof row.src_site_name === 'string' && row.src_site_name ? row.src_site_name : '—',
+        destSiteLabel: typeof row.dest_site_name === 'string' && row.dest_site_name ? row.dest_site_name : '—',
       } satisfies MaterialMovementHistoryRow
     })
-    .filter((row): row is MaterialMovementHistoryRow => Boolean(row))
+    .filter((row) => row.movementId && row.qty > 0)
     .sort((a, b) => String(b.occurredAt ?? '').localeCompare(String(a.occurredAt ?? '')))
 }
 
@@ -1389,7 +1384,7 @@ async function loadInventory() {
     loadError.value = ''
     await ensureTenant()
 
-    const [typeResult, materialResult, siteResult, uomResult, lotResult] = await Promise.all([
+    const [typeResult, siteResult, uomResult, balanceResult] = await Promise.all([
       supabase
         .from('type_def')
         .select('type_id, code, name, name_i18n, parent_type_id, sort_order')
@@ -1397,10 +1392,6 @@ async function loadInventory() {
         .eq('is_active', true)
         .order('sort_order', { ascending: true })
         .order('code', { ascending: true }),
-      mesClient()
-        .from('mst_material')
-        .select('id, material_code, material_name, material_type_id, base_uom_id, status')
-        .order('material_code', { ascending: true }),
       supabase
         .from('mst_sites')
         .select('id, name')
@@ -1409,27 +1400,19 @@ async function loadInventory() {
         .from('mst_uom')
         .select('id, code, name')
         .order('code', { ascending: true }),
-      supabase
-        .from('lot')
-        .select('id, material_id, site_id, uom_id, lot_no, status')
-        .in('status', ['active', 'consumed']),
+      supabase.rpc('inventory_lot_balance_search', {
+        p_filter: {
+          material_type_root_code: inventoryRootCode.value,
+        },
+      }),
     ])
 
     if (typeResult.error) throw typeResult.error
-    if (materialResult.error) throw materialResult.error
     if (siteResult.error) throw siteResult.error
     if (uomResult.error) throw uomResult.error
-    if (lotResult.error) throw lotResult.error
+    if (balanceResult.error) throw balanceResult.error
 
     materialTypes.value = (typeResult.data ?? []) as MaterialTypeRow[]
-    materialRows.value = (materialResult.data ?? []).map((row) => ({
-      id: String(row.id),
-      material_code: String(row.material_code ?? ''),
-      material_name: String(row.material_name ?? ''),
-      material_type_id: typeof row.material_type_id === 'string' ? row.material_type_id : null,
-      base_uom_id: typeof row.base_uom_id === 'string' ? row.base_uom_id : null,
-      status: String(row.status ?? ''),
-    }))
     siteRows.value = (siteResult.data ?? []).map((row) => ({
       id: String(row.id),
       name: typeof row.name === 'string' ? row.name : null,
@@ -1439,102 +1422,47 @@ async function loadInventory() {
     syncExpandedTypeState()
     ensureTypeSelection()
 
-    const rawMaterialIds = new Set(
-      materialRows.value
-        .filter((row) => row.material_type_id && rawMaterialTypeIds.value.has(row.material_type_id))
-        .map((row) => row.id),
-    )
+    const balanceRows = Array.isArray(balanceResult.data?.rows)
+      ? balanceResult.data.rows as InventoryBalanceRpcRow[]
+      : []
 
-    lotRows.value = ((lotResult.data ?? []) as LotRow[])
-      .map((row) => ({
-        id: String(row.id),
-        material_id: typeof row.material_id === 'string' ? row.material_id : null,
-        site_id: typeof row.site_id === 'string' ? row.site_id : null,
-        uom_id: typeof row.uom_id === 'string' ? row.uom_id : null,
-        lot_no: typeof row.lot_no === 'string' ? row.lot_no : null,
-        status: typeof row.status === 'string' ? row.status : null,
-      }))
-      .filter((row) => row.material_id && rawMaterialIds.has(row.material_id))
-
-    const activeLots = lotRows.value.filter((row) => row.material_id && row.site_id)
-    if (activeLots.length === 0) {
+    if (balanceRows.length === 0) {
       inventoryLotRows.value = []
       return
     }
 
-    const movementLinesResult = await supabase
-      .from('inv_movement_lines')
-      .select('movement_id, lot_id, qty, meta')
-      .in('material_id', Array.from(rawMaterialIds))
-
-    if (movementLinesResult.error) throw movementLinesResult.error
-
-    const movementLines = ((movementLinesResult.data ?? []) as Array<{ movement_id: string, lot_id: string | null, qty: number, meta: unknown }>)
-      .map((row) => ({
-        movement_id: String(row.movement_id),
-        lot_id: typeof row.lot_id === 'string' ? row.lot_id : null,
-        qty: Number(row.qty ?? 0),
-        meta: row.meta,
-      }))
-      .filter((row) => row.qty > 0)
-
-    const movementIds = Array.from(new Set(movementLines.map((row) => row.movement_id)))
-    const movementMap = new Map<string, MovementHeaderRow>()
-    if (movementIds.length > 0) {
-      const movementResult = await supabase
-        .from('inv_movements')
-        .select('id, status, src_site_id, dest_site_id')
-        .in('id', movementIds)
-        .eq('status', 'posted')
-      if (movementResult.error) throw movementResult.error
-      ;((movementResult.data ?? []) as MovementHeaderRow[]).forEach((row) => {
-        movementMap.set(String(row.id), {
-          id: String(row.id),
-          status: String(row.status),
-          src_site_id: typeof row.src_site_id === 'string' ? row.src_site_id : null,
-          dest_site_id: typeof row.dest_site_id === 'string' ? row.dest_site_id : null,
-        })
-      })
-    }
-
-    const balanceMap = new Map<string, number>()
-    movementLines.forEach((line) => {
-      const lotId = line.lot_id ?? readLotIdFromMeta(line.meta)
-      if (!lotId) return
-      const movement = movementMap.get(line.movement_id)
-      if (!movement) return
-      if (movement.dest_site_id) {
-        const key = `${lotId}::${movement.dest_site_id}`
-        balanceMap.set(key, (balanceMap.get(key) ?? 0) + line.qty)
-      }
-      if (movement.src_site_id) {
-        const key = `${lotId}::${movement.src_site_id}`
-        balanceMap.set(key, (balanceMap.get(key) ?? 0) - line.qty)
-      }
-    })
-
     const nextRows: InventoryLotRow[] = []
-    activeLots.forEach((lot) => {
-      const material = lot.material_id ? materialMap.value.get(lot.material_id) ?? null : null
-      if (!material || !lot.site_id) return
-      const qty = balanceMap.get(`${lot.id}::${lot.site_id}`) ?? 0
+    balanceRows.forEach((row) => {
+      const lotId = typeof row.lot_id === 'string' ? row.lot_id : ''
+      const materialId = typeof row.material_id === 'string' ? row.material_id : ''
+      const siteId = typeof row.site_id === 'string' ? row.site_id : null
+      if (!lotId || !materialId || !siteId) return
+
+      const qty = Number(row.qty ?? 0)
       if (qty <= 0) return
-      const typeLabel = material.material_type_id ? materialTypePathText(material.material_type_id) : '—'
-      const siteLabelValue = siteMap.value.get(lot.site_id)?.name ?? lot.site_id
-      const uomId = lot.uom_id ?? material.base_uom_id
+      const materialTypeId = typeof row.material_type_id === 'string' ? row.material_type_id : null
+      const typeLabel = materialTypeId
+        ? materialTypePathText(materialTypeId)
+        : typeof row.material_type_name === 'string' && row.material_type_name ? row.material_type_name : '—'
+      const siteLabelValue = typeof row.site_name === 'string' && row.site_name ? row.site_name : siteId
+      const uomId = typeof row.uom_id === 'string' ? row.uom_id : null
       nextRows.push({
-        id: lot.id,
-        lotId: lot.id,
-        lotNo: lot.lot_no ?? null,
-        materialId: material.id,
-        materialCode: material.material_code,
-        materialName: material.material_name || material.material_code,
-        materialTypeId: material.material_type_id,
+        id: lotId,
+        lotId,
+        lotNo: typeof row.lot_no === 'string' ? row.lot_no : null,
+        materialId,
+        materialCode: typeof row.material_code === 'string' ? row.material_code : '',
+        materialName: typeof row.material_name === 'string' && row.material_name
+          ? row.material_name
+          : typeof row.material_code === 'string' ? row.material_code : materialId,
+        materialTypeId,
         materialTypeLabel: typeLabel,
         qty,
         uomId,
-        uomLabel: uomLabel(uomId),
-        locationId: lot.site_id,
+        uomLabel: typeof row.uom_code === 'string' && row.uom_code
+          ? row.uom_code
+          : typeof row.uom_name === 'string' && row.uom_name ? row.uom_name : uomLabel(uomId),
+        locationId: siteId,
         locationLabel: siteLabelValue,
       })
     })
@@ -1579,7 +1507,7 @@ function openMove(row: InventoryLotRow) {
   })
 }
 
-async function disposeRow(row: InventoryLotRow) {
+function openDisposeDialog(row: InventoryLotRow) {
   if (!row.locationId) {
     toast.error(t('rawMaterialInventory.errors.locationRequired'))
     return
@@ -1589,31 +1517,64 @@ async function disposeRow(row: InventoryLotRow) {
     return
   }
 
-  const confirmed = await requestConfirmation({
-    title: t('rawMaterialInventory.dispose.title'),
-    message: t('rawMaterialInventory.dispose.confirm', {
-      material: row.materialName,
-      lotNo: row.lotNo || row.lotId,
-      qty: formatQuantity(row.qty),
-      location: row.locationLabel,
-    }),
-    confirmLabel: t('rawMaterialInventory.actions.dispose'),
-    cancelLabel: t('common.cancel'),
-    tone: 'danger',
-  })
+  disposeTargetRow.value = row
+  disposeQty.value = String(row.qty)
+  disposeError.value = ''
+  disposeDialogOpen.value = true
+}
 
-  if (!confirmed) return
+function closeDisposeDialog() {
+  if (disposingLotId.value) return
+  disposeDialogOpen.value = false
+  disposeTargetRow.value = null
+  disposeQty.value = ''
+  disposeError.value = ''
+}
+
+function fillDisposeQty() {
+  if (!disposeTargetRow.value) return
+  disposeQty.value = String(disposeTargetRow.value.qty)
+  disposeError.value = ''
+}
+
+function validatedDisposeQty(row: InventoryLotRow) {
+  const qty = Number(disposeQty.value)
+  if (!Number.isFinite(qty) || qty <= 0) {
+    disposeError.value = t('rawMaterialInventory.errors.disposeQtyPositive')
+    return null
+  }
+  if (qty > row.qty) {
+    disposeError.value = t('rawMaterialInventory.errors.disposeQtyExceeds', {
+      qty: formatQuantity(row.qty),
+      uom: row.uomLabel || '',
+    })
+    return null
+  }
+  disposeError.value = ''
+  return qty
+}
+
+async function submitDispose() {
+  const row = disposeTargetRow.value
+  if (!row) return
+  const qty = validatedDisposeQty(row)
+  if (qty == null) return
 
   try {
     disposingLotId.value = row.lotId
     const { error } = await supabase.rpc('raw_material_inventory_dispose', {
       p_lot_id: row.lotId,
       p_doc: {
+        qty,
         uom_id: row.uomId,
       },
     })
     if (error) throw error
     toast.success(t('rawMaterialInventory.dispose.done'))
+    disposeDialogOpen.value = false
+    disposeTargetRow.value = null
+    disposeQty.value = ''
+    disposeError.value = ''
     await loadInventory()
   } catch (error) {
     toast.error(messageText(error))
@@ -1661,7 +1622,7 @@ function handleLotMove(row: InventoryLotRow) {
 
 function handleLotDispose(row: InventoryLotRow) {
   closeActionMenu()
-  void disposeRow(row)
+  openDisposeDialog(row)
 }
 
 onMounted(() => {

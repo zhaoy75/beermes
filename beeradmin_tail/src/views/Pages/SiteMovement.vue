@@ -526,20 +526,20 @@ async function loadSites() {
 }
 
 async function loadMaterials() {
-  const tenant = await ensureTenant()
   const { data, error } = await supabase
-    .from('mst_materials')
-    .select('id, code, name, uom_id, uom:mst_uom(code)')
-    .eq('tenant_id', tenant)
-    .order('code', { ascending: true })
+    .schema('mes')
+    .from('mst_material')
+    .select('id, material_code, material_name, base_uom_id, uom:base_uom_id(code)')
+    .eq('status', 'active')
+    .order('material_code', { ascending: true })
   if (error) throw error
   const lookup: Record<string, any> = {}
   ;(data ?? []).forEach((row: any) => {
     lookup[row.id] = {
       id: row.id,
-      code: row.code,
-      name: row.name,
-      uom_id: row.uom_id,
+      code: row.material_code,
+      name: row.material_name,
+      uom_id: row.base_uom_id,
       uom_code: row.uom?.code ?? '',
     }
   })
@@ -549,7 +549,7 @@ async function loadMaterials() {
 async function loadLines(movementId: string) {
   const { data, error } = await supabase
     .from('inv_movement_lines')
-    .select('id, line_no, material_id, qty, uom_id, notes, material:material_id(id, code, name, uom_id, uom:mst_uom(code))')
+    .select('id, line_no, material_id, qty, uom_id, notes')
     .eq('movement_id', movementId)
     .order('line_no', { ascending: true })
   if (error) throw error
@@ -559,8 +559,8 @@ async function loadLines(movementId: string) {
     id: row.id,
     material_id: row.material_id ?? '',
     qty: row.qty ?? null,
-    uom_id: row.uom_id ?? row.material?.uom_id ?? null,
-    uom_code: row.material?.uom?.code ?? null,
+    uom_id: row.uom_id ?? materialLookup.value[row.material_id ?? '']?.uom_id ?? null,
+    uom_code: materialLookup.value[row.material_id ?? '']?.uom_code ?? null,
     notes: row.notes ?? '',
   }))
   if (form.lines.length === 0) addLine()

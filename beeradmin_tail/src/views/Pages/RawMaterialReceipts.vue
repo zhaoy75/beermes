@@ -291,7 +291,6 @@ import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 
 const DOC_TYPE = 'purchase'
-const ALLOWED_CATEGORIES = ['malt', 'hop', 'yeast', 'adjunct'] as const
 const STATUS_OPTIONS = ['open', 'posted'] as const
 
 interface MovementRow {
@@ -322,6 +321,12 @@ interface MaterialOption {
   label: string
   uom_id: string
   uom_code: string
+}
+
+interface MaterialTypeRow {
+  type_id: string
+  code: string
+  parent_type_id: string | null
 }
 
 interface WarehouseOption {
@@ -605,18 +610,52 @@ async function loadWarehouses() {
 }
 
 async function loadMaterials() {
-  const { data, error } = await supabase
-    .from('mst_materials')
-    .select('id, code, name, category, uom:uom_id(id, code)')
-    .in('category', ALLOWED_CATEGORIES)
-    .order('code', { ascending: true })
-  if (error) throw error
-  materialOptions.value = (data ?? []).map((row: any) => ({
-    value: row.id,
-    label: `${row.code} — ${row.name}`,
-    uom_id: row.uom?.id ?? '',
-    uom_code: row.uom?.code ?? '',
-  }))
+  const [typeResult, materialResult] = await Promise.all([
+    supabase
+      .from('type_def')
+      .select('type_id, code, parent_type_id')
+      .eq('domain', 'material_type')
+      .eq('is_active', true),
+    supabase
+      .schema('mes')
+      .from('mst_material')
+      .select('id, material_code, material_name, material_type_id, base_uom_id, uom:base_uom_id(id, code)')
+      .eq('status', 'active')
+      .order('material_code', { ascending: true }),
+  ])
+
+  if (typeResult.error) throw typeResult.error
+  if (materialResult.error) throw materialResult.error
+
+  const typeRows = (typeResult.data ?? []) as MaterialTypeRow[]
+  const rawRoot = typeRows.find((row) => row.code === 'RAW_MATERIAL')
+  if (!rawRoot) {
+    materialOptions.value = []
+    toast.error(t('rawMaterialReceipts.errors.rawMaterialTypeMissing'))
+    return
+  }
+
+  const rawTypeIds = new Set<string>()
+  rawTypeIds.add(rawRoot.type_id)
+  let changed = true
+  while (changed) {
+    changed = false
+    typeRows.forEach((row) => {
+      if (row.parent_type_id && rawTypeIds.has(row.parent_type_id) && !rawTypeIds.has(row.type_id)) {
+        rawTypeIds.add(row.type_id)
+        changed = true
+      }
+    })
+  }
+
+  materialOptions.value = (materialResult.data ?? [])
+    .filter((row: any) => rawTypeIds.has(String(row.material_type_id ?? '')))
+    .map((row: any) => ({
+      value: row.id,
+      label: `${row.material_code} — ${row.material_name}`,
+      uom_id: row.uom?.id ?? '',
+      uom_code: row.uom?.code ?? '',
+    }))
 }
 
 async function loadLines(movementId: string) {

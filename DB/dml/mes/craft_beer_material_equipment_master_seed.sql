@@ -146,6 +146,7 @@ BEGIN
         ('material_type', 'DRY_YEAST', 'YEAST', 'Dry Yeast', '{"ja":"ドライイースト","en":"Dry Yeast"}', 10, 'Dry brewing yeast', '{"recommended_attr_sets":["material_common","material_yeast"]}'),
         ('material_type', 'LIQUID_YEAST', 'YEAST', 'Liquid Yeast', '{"ja":"液体酵母","en":"Liquid Yeast"}', 20, 'Liquid brewing yeast', '{"recommended_attr_sets":["material_common","material_yeast"]}'),
         ('material_type', 'SLURRY_YEAST', 'YEAST', 'Slurry Yeast', '{"ja":"スラリー酵母","en":"Slurry Yeast"}', 30, 'Repitched slurry yeast', '{"recommended_attr_sets":["material_common","material_yeast"]}'),
+        ('material_type', 'SHUBO', 'YEAST', 'Yeast Starter', '{"ja":"酒母","en":"Yeast Starter"}', 40, 'Yeast starter stock managed in L', '{"recommended_attr_sets":["material_common","material_yeast"]}'),
         ('material_type', 'BREWING_SUGAR', 'ADJUNCT', 'Brewing Sugar', '{"ja":"糖類副原料","en":"Brewing Sugar"}', 10, 'Sugars used as adjuncts', '{"recommended_attr_sets":["material_common","material_adjunct"]}'),
         ('material_type', 'FRUIT_ADJUNCT', 'ADJUNCT', 'Fruit Adjunct', '{"ja":"果実副原料","en":"Fruit Adjunct"}', 20, 'Fruit purees and concentrates', '{"recommended_attr_sets":["material_common","material_adjunct"]}'),
         ('material_type', 'SPICE_ADJUNCT', 'ADJUNCT', 'Spice Adjunct', '{"ja":"スパイス副原料","en":"Spice Adjunct"}', 30, 'Spice and herb adjuncts', '{"recommended_attr_sets":["material_common","material_adjunct"]}'),

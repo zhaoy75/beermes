@@ -359,6 +359,16 @@ export const tenantRoutes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/shuboInventory',
+    name: 'ShuboInventory',
+    component: () => import('@/views/Pages/ShuboInventory.vue'),
+    meta: {
+      title: 'Shubo Inventory',
+      requiresAuth: true,
+      requiresDevelopmentMode: true,
+    },
+  },
+  {
     path: '/producedBeer',
     name: 'ProducedBeer',
     component: () => import('@/views/Pages/ProducedBeer.vue'),

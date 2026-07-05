@@ -1,5 +1,197 @@
 # Current Task
 
+## Active Implementation Task: Shubo Phase 1 Inventory Foundation
+
+## Goal
+- Implement the first safe slice of the `酒母` management grand design on top of the hardened movement-led inventory model.
+- Manage `SHUBO` stock as normal inventory lots in L while preserving starter-specific metadata needed for `酒母受払管理表`.
+- Reuse existing generic inventory read/write functions where they already provide stock integrity.
+
+## Scope
+- Update specs/docs before source-code changes.
+- Add `SHUBO` material type under `YEAST` in the existing craft-beer material/equipment seed.
+- Add stored-function docs and SQL for:
+  - `public.shubo_receive(jsonb)`
+  - `public.shubo_dispose(jsonb)`
+  - `public.shubo_ledger_get(jsonb)`
+- `public.shubo_receive(jsonb)` is a thin wrapper over `public.raw_material_inventory_create(jsonb)`:
+  - validate material type is under `SHUBO`
+  - validate UOM code is `L`
+  - validate destination site participates in inventory counting
+  - delegate stock creation to the existing raw-material inventory function
+  - persist the required receipt reason on the returned `inv_movements.reason`
+  - enrich returned lot, movement, and line metadata in the same transaction
+- `public.shubo_dispose(jsonb)` is a thin wrapper over `public.raw_material_inventory_dispose(uuid, jsonb)`:
+  - validate source lot material type is under `SHUBO`
+  - validate UOM code is `L`
+  - delegate full or partial disposal to the existing raw-material inventory function
+  - enrich returned movement and line metadata in the same transaction
+- `public.shubo_ledger_get(jsonb)` derives a starter ledger from `public.inventory_movement_ledger_get(jsonb)` filtered to `SHUBO`.
+- Add a first `酒母管理` Vue page under `在庫管理` with:
+  - current positive stock loaded from `public.inventory_lot_balance_search(jsonb)` using `material_type_root_code = 'SHUBO'`
+  - ledger rows loaded from `public.shubo_ledger_get(jsonb)`
+  - manual add dialog calling `public.shubo_receive(jsonb)` with required receipt date, generation, quantity, and reason fields
+  - partial/full dispose dialog calling `public.shubo_dispose(jsonb)` with required disposal date, quantity, and reason fields
+- Add route/menu/i18n entries for the new page.
+
+## Non-Goals
+- Do not implement starter transfer/split in this slice.
+- Do not implement process-step starter consumption/production UI changes in this slice.
+- Do not implement Excel export in this slice; keep the ledger RPC shaped for later export.
+- Do not parse the PDF at runtime.
+- Do not add a separate authoritative `酒母` ledger table.
+- Do not bypass `inv_movements`, `inv_movement_lines`, or `lot` for stock changes.
+- Do not implement UOM conversion; `SHUBO` stock is required to use L in this slice.
+- Do not require new `CONSUME` lot edges from existing batch backflush movements.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/shubo-management-grand-design.md`
+- `docs/UI/shubo_inventory.md`
+- `docs/db/function/public.shubo_receive.md`
+- `docs/db/function/public.shubo_dispose.md`
+- `docs/db/function/public.shubo_ledger_get.md`
+- `DB/dml/mes/craft_beer_material_equipment_master_seed.sql`
+- `DB/function/107_public.shubo_inventory.sql`
+- `beeradmin_tail/src/router/tenant-routes.ts`
+- `beeradmin_tail/src/components/layout/AppSidebar.vue`
+- `beeradmin_tail/src/views/Pages/ShuboInventory.vue`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
+
+## Data Model / API Changes
+- No new physical tables are introduced.
+- Adds one material type seed under existing `YEAST`:
+  - code: `SHUBO`
+  - label: Yeast Starter / 酒母
+- Adds three stored functions:
+  - `public.shubo_receive(p_doc jsonb) returns jsonb`
+  - `public.shubo_dispose(p_doc jsonb) returns jsonb`
+  - `public.shubo_ledger_get(p_filter jsonb default '{}'::jsonb) returns jsonb`
+- Existing generic inventory function signatures remain unchanged.
+- Starter-specific metadata is stored in existing `lot.meta`, `inv_movements.meta`, and `inv_movement_lines.meta`.
+
+## Validation Plan
+- Review the updated spec/docs for high findings before source-code changes.
+- Run static checks:
+  - `git diff --check -- <touched files>`
+- Run frontend checks:
+  - focused ESLint for touched Vue/TS files
+  - `npm run type-check` in `beeradmin_tail`
+  - `npm run build` in `beeradmin_tail`
+- Review SQL for stored-function versioning comments and controlled errors.
+- If local PostgreSQL is unavailable, report SQL apply as not run.
+- If no frontend unit-test script exists, report it.
+
+## Final Decisions
+- Added `SHUBO` as a material type under `YEAST` in the craft-beer material/equipment seed.
+- Added `public.shubo_receive(jsonb)` as a tenant-admin thin wrapper over `public.raw_material_inventory_create(jsonb)`.
+- `public.shubo_receive(jsonb)` rejects destination sites whose site type does not have `inventory_count_flg = true`.
+- Added `public.shubo_dispose(jsonb)` as a tenant-admin thin wrapper over `public.raw_material_inventory_dispose(uuid, jsonb)`.
+- Added `public.shubo_ledger_get(jsonb)` as a tenant-user read wrapper over `public.inventory_movement_ledger_get(jsonb)` filtered to the `SHUBO` material-type subtree.
+- Starter-specific data is stored in existing metadata fields on `lot`, `inv_movements`, and `inv_movement_lines`.
+- Added the first `酒母管理` page behind the existing development-mode route gate:
+  - current stock tab reads `public.inventory_lot_balance_search(jsonb)`
+  - ledger tab reads `public.shubo_ledger_get(jsonb)`
+  - add dialog calls `public.shubo_receive(jsonb)`
+  - dispose dialog calls `public.shubo_dispose(jsonb)` and supports partial quantity
+  - add dialog site selector only offers inventory-counting sites
+  - add/dispose dialogs collect the business date and send it as `movement_at` so ledger rows do not depend on the submit timestamp
+  - add requires `世代` and `理由`; dispose requires `理由`
+  - `public.shubo_receive(jsonb)` persists the required add reason on `inv_movements.reason` after delegating to `public.raw_material_inventory_create(jsonb)`
+- Transfer/split, process-step integration, historical PDF seed, and Excel export remain out of this implementation slice.
+- SQL was reviewed statically but not applied to a PostgreSQL database in this environment.
+
+## Previous Implementation Task: Inventory Critical/High Hardening
+
+## Goal
+- Harden the generic movement-led inventory layer by fixing the remaining critical/high inventory issues found in source review.
+- Make raw-material lot balances strict about UOM consistency.
+- Keep inventory list/edit reads aligned with the server-side balance read model.
+- Store canonical lot linkage for batch backflush consumption lines.
+
+## Scope
+- Update this active spec section before source-code changes.
+- Keep `lot`, `inv_movements`, and `inv_movement_lines` authoritative; keep `inv_inventory` as projection only.
+- Reject raw-material inventory adjust/move/dispose commands when the submitted `uom_id` differs from the lot UOM. No implicit conversion is allowed in this slice.
+- Make raw-material projection refresh validate that posted movement-line UOMs match the lot UOM.
+- Make `public.inventory_lot_balance_search(jsonb)`:
+  - aggregate by movement-line UOM
+  - return only sites whose type has `inventory_count_flg = true`, matching `inv_inventory`
+  - expose row UOM from movement lines, not by relabeling with lot UOM
+- Make `public.inventory_movement_ledger_get(jsonb)` compute running balance by material and UOM.
+- Update batch-step backflush inserts to write canonical `inv_movement_lines.lot_id` as well as legacy `meta.lot_id`.
+- Update raw-material inventory edit page to load current balance from `public.inventory_lot_balance_search(jsonb)` instead of browser-side movement reconstruction.
+- Migrate raw-material receipt and site movement material lookups from legacy `public.mst_materials` to `mes.mst_material` where feasible.
+- Expose optional partial disposal quantity in the generic raw-material inventory page.
+- Fix the high review finding in raw-material receipt material lookup: if the `RAW_MATERIAL` type root is missing, fail closed with no selectable materials instead of showing all active materials.
+
+## Non-Goals
+- Do not add new physical tables.
+- Do not add `SHUBO` material type seeds or starter-specific RPCs in this slice.
+- Do not add a `酒母管理` page in this slice.
+- Do not create a separate authoritative starter ledger table.
+- Do not rewrite batch-step execution flows beyond canonical `lot_id` persistence on existing backflush lines.
+- Do not change existing beer product, tax, filling, packing, or recipe-template behavior.
+- Do not implement generic split/partial-transfer unless it is required by the raw-material page change.
+- Do not implement UOM conversion; mismatched UOMs are rejected instead.
+- Do not add a full inventory reconciliation report in this slice unless needed to validate changed behavior.
+
+## Affected Files
+- `specs/current-task.md`
+- `DB/function/94_public.raw_material_transactional_commands.sql`
+- `DB/function/106_public.inventory_read_models.sql`
+- `DB/function/72_public.batch_step_complete_backflush.sql`
+- `docs/db/function/public.raw_material_inventory_dispose.md`
+- `docs/db/function/public.inventory_lot_balance_search.md`
+- `docs/db/function/public.inventory_movement_ledger_get.md`
+- `beeradmin_tail/src/views/Pages/RawMaterialInventory.vue`
+- `beeradmin_tail/src/views/Pages/RawMaterialInventoryEdit.vue`
+- `beeradmin_tail/src/views/Pages/RawMaterialReceipts.vue`
+- `beeradmin_tail/src/views/Pages/SiteMovement.vue`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
+
+## Data Model / API Changes
+- No new physical tables are introduced.
+- Existing stored-function signatures remain unchanged.
+- `public.inventory_lot_balance_search(jsonb)` semantics are tightened to inventory-counting sites and movement-line UOM grouping.
+- `public.inventory_movement_ledger_get(jsonb)` semantics are tightened so `balance_after` partitions by material and UOM.
+- Raw-material command functions reject lot UOM mismatches with controlled errors.
+- Batch backflush writes `inv_movement_lines.lot_id` for new consumption lines.
+
+## Validation Plan
+- Run static checks:
+  - `git diff --check -- <touched files>`
+- Run frontend checks:
+  - `npm run type-check` in `beeradmin_tail`
+  - lint command if available in `beeradmin_tail/package.json`
+  - `npm run build` in `beeradmin_tail`
+- Review SQL for stored-function versioning comments and controlled errors.
+- If local PostgreSQL is unavailable, report SQL apply as not run.
+
+## Final Decisions
+- Implemented generic inventory read models before `酒母`-specific functions:
+  - `public.inventory_lot_balance_search(jsonb)`
+  - `public.inventory_movement_ledger_get(jsonb)`
+- The raw-material inventory list now reads current balances from `public.inventory_lot_balance_search` instead of reconstructing lot/site balances in the browser from movement tables.
+- The raw-material material-detail movement history now reads from `public.inventory_movement_ledger_get`.
+- `public.raw_material_inventory_dispose(uuid, jsonb)` keeps its existing signature and full-dispose behavior when `p_doc.qty` is absent.
+- `public.raw_material_inventory_dispose(uuid, jsonb)` now supports partial disposal when `p_doc.qty` is present.
+- Generic split/partial-transfer remains out of scope for this slice.
+- `酒母` implementation should build on these generic read models and partial disposal instead of adding duplicate starter write/read logic.
+- Review follow-up found critical/high generic inventory issues and this task now hardens those issues before any domain-specific inventory work.
+- Raw-material inventory commands now reject submitted UOMs that differ from the lot UOM. This slice does not perform UOM conversion.
+- Raw-material projection refresh now fails if a lot has posted movement lines in a different UOM from the lot UOM.
+- `public.inventory_lot_balance_search(jsonb)` now supports `lot_id`, groups by movement-line UOM, and only returns inventory-counting sites.
+- `public.inventory_movement_ledger_get(jsonb)` now computes running balance by material and UOM.
+- Batch-step backflush now writes canonical `inv_movement_lines.lot_id` for explicit-lot and FIFO consumption lines while preserving `meta.lot_id`.
+- Raw-material inventory edit now reads current lot/site balance through `public.inventory_lot_balance_search(jsonb)`.
+- Raw-material inventory list now exposes a partial-disposal quantity dialog and passes `p_doc.qty` to `public.raw_material_inventory_dispose`.
+- Raw-material receipts and generic site movement material selectors now read active materials from `mes.mst_material` instead of legacy `public.mst_materials`.
+- Raw-material receipts now fail closed when the `RAW_MATERIAL` material-type root is missing: the material selector is emptied and a localized error is shown instead of allowing all active materials.
+- Remaining architecture risk: product/MES inventory functions still maintain `inv_inventory` with direct updates while raw-material inventory rebuilds projection. This was not unified in this slice because those functions are broader product/tax workflows and need a separate reconciliation/refactor task.
+
 ## Goal
 - Implement the approved recipe-template/material-requirement design for `recipe_body_v2`.
 - Make the active schema, docs, sample recipes, frontend editing utilities, and tree release path understand the new model.

@@ -318,20 +318,6 @@ type LotRow = {
   status: string | null
 }
 
-type MovementLineResultRow = {
-  movement_id: string
-  lot_id: string | null
-  qty: number
-  meta: unknown
-}
-
-type MovementHeaderRow = {
-  id: string
-  status: string
-  src_site_id: string | null
-  dest_site_id: string | null
-}
-
 type AttrDefRow = {
   attr_id: number
   code: string
@@ -409,6 +395,12 @@ type RegistryRefOptionRow = {
   spec?: {
     name?: string | null
   } | null
+}
+
+type InventoryBalanceRpcRow = {
+  lot_id?: unknown
+  site_id?: unknown
+  qty?: unknown
 }
 
 const route = useRoute()
@@ -620,14 +612,6 @@ async function ensureTenant() {
   return ctx.tenantId
 }
 
-function readLotIdFromMeta(value: unknown) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const lotValue = (value as { lot_id?: unknown }).lot_id
-  if (typeof lotValue !== 'string') return null
-  const trimmed = lotValue.trim()
-  return trimmed.length > 0 ? trimmed : null
-}
-
 function readRegistryDefId(value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return ''
   const defId = (value as { def_id?: unknown }).def_id
@@ -753,49 +737,18 @@ async function loadBaseData() {
 }
 
 async function calculateLotQty(lotIdValue: string, siteIdValue: string) {
-  const linesResult = await supabase
-    .from('inv_movement_lines')
-    .select('movement_id, lot_id, qty, meta')
-    .or(`lot_id.eq.${lotIdValue},meta->>lot_id.eq.${lotIdValue}`)
-
-  if (linesResult.error) throw linesResult.error
-
-  const lines = ((linesResult.data ?? []) as MovementLineResultRow[]).map((row) => ({
-    movement_id: String(row.movement_id),
-    lot_id: typeof row.lot_id === 'string' ? row.lot_id : null,
-    qty: Number(row.qty ?? 0),
-    meta: row.meta,
-  }))
-  const movementIds = Array.from(new Set(lines.map((row) => row.movement_id)))
-  if (movementIds.length === 0) return 0
-
-  const movementResult = await supabase
-    .from('inv_movements')
-    .select('id, status, src_site_id, dest_site_id')
-    .in('id', movementIds)
-    .eq('status', 'posted')
-
-  if (movementResult.error) throw movementResult.error
-
-  const movementMap = new Map<string, MovementHeaderRow>()
-  ;((movementResult.data ?? []) as MovementHeaderRow[]).forEach((row) => {
-    movementMap.set(String(row.id), {
-      id: String(row.id),
-      status: String(row.status),
-      src_site_id: typeof row.src_site_id === 'string' ? row.src_site_id : null,
-      dest_site_id: typeof row.dest_site_id === 'string' ? row.dest_site_id : null,
-    })
+  const { data, error } = await supabase.rpc('inventory_lot_balance_search', {
+    p_filter: {
+      lot_id: lotIdValue,
+      site_id: siteIdValue,
+      include_zero: true,
+    },
   })
+  if (error) throw error
 
-  let total = 0
-  lines.forEach((line) => {
-    if ((line.lot_id ?? readLotIdFromMeta(line.meta)) !== lotIdValue) return
-    const movement = movementMap.get(line.movement_id)
-    if (!movement) return
-    if (movement.dest_site_id === siteIdValue) total += line.qty
-    if (movement.src_site_id === siteIdValue) total -= line.qty
-  })
-  return total
+  const rows = Array.isArray(data?.rows) ? data.rows as InventoryBalanceRpcRow[] : []
+  const match = rows.find((row) => row.lot_id === lotIdValue && row.site_id === siteIdValue)
+  return Number(match?.qty ?? 0)
 }
 
 async function buildAttrCommandPayload(tenant: string, lotIdValue: string | null) {

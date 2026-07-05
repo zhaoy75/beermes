@@ -28,10 +28,13 @@ begin
 end;
 $$;
 
+drop function if exists public._raw_material_lot_site_qty(uuid, uuid, uuid);
+
 create or replace function public._raw_material_lot_site_qty(
   p_tenant uuid,
   p_lot_id uuid,
-  p_site_id uuid
+  p_site_id uuid,
+  p_uom_id uuid default null
 )
 returns numeric
 language plpgsql
@@ -52,6 +55,7 @@ begin
     where l.tenant_id = p_tenant
       and m.status = 'posted'
       and m.dest_site_id = p_site_id
+      and (p_uom_id is null or l.uom_id = p_uom_id)
       and coalesce(
         l.lot_id,
         case
@@ -71,6 +75,7 @@ begin
     where l.tenant_id = p_tenant
       and m.status = 'posted'
       and m.src_site_id = p_site_id
+      and (p_uom_id is null or l.uom_id = p_uom_id)
       and coalesce(
         l.lot_id,
         case
@@ -113,6 +118,27 @@ begin
     raise exception 'RMPRJ002: lot not found: %', p_lot_id;
   end if;
 
+  if exists (
+    select 1
+    from public.inv_movement_lines l
+    join public.inv_movements m
+      on m.id = l.movement_id
+     and m.tenant_id = l.tenant_id
+    where l.tenant_id = p_tenant
+      and m.status = 'posted'
+      and l.uom_id is distinct from v_lot.uom_id
+      and coalesce(
+        l.lot_id,
+        case
+          when l.meta ->> 'lot_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            then (l.meta ->> 'lot_id')::uuid
+          else null
+        end
+      ) = p_lot_id
+  ) then
+    raise exception 'RMPRJ003: lot % has posted movements with a different uom', p_lot_id;
+  end if;
+
   delete from public.inv_inventory
   where tenant_id = p_tenant
     and lot_id = p_lot_id;
@@ -126,6 +152,7 @@ begin
     where l.tenant_id = p_tenant
       and m.status = 'posted'
       and m.dest_site_id is not null
+      and l.uom_id = v_lot.uom_id
       and coalesce(
         l.lot_id,
         case
@@ -145,6 +172,7 @@ begin
     where l.tenant_id = p_tenant
       and m.status = 'posted'
       and m.src_site_id is not null
+      and l.uom_id = v_lot.uom_id
       and coalesce(
         l.lot_id,
         case
@@ -494,13 +522,16 @@ begin
 
   v_next_qty := coalesce(nullif(p_doc ->> 'next_qty', '')::numeric, nullif(p_doc ->> 'qty', '')::numeric);
   v_uom_id := coalesce(nullif(p_doc ->> 'uom_id', '')::uuid, v_lot.uom_id);
-  v_current_qty := public._raw_material_lot_site_qty(v_tenant, p_lot_id, v_lot.site_id);
+  v_current_qty := public._raw_material_lot_site_qty(v_tenant, p_lot_id, v_lot.site_id, v_lot.uom_id);
   v_delta := round(v_next_qty - v_current_qty, 6);
   v_movement_at := coalesce(nullif(p_doc ->> 'movement_at', '')::timestamptz, now());
   v_doc_no := coalesce(nullif(btrim(p_doc ->> 'doc_no'), ''), public._raw_material_generate_doc_no('RMINV', v_movement_at));
 
   if v_next_qty is null or v_next_qty <= 0 or v_uom_id is null then
     raise exception 'RMINVA004: positive qty and uom_id are required';
+  end if;
+  if v_uom_id is distinct from v_lot.uom_id then
+    raise exception 'RMINVA005: uom_id must match the lot uom_id';
   end if;
 
   update public.lot
@@ -621,7 +652,7 @@ begin
 
   v_dest_site_id := nullif(p_doc ->> 'dest_site_id', '')::uuid;
   v_uom_id := coalesce(nullif(p_doc ->> 'uom_id', '')::uuid, v_lot.uom_id);
-  v_qty := public._raw_material_lot_site_qty(v_tenant, p_lot_id, v_lot.site_id);
+  v_qty := public._raw_material_lot_site_qty(v_tenant, p_lot_id, v_lot.site_id, v_lot.uom_id);
   v_movement_at := coalesce(nullif(p_doc ->> 'movement_at', '')::timestamptz, now());
   v_doc_no := coalesce(nullif(btrim(p_doc ->> 'doc_no'), ''), public._raw_material_generate_doc_no('RMITR', v_movement_at));
 
@@ -630,6 +661,9 @@ begin
   end if;
   if v_uom_id is null or v_qty <= 0 then
     raise exception 'RMINVM005: move requires positive current quantity and uom_id';
+  end if;
+  if v_uom_id is distinct from v_lot.uom_id then
+    raise exception 'RMINVM006: uom_id must match the lot uom_id';
   end if;
 
   perform public._raw_material_save_lot_attrs(
@@ -718,7 +752,9 @@ as $$
 declare
   v_tenant uuid;
   v_lot record;
+  v_current_qty numeric;
   v_qty numeric;
+  v_remaining_qty numeric;
   v_uom_id uuid;
   v_movement_at timestamptz;
   v_doc_no text;
@@ -753,13 +789,25 @@ begin
   end if;
 
   v_uom_id := coalesce(nullif(p_doc ->> 'uom_id', '')::uuid, v_lot.uom_id);
-  v_qty := public._raw_material_lot_site_qty(v_tenant, p_lot_id, v_lot.site_id);
+  v_current_qty := public._raw_material_lot_site_qty(v_tenant, p_lot_id, v_lot.site_id, v_lot.uom_id);
+  v_qty := coalesce(nullif(p_doc ->> 'qty', '')::numeric, v_current_qty);
   v_movement_at := coalesce(nullif(p_doc ->> 'movement_at', '')::timestamptz, now());
   v_doc_no := coalesce(nullif(btrim(p_doc ->> 'doc_no'), ''), public._raw_material_generate_doc_no('RMWST', v_movement_at));
 
-  if v_uom_id is null or v_qty <= 0 then
+  if v_uom_id is null or v_current_qty <= 0 then
     raise exception 'RMINVD005: dispose requires positive current quantity and uom_id';
   end if;
+  if v_uom_id is distinct from v_lot.uom_id then
+    raise exception 'RMINVD008: uom_id must match the lot uom_id';
+  end if;
+  if v_qty <= 0 then
+    raise exception 'RMINVD006: dispose quantity must be positive';
+  end if;
+  if v_qty > v_current_qty then
+    raise exception 'RMINVD007: dispose quantity % exceeds current quantity %', v_qty, v_current_qty;
+  end if;
+
+  v_remaining_qty := round(v_current_qty - v_qty, 6);
 
   v_movement_id := public._raw_material_posted_movement(
     v_tenant,
@@ -817,16 +865,21 @@ begin
   );
 
   update public.lot
-     set qty = 0,
+     set qty = greatest(v_remaining_qty, 0),
          uom_id = v_uom_id,
-         status = 'consumed',
+         status = case when v_remaining_qty <= 0 then 'consumed' else 'active' end,
          updated_at = now()
    where tenant_id = v_tenant
      and id = p_lot_id;
 
   perform public._raw_material_refresh_projection_locked(v_tenant, p_lot_id);
 
-  return jsonb_build_object('lot_id', p_lot_id, 'movement_id', v_movement_id, 'qty', v_qty);
+  return jsonb_build_object(
+    'lot_id', p_lot_id,
+    'movement_id', v_movement_id,
+    'qty', v_qty,
+    'remaining_qty', greatest(v_remaining_qty, 0)
+  );
 end;
 $$;
 
@@ -1167,7 +1220,7 @@ $$;
 
 revoke execute on function public._raw_material_generate_doc_no(text, timestamptz) from public, anon, authenticated;
 revoke execute on function public._raw_material_generate_lot_no(text, timestamptz) from public, anon, authenticated;
-revoke execute on function public._raw_material_lot_site_qty(uuid, uuid, uuid) from public, anon, authenticated;
+revoke execute on function public._raw_material_lot_site_qty(uuid, uuid, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public._raw_material_refresh_projection_locked(uuid, uuid) from public, anon, authenticated;
 revoke execute on function public._raw_material_save_lot_attrs(uuid, uuid, jsonb, jsonb) from public, anon, authenticated;
 revoke execute on function public._raw_material_posted_movement(uuid, text, public.inv_doc_type, timestamptz, uuid, uuid, text, text, jsonb) from public, anon, authenticated;
@@ -1193,9 +1246,9 @@ grant execute on function public.raw_material_receipt_delete(uuid) to authentica
 grant execute on function public.inv_inventory_refresh_projection(uuid[]) to service_role;
 
 comment on function public.raw_material_inventory_create(jsonb) is '{"version":1}';
-comment on function public.raw_material_inventory_adjust(uuid, jsonb) is '{"version":1}';
-comment on function public.raw_material_inventory_move(uuid, jsonb) is '{"version":1}';
-comment on function public.raw_material_inventory_dispose(uuid, jsonb) is '{"version":1}';
+comment on function public.raw_material_inventory_adjust(uuid, jsonb) is '{"version":2}';
+comment on function public.raw_material_inventory_move(uuid, jsonb) is '{"version":2}';
+comment on function public.raw_material_inventory_dispose(uuid, jsonb) is '{"version":3}';
 comment on function public.raw_material_receipt_save(jsonb) is '{"version":1}';
 comment on function public.raw_material_receipt_post(uuid) is '{"version":1}';
 comment on function public.raw_material_receipt_save_and_post(jsonb) is '{"version":1}';

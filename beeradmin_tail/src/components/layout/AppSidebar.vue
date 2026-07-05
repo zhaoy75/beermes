@@ -437,6 +437,7 @@ const menuGroups = computed<MenuGroup[]>(() => [
         subItems: [
           { name: t('sidebar.items.beerInventory'), path: "/producedBeerInventory", pro: false, icon: Beer },
           ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.rawMaterialInventory'), path: "/rawMaterialInventory", pro: false, icon: Boxes, textClass: developmentMenuTextClass }] : []),
+          ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.shuboInventory'), path: "/shuboInventory", pro: false, icon: Boxes, textClass: developmentMenuTextClass }] : []),
         ],
       },
       // {

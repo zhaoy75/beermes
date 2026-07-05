@@ -1,5 +1,79 @@
 # Current Task
 
+## Active Implementation Task: Recipe Seed Backflush Consumption Mode
+
+## Goal
+- Make seeded craft-beer recipe material consumption rows trigger inventory backflush on batch step completion.
+
+## Scope
+- Update this spec before changing source code.
+- Add `consumption_mode = "backflush"` to seed recipe material requirements whose `execution.action_type = "consume"`.
+- Keep non-consumption rows such as `adjust`, `transfer`, and `produce` unchanged.
+- Validate embedded recipe seed JSON after the SQL edit.
+
+## Non-Goals
+- Do not change runtime backflush logic.
+- Do not change recipe schema enums.
+- Do not force existing already-created recipe versions or batches to update.
+
+## Affected Files
+- `specs/current-task.md`
+- `DB/dml/registry_def/craft_beer_recipe_template_v1.sql`
+- `DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`
+
+## Validation Plan
+- Parse embedded JSON in `craft_beer_recipe_template_v1.sql`.
+- Verify all `execution.action_type = "consume"` seed material requirements include `consumption_mode = "backflush"`.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- Added `execution.consumption_mode = "backflush"` to every seeded craft-beer material requirement with `execution.action_type = "consume"`.
+- Updated both the reusable recipe template seed and the concrete `Highly Lively IPA #10` recipe seed.
+- Left `adjust`, `transfer`, and `produce` material requirements unchanged.
+- Existing already-created recipes and batches are not automatically migrated by this seed change.
+- Validations run:
+  - Embedded JSON parse for `DB/dml/registry_def/craft_beer_recipe_template_v1.sql`: passed; 9 consume rows all set to backflush.
+  - Embedded JSON parse for `DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`: passed; 48 consume rows all set to backflush.
+  - `git diff --check -- specs/current-task.md DB/dml/registry_def/craft_beer_recipe_template_v1.sql DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`: passed.
+
+## Active Implementation Task: Material Timing Locale Keys
+
+## Goal
+- Stop `BatchStepExecution.vue` i18n warnings for recipe material timing modes such as `step_start`.
+
+## Scope
+- Update this spec before changing source code.
+- Add locale keys matching the persisted schema enum values for `execution.timing.mode`.
+- Keep existing camelCase locale keys for compatibility.
+
+## Non-Goals
+- Do not change recipe schema values.
+- Do not change batch execution behavior.
+
+## Affected Files
+- `specs/current-task.md`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+## Validation Plan
+- Run JSON parse validation for both locale files.
+- Run focused ESLint for both locale files if supported by project config.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- Added snake_case `recipe.materialTimingModes` keys matching persisted `execution.timing.mode` values:
+  - `step_start`
+  - `step_end`
+  - `after_step_start`
+  - `before_step_end`
+  - `after_observation`
+- Kept existing camelCase keys for compatibility with any older UI references.
+- Validations run:
+  - JSON parse for `ja.json` and `en.json`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check -- specs/current-task.md beeradmin_tail/src/locales/ja.json beeradmin_tail/src/locales/en.json`: passed.
+  - Focused ESLint on locale JSON files was not applicable because this ESLint config ignores JSON files.
+
 ## Active Implementation Task: Recipe Material Identity Release To Batch
 
 ## Goal

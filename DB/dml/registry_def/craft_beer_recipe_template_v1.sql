@@ -150,6 +150,7 @@ values (
             },
             "execution": {
               "action_type": "consume",
+              "consumption_mode": "backflush",
               "timing": {
                 "mode": "step_start"
               },
@@ -195,6 +196,7 @@ values (
             },
             "execution": {
               "action_type": "consume",
+              "consumption_mode": "backflush",
               "timing": {
                 "mode": "step_start"
               },
@@ -342,6 +344,7 @@ values (
             },
             "execution": {
               "action_type": "consume",
+              "consumption_mode": "backflush",
               "timing": {
                 "mode": "step_start"
               },
@@ -433,6 +436,7 @@ values (
             },
             "execution": {
               "action_type": "consume",
+              "consumption_mode": "backflush",
               "timing": {
                 "mode": "before_step_end",
                 "offset_sec": 0
@@ -461,6 +465,7 @@ values (
             },
             "execution": {
               "action_type": "consume",
+              "consumption_mode": "backflush",
               "timing": {
                 "mode": "manual"
               },
@@ -567,6 +572,7 @@ values (
             },
             "execution": {
               "action_type": "consume",
+              "consumption_mode": "backflush",
               "timing": {
                 "mode": "manual"
               },
@@ -594,6 +600,7 @@ values (
             },
             "execution": {
               "action_type": "consume",
+              "consumption_mode": "backflush",
               "timing": {
                 "mode": "manual"
               },
@@ -730,6 +737,7 @@ values (
             },
             "execution": {
               "action_type": "consume",
+              "consumption_mode": "backflush",
               "timing": {
                 "mode": "step_start"
               },
@@ -765,6 +773,7 @@ values (
             },
             "execution": {
               "action_type": "consume",
+              "consumption_mode": "backflush",
               "timing": {
                 "mode": "manual"
               },

@@ -4081,6 +4081,11 @@
       "transfer": "Transfer"
     },
     "materialTimingModes": {
+      "step_start": "Step Start",
+      "step_end": "Step End",
+      "after_step_start": "After Step Start",
+      "before_step_end": "Before Step End",
+      "after_observation": "After Observation",
       "stepStart": "Step Start",
       "stepEnd": "Step End",
       "afterStepStart": "After Step Start",

@@ -4076,6 +4076,11 @@
       "transfer": "移送"
     },
     "materialTimingModes": {
+      "step_start": "工程開始時",
+      "step_end": "工程終了時",
+      "after_step_start": "工程開始後",
+      "before_step_end": "工程終了前",
+      "after_observation": "観測後",
       "stepStart": "工程開始時",
       "stepEnd": "工程終了時",
       "afterStepStart": "工程開始後",

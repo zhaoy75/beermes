@@ -27,7 +27,13 @@
 - Run `git diff --check` for touched files.
 
 ## Final Decisions
-- Pending implementation.
+- Batch Create now shows `スケール係数` directly under `レシピ` when recipe selection is visible.
+- When recipe selection is hidden, `スケール係数` remains visible in the original general field area so the scale-factor payload behavior is unchanged.
+- Scale factor validation, default value, labels, payload, and backend behavior were not changed.
+- Validations run:
+  - Focused ESLint for `BatchCreateDialog.vue`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/batchlist.md beeradmin_tail/src/views/Pages/components/BatchCreateDialog.vue`: passed.
 
 ## Active Implementation Task: Batch Delete Preserves Backflush Material Issues
 

@@ -22,12 +22,26 @@
               {{ recipeLabel(recipe) }}
             </option>
           </select>
+          <div class="mt-4">
+            <label class="block text-sm text-gray-600 mb-1" for="scaleFactor">{{ t('batch.create.scaleFactor') }}</label>
+            <input
+              id="scaleFactor"
+              v-model.trim="form.scaleFactor"
+              type="number"
+              step="any"
+              min="0.000001"
+              class="w-full h-[40px] border rounded px-3 text-right"
+              :placeholder="t('batch.create.scaleFactorPlaceholder')"
+            />
+            <p class="mt-1 text-xs text-gray-500">{{ t('batch.create.scaleFactorHint') }}</p>
+            <p v-if="attrErrors.__scaleFactor" class="mt-1 text-xs text-red-600">{{ attrErrors.__scaleFactor }}</p>
+          </div>
         </div>
         <div>
           <label class="block text-sm text-gray-600 mb-1" for="batchCode">{{ t('batch.create.batchCode') }}</label>
           <input id="batchCode" v-model.trim="form.batchCode" type="text" class="w-full h-[40px] border rounded px-3" :placeholder="t('batch.create.batchCodePlaceholder')" />
         </div>
-        <div>
+        <div v-if="!showRecipeSelection">
           <label class="block text-sm text-gray-600 mb-1" for="scaleFactor">{{ t('batch.create.scaleFactor') }}</label>
           <input
             id="scaleFactor"

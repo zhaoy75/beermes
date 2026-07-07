@@ -1,6 +1,6 @@
-type JsonRecord = Record<string, unknown>
+export type JsonRecord = Record<string, unknown>
 
-type BatchLedgerOptions = {
+export type BatchLedgerOptions = {
   batch: JsonRecord
   batchForm: JsonRecord
   releasedReference: JsonRecord | null
@@ -45,6 +45,72 @@ type MaterialRequirement = {
   timing: string
 }
 
+export type BrewingLedgerMaterialPreviewRow = {
+  key: string
+  name: string
+  materialType: string
+  quantity: string
+  timing: string
+}
+
+export type BrewingLedgerMashPreviewRow = {
+  key: string
+  label: string
+  temp: string
+  time: string
+}
+
+export type BrewingLedgerFillingPreviewRow = {
+  key: string
+  date: string
+  type: string
+  packageInfo: string
+  totalLineVolume: string
+  number: string
+  loss: string
+  memo: string
+}
+
+export type BrewingLedgerPreviewModel = {
+  batchCode: string
+  productName: string
+  style: string
+  actualYield: string
+  targets: {
+    firstWort: string
+    og: string
+    fg: string
+    srm: string
+    ibu: string
+    abv: string
+    gv: string
+  }
+  brewing: {
+    maltRows: BrewingLedgerMaterialPreviewRow[]
+    adjustmentRows: BrewingLedgerMaterialPreviewRow[]
+    hopRows: BrewingLedgerMaterialPreviewRow[]
+    yeastRows: BrewingLedgerMaterialPreviewRow[]
+    mashRows: BrewingLedgerMashPreviewRow[]
+    water: {
+      mashing: string
+      underLtPlate: string
+      sparge: string
+    }
+    boil: {
+      preAmount: string
+      prePlato: string
+      postAmount: string
+      postPlato: string
+    }
+    fermentationMemo: string
+  }
+  fermentation: {
+    materialRows: BrewingLedgerMaterialPreviewRow[]
+    fillingRows: BrewingLedgerFillingPreviewRow[]
+    memo: string
+  }
+}
+
 const TEMPLATE_URL = '/templates/%E4%BB%95%E8%BE%BC%E3%81%BF%E5%B8%B3%E7%B0%BF.xlsx'
 const DOS_DATE_1980_01_01 = 0x0021
 const encoder = new TextEncoder()
@@ -74,11 +140,74 @@ export function buildBrewingLedgerFileName(batchCode: string | null | undefined)
   return `仕込簿_${safeBatchCode}.xlsx`
 }
 
+export function buildBrewingLedgerPreviewModel(options: BatchLedgerOptions): BrewingLedgerPreviewModel {
+  const recipe = options.recipeBody ?? {}
+  const recipeInfo = asRecord(recipe.recipe_info) ?? {}
+  const targets = targetMetricMap(recipe)
+  const materials = collectActualMaterials(options)
+  const boil = collectBoilValues(recipe)
+  const fermentationMemo = collectFermentationMemo(recipe)
+  const batchCode = safeText(options.batchForm.batch_code) || safeText(options.batch.batch_code)
+  const productName = safeText(options.batchForm.product_name)
+    || safeText(options.batch.product_name)
+    || safeText(options.releasedReference?.recipe_name)
+  const actualYield = safeText(options.batchForm.actual_yield) || stringifyValue(options.batch.actual_yield)
+
+  return {
+    batchCode,
+    productName,
+    style: safeText(recipeInfo.style),
+    actualYield,
+    targets: {
+      firstWort: previewValue(targetValue(targets, 'FIRST_WORT')),
+      og: previewValue(targetValue(targets, 'OG')),
+      fg: previewValue(targetValue(targets, 'FG')),
+      srm: previewValue(targetValue(targets, 'SRM')),
+      ibu: previewValue(targetValue(targets, 'IBU')),
+      abv: previewValue(targetValue(targets, 'ABV')),
+      gv: previewValue(targetValue(targets, 'GV')),
+    },
+    brewing: {
+      maltRows: materials.filter((row) => isMalt(row)).map(toMaterialPreviewRow),
+      adjustmentRows: materials.filter((row) => isAdjustment(row)).map(toMaterialPreviewRow),
+      hopRows: materials.filter((row) => isHop(row)).map(toMaterialPreviewRow),
+      yeastRows: materials.filter((row) => isYeast(row)).map(toMaterialPreviewRow),
+      mashRows: collectMashRows(recipe).map((row, index) => toMashPreviewRow(row, index)),
+      water: {
+        mashing: previewValue(waterValue(recipe, 'mashing_l')),
+        underLtPlate: previewValue(waterValue(recipe, 'under_lt_plate_l')),
+        sparge: previewValue(waterValue(recipe, 'sparge_l')),
+      },
+      boil: {
+        preAmount: previewValue(boil.preAmount),
+        prePlato: previewValue(boil.prePlato),
+        postAmount: previewValue(boil.postAmount),
+        postPlato: previewValue(boil.postPlato),
+      },
+      fermentationMemo,
+    },
+    fermentation: {
+      materialRows: materials.filter((row) => isFermentationActualMaterial(row)).map(toMaterialPreviewRow),
+      fillingRows: options.packingEvents.slice(0, 8).map((event, index) => ({
+        key: safeText(event.id) || `filling-${index}`,
+        date: options.formatDateTime(toNullableText(event.event_time)),
+        type: options.formatPackingType(event),
+        packageInfo: options.formatPackingPackageInfo(event),
+        totalLineVolume: options.formatPackingTotalLineVolume(event),
+        number: options.formatPackingNumber(event),
+        loss: options.formatPackingLoss(event),
+        memo: safeText(event.memo),
+      })),
+      memo: fermentationMemo,
+    },
+  }
+}
+
 function populateBrewingSheetXml(xml: string, options: BatchLedgerOptions) {
   const recipe = options.recipeBody ?? {}
   const recipeInfo = asRecord(recipe.recipe_info) ?? {}
   const targets = targetMetricMap(recipe)
-  const materials = collectMaterials(recipe)
+  const materials = collectActualMaterials(options)
   const maltRows = materials.filter((row) => isMalt(row))
   const adjustmentRows = materials.filter((row) => isAdjustment(row))
   const hopRows = materials.filter((row) => isHop(row))
@@ -147,7 +276,7 @@ function populateBrewingSheetXml(xml: string, options: BatchLedgerOptions) {
 function populateFermentationSheetXml(xml: string, options: BatchLedgerOptions) {
   const recipe = options.recipeBody ?? {}
   const targets = targetMetricMap(recipe)
-  const fermentationMaterials = collectFermentationMaterials(recipe)
+  const fermentationMaterials = collectActualMaterials(options).filter((row) => isFermentationActualMaterial(row))
   const fillingRows = options.packingEvents.slice(0, 8)
   const cells: Record<string, TemplateCellValue> = {
     B3: safeText(options.batchForm.batch_code) || safeText(options.batch.batch_code),
@@ -431,40 +560,50 @@ function targetValue(targets: Map<string, TargetMetric>, code: string) {
   return typeof value === 'number' ? value : stringifyValue(value)
 }
 
-function collectMaterials(recipe: JsonRecord): MaterialRequirement[] {
-  return collectProcessTreeNodes(recipe)
-    .flatMap((node) => asArray(node.material_requirements))
-    .map((value) => {
-      const row = asRecord(value) ?? {}
-      return {
-        requirementCode: safeText(row.requirement_code),
-        materialType: safeText(row.material_type_code) || safeText(row.material_type),
-        materialName: safeText(row.material_name),
-        role: safeText(row.material_role),
-        qty: numberOrNull(row.qty),
-        uom: safeText(row.uom_code),
-        timing: materialTimingText(row),
-      }
-    })
+function collectActualMaterials(options: BatchLedgerOptions): MaterialRequirement[] {
+  return options.executionSteps
+    .flatMap((step) => actualMaterialArraysFromStep(step))
+    .map(actualMaterialFromObject)
     .filter((row) => row.materialType || row.materialName)
 }
 
-function collectFermentationMaterials(recipe: JsonRecord) {
-  return collectProcessTreeNodes(recipe)
-    .filter((node) => nodeMatches(node, 'fermentation'))
-    .flatMap((node) => asArray(node.material_requirements))
-    .map((value) => {
-      const row = asRecord(value) ?? {}
-      return {
-        requirementCode: safeText(row.requirement_code),
-        materialType: safeText(row.material_type_code) || safeText(row.material_type),
-        materialName: safeText(row.material_name),
-        role: safeText(row.material_role),
-        qty: numberOrNull(row.qty),
-        uom: safeText(row.uom_code),
-        timing: materialTimingText(row),
-      }
-    })
+function actualMaterialArraysFromStep(step: JsonRecord) {
+  return [
+    ...asArray(step.actual_materials),
+    ...asArray(step.material_actuals),
+    ...asArray(step.actual_material_rows),
+    ...asArray(step.material_actual_rows),
+    ...asArray(asRecord(step.actuals_json)?.materials),
+    ...asArray(asRecord(step.actuals_json)?.material_actuals),
+    ...asArray(asRecord(step.detail_json)?.actual_materials),
+    ...asArray(asRecord(step.detail_json)?.material_actuals),
+  ]
+}
+
+function actualMaterialFromObject(value: unknown): MaterialRequirement {
+  const row = asRecord(value) ?? {}
+  return {
+    requirementCode: safeText(row.actual_id)
+      || safeText(row.material_actual_id)
+      || safeText(row.id),
+    materialType: safeText(row.material_type_code)
+      || safeText(row.material_type)
+      || safeText(row.material_type_name),
+    materialName: safeText(row.material_name)
+      || safeText(row.material_code)
+      || safeText(row.material_label),
+    role: safeText(row.material_role)
+      || safeText(row.role)
+      || safeText(row.action_type),
+    qty: numberOrNull(row.actual_qty ?? row.quantity ?? row.qty),
+    uom: safeText(row.uom_code) || safeText(row.uom),
+    timing: safeText(row.timing) || materialTimingText(row),
+  }
+}
+
+function isFermentationActualMaterial(row: MaterialRequirement) {
+  const text = `${row.materialType} ${row.materialName} ${row.role} ${row.timing}`.toLowerCase()
+  return text.includes('ferment') || text.includes('yeast') || text.includes('dry') || text.includes('hop') || text.includes('addition')
 }
 
 function collectMashRows(recipe: JsonRecord) {
@@ -478,6 +617,26 @@ function collectMashRows(recipe: JsonRecord) {
         time: valueWithUom(row.duration_sec ?? row.target, safeText(row.uom_code) || 'sec'),
       }
     })
+}
+
+function toMaterialPreviewRow(row: MaterialRequirement, index: number): BrewingLedgerMaterialPreviewRow {
+  return {
+    key: row.requirementCode || `${row.materialType || 'material'}-${index}`,
+    name: row.materialName || row.materialType,
+    materialType: row.materialType,
+    quantity: joinParts([stringifyValue(row.qty), row.uom]),
+    timing: row.timing,
+  }
+}
+
+function toMashPreviewRow(row: { temp: string, time: string }, index: number): BrewingLedgerMashPreviewRow {
+  const labels = ['Mash in', '1st', '2nd', '3rd', 'Mash out']
+  return {
+    key: `mash-${index}`,
+    label: labels[index] ?? `Step ${index + 1}`,
+    temp: row.temp,
+    time: row.time,
+  }
 }
 
 function collectBoilValues(recipe: JsonRecord) {
@@ -567,6 +726,10 @@ function nodeMatches(node: JsonRecord, text: string) {
 
 function valueWithUom(value: unknown, uom: unknown) {
   return joinParts([stringifyValue(value), safeText(uom)])
+}
+
+function previewValue(value: unknown) {
+  return stringifyValue(value)
 }
 
 function joinParts(values: Array<string | null | undefined>, separator = ' ') {

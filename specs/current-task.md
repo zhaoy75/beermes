@@ -1,5 +1,73 @@
 # Current Task
 
+## Active Implementation Task: Batch Edit Brewing Ledger Preview Button
+
+## Goal
+- Add a clearly labeled `仕込簿プレビュー` action on Batch Edit that shows the brewing ledger in the browser instead of generating an Excel download.
+
+## Scope
+- Update this spec and existing Batch Edit UI docs before changing source.
+- Keep the existing Excel workbook export helper available but do not use it for this preview button.
+- Add a browser modal preview with `Brewing Sheet` and `Fermentation Sheet` tabs.
+- Reuse the current batch, released recipe snapshot, execution summary rows, and filling rows already loaded on Batch Edit.
+- Share extraction logic with the existing brewing-ledger helper so browser preview data stays aligned with the workbook layout.
+- Refine the preview so it follows the supplied `仕込み帳簿.xlsx` sheet structure:
+  - Brewing Sheet: 12-column numbered process ledger from target, checker/malt/water adjustment, milling, mashing, lautering, boiling, whirlpool, cooling, and memo.
+  - Fermentation Sheet: 16-column ledger with fermentation daily rows, yeast/additions/disposal, transfer, sample check, and filling blocks.
+- Preview sheet ruled lines must be visible in the browser; do not rely only on per-cell borders that can disappear under global CSS/theme rendering.
+- Preview must not expose black grid background in unoccupied sheet slots; the sheet canvas itself stays white.
+- Preview must provide zoom controls because the workbook-like sheet is wider than the Batch Edit modal viewport.
+- Preview presentation should follow the existing Recipe Preview pattern: gray scroll canvas, centered fixed-width white sheet, compact toolbar above the document.
+- Brewing ledger preview and Excel export must not populate material/addition rows from planned recipe material definitions such as `material_requirements[]`.
+- Until Batch Edit exposes actual material detail rows, material/addition cells in preview/export remain blank instead of falling back to planned material.
+- Compare the browser preview against `仕込み帳簿.xlsx` and refine exact visible workbook labels, unit rows, and section blocks where practical without changing backend data contracts.
+
+## Non-Goals
+- Do not download an `.xlsx` from `仕込簿プレビュー`.
+- Do not remove the existing Excel exporter helper or template asset.
+- Do not add backend APIs.
+
+## Affected Files
+- `specs/current-task.md`
+- `docs/UI/batchedit.md`
+- `beeradmin_tail/src/components/batch/BrewingLedgerPreviewDialog.vue`
+- `beeradmin_tail/src/lib/brewingLedgerExport.ts`
+- `beeradmin_tail/src/views/Pages/BatchEdit.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+## Validation Plan
+- Parse locale JSON files.
+- Run focused ESLint for `BatchEdit.vue`, `BrewingLedgerPreviewDialog.vue`, and `brewingLedgerExport.ts`.
+- Run frontend type-check.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- Batch Edit now presents `仕込簿プレビュー` as an in-browser preview action.
+- The action opens a modal dialog instead of generating or downloading an `.xlsx`.
+- The preview dialog renders two document-style tabs:
+  - `Brewing Sheet`
+  - `Fermentation Sheet`
+- The preview was refined to resemble the supplied workbook structure rather than a generic summary table.
+- The browser layout uses fixed paper width, visible 1px grid lines, gray section headers, merged-cell-like spans, and workbook labels from the template where practical.
+- Preview grid lines are rendered with per-cell outlines on a white sheet grid, so unoccupied grid slots cannot appear as black blocks.
+- Preview zoom defaults below 100% and supports zoom out, zoom in, and reset to 100%.
+- Preview uses the same gray-canvas / centered-white-sheet interaction pattern as Recipe Preview, with zoom layered on top for this wider workbook sheet.
+- Zoom defaults to 75%, has compact icon buttons for zoom out/in, and the percentage button resets the sheet to 100%.
+- Material/addition rows no longer read planned recipe material rows; both browser preview and Excel export use actual material rows only when those rows are present in the Batch Edit read model.
+- `brewingLedgerExport.ts` no longer reads `recipe_body.flow.process_tree[].material_requirements[]` for brewing-ledger material/addition output.
+- Browser preview labels were tightened against the workbook template, including exact mashing labels, cooling fermenter scale/missing rows, transfer ABV/memo rows, sample-check decision row, filling unit rows, and canning/filler memo rows.
+- `beeradmin_tail/src/lib/brewingLedgerExport.ts` now exposes a `buildBrewingLedgerPreviewModel` helper so the browser preview uses the same recipe/material/filling extraction path as the existing workbook helper.
+- The existing Excel workbook helper and `public/templates/仕込み帳簿.xlsx` remain available, but Batch Edit no longer calls them from the preview button.
+- Validation run:
+  - Locale JSON parse for `ja.json` and `en.json`: passed.
+  - Focused ESLint for `BatchEdit.vue`, `BrewingLedgerPreviewDialog.vue`, and `brewingLedgerExport.ts`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check` for touched files: passed.
+  - Source search confirmed `brewingLedgerExport.ts` no longer references `material_requirements`.
+  - Local Vite dev server started successfully at `http://127.0.0.1:5178/` after `5173`, `5174`, `5175`, `5176`, and `5177` were already in use.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+
 ## Active Implementation Task: Shared Material Picker Dialog
 
 ## Goal

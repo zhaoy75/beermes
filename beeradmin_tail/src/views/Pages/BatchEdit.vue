@@ -15,10 +15,10 @@
             <button
               class="px-3 py-2 rounded border hover:bg-gray-50 disabled:opacity-50"
               type="button"
-              :disabled="brewingLedgerExporting"
-              @click="exportBrewingLedger"
+              :disabled="!batch"
+              @click="openBrewingLedgerPreview"
             >
-              {{ brewingLedgerExporting ? t('common.loading') : t('batch.edit.brewingLedgerButton') }}
+              {{ t('batch.edit.brewingLedgerButton') }}
             </button>
             <button
               class="px-3 py-2 rounded border hover:bg-gray-50 disabled:opacity-50"
@@ -447,6 +447,12 @@
       </section>
     </div>
 
+    <BrewingLedgerPreviewDialog
+      :open="brewingLedgerPreviewDialog.open"
+      :model="brewingLedgerPreviewModel"
+      @close="closeBrewingLedgerPreview"
+    />
+
     <div v-if="relationDialog.open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div class="w-full max-w-3xl bg-white rounded-xl shadow-lg border border-gray-200">
         <header class="flex items-start justify-between px-4 py-3 border-b gap-4">
@@ -647,6 +653,7 @@ import { Eye, Trash2 } from 'lucide-vue-next'
 import ConfirmActionDialog from '@/components/common/ConfirmActionDialog.vue'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import CompactTableCell from '@/components/common/CompactTableCell.vue'
+import BrewingLedgerPreviewDialog from '@/components/batch/BrewingLedgerPreviewDialog.vue'
 import BatchLotDagDialog from '@/components/batch/BatchLotDagDialog.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
@@ -676,8 +683,7 @@ import {
   parseJstDateTimeInputToIso,
 } from '@/lib/jstDateTime'
 import {
-  buildBrewingLedgerFileName,
-  createBrewingLedgerWorkbookBlob,
+  buildBrewingLedgerPreviewModel,
 } from '@/lib/brewingLedgerExport'
 import { DEVELOPMENT_MODE_ENABLED } from '@/lib/devMode'
 import { formatProcessPath } from '@/lib/recipeProcessTree'
@@ -881,7 +887,9 @@ const uomOptionsRaw = ref<UomOption[]>([])
 const packingEvents = ref<PackingEvent[]>([])
 const packingNotice = ref('')
 const batchSaveError = ref('')
-const brewingLedgerExporting = ref(false)
+const brewingLedgerPreviewDialog = reactive({
+  open: false,
+})
 
 const actualYieldDialog = reactive({
   open: false,
@@ -990,6 +998,23 @@ const stepDialog = reactive({
 
 const releasedRecipeReference = computed(() => asRecord(batch.value?.released_reference_json))
 const releasedRecipeBody = computed(() => asRecord(batch.value?.recipe_json))
+const brewingLedgerPreviewModel = computed(() => {
+  if (!batch.value) return null
+  return buildBrewingLedgerPreviewModel({
+    batch: batch.value,
+    batchForm,
+    releasedReference: releasedRecipeReference.value,
+    recipeBody: releasedRecipeBody.value,
+    executionSteps: executionSteps.value,
+    packingEvents: packingEvents.value,
+    formatDateTime,
+    formatPackingType: (event) => formatPackingType(String(event.packing_type ?? '') as PackingType),
+    formatPackingPackageInfo: (event) => formatPackingPackageInfo(event as PackingEvent),
+    formatPackingNumber: (event) => formatPackingNumber(event as PackingEvent),
+    formatPackingTotalLineVolume: (event) => formatPackingTotalLineVolume(event as PackingEvent),
+    formatPackingLoss: (event) => formatPackingLoss(event as PackingEvent),
+  })
+})
 const hasReleasedRecipe = computed(() => {
   return Boolean(
     batch.value?.mes_recipe_id ||
@@ -2315,42 +2340,13 @@ function closeLotDagDialog() {
   lotDagDialog.open = false
 }
 
-async function exportBrewingLedger() {
-  if (!batch.value || brewingLedgerExporting.value) return
-  brewingLedgerExporting.value = true
-  try {
-    const blob = await createBrewingLedgerWorkbookBlob({
-      batch: batch.value,
-      batchForm,
-      releasedReference: releasedRecipeReference.value,
-      recipeBody: releasedRecipeBody.value,
-      executionSteps: executionSteps.value,
-      packingEvents: packingEvents.value,
-      formatDateTime,
-      formatPackingType: (event) => formatPackingType(String(event.packing_type ?? '') as PackingType),
-      formatPackingPackageInfo: (event) => formatPackingPackageInfo(event as PackingEvent),
-      formatPackingNumber: (event) => formatPackingNumber(event as PackingEvent),
-      formatPackingTotalLineVolume: (event) => formatPackingTotalLineVolume(event as PackingEvent),
-      formatPackingLoss: (event) => formatPackingLoss(event as PackingEvent),
-    })
-    downloadBlob(blob, buildBrewingLedgerFileName(batchForm.batch_code || batch.value.batch_code))
-  } catch (err) {
-    console.error(err)
-    toast.error(`${t('batch.edit.brewingLedgerExportFailed')} (${extractErrorMessage(err) || t('common.unknown')})`)
-  } finally {
-    brewingLedgerExporting.value = false
-  }
+function openBrewingLedgerPreview() {
+  if (!batch.value) return
+  brewingLedgerPreviewDialog.open = true
 }
 
-function downloadBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = fileName
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  URL.revokeObjectURL(url)
+function closeBrewingLedgerPreview() {
+  brewingLedgerPreviewDialog.open = false
 }
 
 async function goToPackingPage(eventId?: string) {

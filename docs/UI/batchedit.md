@@ -20,7 +20,7 @@
 ## Page Layout
 ### Header: バッチ管理
 - Title: バッチ実績入力
-- Primary actions include `仕込簿`, which generates and downloads the brewing ledger workbook for the current batch.
+- Primary actions include `仕込簿プレビュー`, which opens an in-browser brewing ledger preview for the current batch.
 
 ### Body: 
 - There are 4 sections
@@ -89,25 +89,32 @@
         if no recipe is attached, show explicit empty state
         do not show a target table on Batch Edit; target metrics remain managed in Recipe Edit and recipe release data
 
-    仕込簿 export
-      button label: `仕込簿`
-      output file: `仕込簿_<batch_code>.xlsx`
-      template: `public/templates/仕込み帳簿.xlsx`
+    仕込簿 preview
+      button label: `仕込簿プレビュー`
       source data:
         - current `mes_batches` batch header fields already loaded on the page
         - released recipe snapshot from `mes_batches.recipe_json`
         - released recipe reference from `mes_batches.released_reference_json`
         - execution step summary rows from `public.batch_execution_detail_get` when available
         - filling / packing rows already loaded on the page
-      workbook sheets:
+        - actual material detail rows only when the Batch Edit read model exposes them
+      preview sheets:
         - `Brewing Sheet`
         - `Fermentation Sheet`
       behavior:
-        - load the blank workbook template in the browser
-        - populate known cells on `Brewing Sheet` and `Fermentation Sheet`
-        - preserve template formatting where cells already exist
-        - do not write values into non-anchor cells inside merged ranges
-        - download a filled copy without changing the template asset
+        - open a modal dialog on the Batch Edit page
+        - render paper-like sheets in the browser with tabs for `Brewing Sheet` and `Fermentation Sheet`
+        - follow Recipe Preview's presentation pattern: gray scroll canvas, centered white sheet, compact document toolbar
+        - mimic the supplied `仕込み帳簿.xlsx` structure with dense bordered cells, gray section headers, and workbook-style labels
+        - visible labels, unit rows, and section blocks should match the workbook template where practical
+        - `Brewing Sheet` should show the numbered process sections: Target, Checker/Malt/Water Adjustment, Milling, Mashing, Lautering, Boiling, Whirlpool, Cooling, and Memo
+        - `Fermentation Sheet` should show the fermentation day ledger, yeast/additions/disposal blocks, transfer/sample-check blocks, and filling block
+        - provide compact zoom out, zoom in, and reset-to-100% controls; default zoom should fit more of the sheet in the modal than 100%
+        - do not populate material/addition rows from recipe planned material definitions such as `material_requirements[]`
+        - keep material/addition rows blank when actual material detail rows are not available on Batch Edit
+        - reuse the existing brewing ledger data extraction rules where possible for non-material fields
+        - do not download an Excel file from this preview button
+        - keep the existing Excel template/export helper available for a separate export action if one is added later
       first implementation does not query step-detail actual trace rows from Batch Edit; those remain on the dedicated 工程実行 page until the Batch Edit read model exposes them.
 
     a horizontal line

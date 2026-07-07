@@ -1516,6 +1516,24 @@
       "codeUnique": "同じ原材料コードは既に存在します。"
     }
   },
+  "materialPicker": {
+    "title": "原材料を選択",
+    "subtitle": "種別ツリーから原材料を選択します。",
+    "addType": "+ 種別",
+    "addMaterial": "+ 原材料",
+    "selectMaterial": "原材料を選択",
+    "changeMaterial": "原材料を変更",
+    "typeCode": "種別コード",
+    "typeName": "種別名",
+    "lotManaged": "ロット管理",
+    "batchManaged": "バッチ管理",
+    "materialTypeModeHint": "左のツリーから原材料種別を選択してください。",
+    "requiredFields": "必須項目を入力してください。",
+    "tenantRequired": "テナントコンテキストを解決できません。",
+    "loadFailed": "原材料選択の読込に失敗しました: {message}",
+    "saveTypeFailed": "原材料種別の保存に失敗しました: {message}",
+    "saveMaterialFailed": "原材料の保存に失敗しました: {message}"
+  },
   "tank": {
     "title": "タンク管理",
     "subtitle": "設備カテゴリの原材料として登録された醸造タンクを管理します。",

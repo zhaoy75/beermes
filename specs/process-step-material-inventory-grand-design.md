@@ -129,6 +129,23 @@ Recommended recipe policy:
   - show original recipe qty only in tooltip/detail, not as a competing primary value
   - after save/post, show which rows were saved and which inventory movement or lot was created
 
+## Shared Material Picker
+- Use the shared material picker dialog defined in `docs/UI/material_picker_dialog.md` whenever a process-step workflow needs to select a material type or material.
+- The picker browses material types as a tree from `public.type_def` and lists active `mes.mst_material` rows under the selected type subtree.
+- The picker may optionally allow lightweight creation of:
+  - material type under the selected tree node
+  - material under the selected material type
+- Creation must be permission-controlled by the caller and backend rules.
+- The picker intentionally does not choose lots, stock, or equipment. Lot/source inventory selection and output destination selection remain separate controls.
+- Process-step input usage:
+  - restrict selectable material types to the recipe step or recipe-level fallback material types
+  - use picker result to fill material type/material on the actual input row
+  - use the inventory selector/check for lot and source equipment
+- Process-step output usage:
+  - use picker result to fill output material type/material
+  - planned outputs open with the released snapshot material type/material preselected
+  - use the destination selector for site/equipment storage after material selection
+
 ## Add Material Input Shortcut
 - Add action: `材料追加` / `Add material`.
 - User chooses in one dialog:
@@ -188,9 +205,23 @@ or:
 - Output rows allow destination choice:
   - site inventory
   - equipment/tank
+- Output rows choose material from master data:
+  - `material_type_id` is selected first
+  - `material_id` is selected from active materials under that material type
+  - selection should use the shared material picker dialog
+  - planned recipe outputs default these values from the released step snapshot when available
+  - extra output rows must still resolve to an active material master row
+- One output row represents one posted destination. If one produced output is stored across multiple equipment/tanks, the UI creates multiple output rows instead of storing an equipment-id array on one row.
+- Example:
+```text
+Output material A  100 L  Tank-1
+Output material A   80 L  Tank-2
+```
 - Output payload includes:
 ```json
 {
+  "material_type_id": "...",
+  "material_id": "...",
   "output_material_type": "...",
   "actual_qty": 100,
   "uom_code": "L",
@@ -209,6 +240,35 @@ or:
   - equipment must have a site
   - destination site is resolved from equipment and persisted with `dst_equipment_id`
   - tank-specific checks are capability checks, not special material checks
+- Backend validation must prefer `material_id` when provided and still verify:
+  - selected material belongs to selected material type
+  - selected material is active
+  - UOM is compatible with the output quantity
+  - selected destination equipment/site is valid
+
+## Output Equipment Availability and Assignment
+- When output destination is `equipment`, the UI should show an equipment selector/dialog filtered by:
+  - active equipment only
+  - equipment status usable for production/storage
+  - equipment site compatible with the destination/source site context
+  - equipment type/capability matching the step's equipment requirements when requirements exist
+  - no conflicting active assignment or reservation from another batch/step
+- The selector should show enough operator context:
+  - equipment code/name
+  - equipment type
+  - site
+  - status
+  - current inventory balance when available
+  - capacity when available
+  - reservation/assignment state
+- Disabled candidates should remain visible only when that helps explain why they cannot be selected; otherwise hide unusable equipment by default.
+- Selecting an output destination equipment should also ensure the equipment is assigned to the current process step execution:
+  - if already assigned to this step, reuse it
+  - if reserved for this step/batch but not assigned, offer/perform assignment during save
+  - if unassigned but available, create a step equipment assignment during save or before posting output
+  - if conflicting, block save/post with a clear reason
+- The output row remains the inventory posting source of truth. Equipment assignment is supporting execution context, not a substitute for `dst_equipment_id` on the movement line.
+- A later bulk allocation helper may let the user enter one total quantity and select multiple equipment, but it should generate one output row per destination before posting.
 
 ## Server API Direction
 - Extend or wrap existing functions rather than adding browser-side direct table writes.

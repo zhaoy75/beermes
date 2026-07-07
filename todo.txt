@@ -1405,3 +1405,29 @@ I have a problem, I have defined target_abv and actul_abv in phase 1. for phase 
 
 在庫
 
+
+for batch edit page, i need following modification
+- you can add new process step and delete existing process step, but you can not change the order of the process step. if you want to change the order, you need to delete the process step and add it again.
+- I need you to show target table
+
+
+for process step edit page, i have following requirement, please give me suggestion
+- there should be a scale_factor when user create a batch from recipe, the scale_factor will be used to calculate the quantity of material input and output in the process step. the scale_factor will be stored in the batch table.
+- for material input, i need to populate the quantity defined in recipe, but user can change the quantity in the process step edit page. if user change the quantity, the system should check whether the quantity is valid based on the material inventory and the recipe definition. if the quantity is not valid, the system should show an error message and prevent user from saving the process step.
+- for material input, user need a way to check inventory to check whether you have enough material in inventory to use for the process step. I suggest you add a button to check inventory, when user click the button, the system will show a dialog with the inventory information of the material type and the quantity in stock.
+- user can add new material input to the process step, but the new material input should be based on the material type defined in the recipe. 
+  there should be a shortcut for user to add material type and material and input quantity at the same time
+- user can add 酒母 to process step, 酒母 is a special material type, it can be stored in equipement like tank. but i do not want specialize it, i want you create a common method.
+- for material output, user should be able to store the output material in equipment like tank, but user should also be able to store the output material in inventory. user should be able to choose where to store the output material.
+
+spec docs: Process Step Material Inventory Grand Design
+
+for batch create modal dialog, please move スケール係数 just under the recipe selection.
+
+
+for process step edit page, please refine the material output section, 
+- user should be able to choose material type and material for output based on the material master
+- user should be able to choose where to store the output material, either in equipment. 
+- if user choose to store in equipment, the system should show a list of available equipment based on
+   the step requirement and the equipment status. user can select one or more equipment from the list 
+   and assign to the process step execution. 

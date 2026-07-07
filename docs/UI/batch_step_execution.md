@@ -158,6 +158,11 @@
   - each row should provide an inventory check action that reads `public.inventory_lot_balance_search(jsonb)` and respects selected source equipment/tank when present
   - saving actual material rows requires a resolved source site from batch metadata, the page selector, or selected source equipment
 - users may add extra material actual rows only for material types allowed by the recipe step or recipe-level material fallback
+- material type/material selection should use the shared material picker dialog:
+  - see `docs/UI/material_picker_dialog.md`
+  - restrict selectable material types to recipe-allowed material types for this step unless a caller-specific override is explicitly enabled
+  - the picker may create a lightweight material type/material only when the user has permission and the caller enables it
+  - lot/source inventory selection remains separate from this material picker
 - material action metadata:
   - read from `mes.batch_material_plan.requirement_json.execution`
   - fallback to `mes.batch_material_plan.snapshot_json.execution`
@@ -186,9 +191,32 @@
 
 ## Intermediate Output Posting
 - Output rows with `output_type = intermediate` can be posted to inventory from the output tab.
+- Output row editing:
+  - user selects material type/material through the shared material picker dialog
+  - the picker browses material types by tree and lists active materials under the selected type subtree
+  - the picker may create a lightweight material type/material only when the user has permission and the caller enables it
+  - planned output rows default from the released recipe/batch step snapshot
+  - extra output rows must resolve to an active material master row; if creation is enabled, the shared picker creates the master row before selection
+  - user enters actual quantity and UOM
 - Output rows should support a generic destination choice:
   - site inventory
   - equipment/tank, resolved to an owning site by backend validation and stored as an inventory balance dimension
+- Destination UX:
+  - use an explicit choice such as `拠点在庫` / `設備・タンク`
+  - when `拠点在庫` is selected, show destination site and save with `dest_equipment_id = null`
+  - when `設備・タンク` is selected, show equipment selector and derive/display the destination site from equipment
+  - prevent save/post when selected equipment has no valid site or does not match the resolved site
+- Multiple equipment destinations:
+  - one output row represents one material and one destination
+  - if the same output is split into multiple equipment/tanks, create one row per equipment/tank
+  - do not store multiple destination equipment ids on one output row
+- Equipment selection for output destination:
+  - show available equipment based on active equipment status, usable production/storage state, current site context, and this step's equipment requirements
+  - show equipment type, site, status, current inventory/capacity when available, and reservation/assignment state
+  - block conflicting or unavailable equipment with a clear reason
+  - selecting destination equipment should also assign or confirm assignment of that equipment to the current process step execution
+  - if already assigned to this step, reuse the assignment
+  - if reserved for this batch/step, assign during save/post
 - Posting target:
   - `public.batch_step_post_inventory_outputs(p_batch_step_id uuid, p_rows jsonb)`
 - Posting behavior:
@@ -196,7 +224,7 @@
   - creates intermediate lots linked to batch and batch step
   - refreshes inventory projection
   - returns existing posted movement if the step was already posted
-- Material master creation is not done from this page; output material must resolve to an existing active material.
+- Material master creation is not done inline on this page; output material must resolve to an existing active material, optionally created through the shared picker when enabled.
 - Correction / void of posted intermediate receipts is not implemented in this slice.
 
 ## Trace / Data Capture

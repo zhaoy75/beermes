@@ -1513,6 +1513,24 @@
       "codeUnique": "That material code already exists."
     }
   },
+  "materialPicker": {
+    "title": "Select Material",
+    "subtitle": "Choose a material from the material-type tree.",
+    "addType": "+ Type",
+    "addMaterial": "+ Material",
+    "selectMaterial": "Select material",
+    "changeMaterial": "Change material",
+    "typeCode": "Type code",
+    "typeName": "Type name",
+    "lotManaged": "Lot managed",
+    "batchManaged": "Batch managed",
+    "materialTypeModeHint": "Select a material type from the tree.",
+    "requiredFields": "Enter the required fields.",
+    "tenantRequired": "The tenant context could not be resolved.",
+    "loadFailed": "Failed to load material picker data: {message}",
+    "saveTypeFailed": "Failed to save the material type: {message}",
+    "saveMaterialFailed": "Failed to save the material: {message}"
+  },
   "tank": {
     "title": "Tank Maintenance",
     "subtitle": "Manage brewing tanks stored under equipment materials.",

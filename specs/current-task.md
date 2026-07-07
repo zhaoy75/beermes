@@ -1,5 +1,102 @@
 # Current Task
 
+## Active Implementation Task: Shared Material Picker Dialog
+
+## Goal
+- Define a reusable, simple modal dialog for choosing materials by material-type tree and optionally adding a material type or material from the same flow.
+
+## Scope
+- Update this spec and existing process-step material/output docs.
+- Add a shared UI spec for a reusable material picker dialog.
+- Implement the reusable material picker component.
+- Integrate the picker into process-step material input and output rows.
+- Cover material-type tree browsing, material search/list, selection result payload, and lightweight creation.
+- Keep creation optional and permission-controlled by the caller.
+- Keep the dialog generic so it can be reused by process-step inputs, process-step outputs, recipe material rows, inventory receipt/movement pages, and material master shortcuts.
+
+## Non-Goals
+- Do not design full material master maintenance inside the picker.
+- Do not add lot/inventory allocation behavior to this picker; stock/lot selection remains a separate inventory selector concern.
+- Do not create 酒母-specific behavior.
+- Do not replace every existing material selector in this slice.
+
+## Affected Files
+- `specs/current-task.md`
+- `docs/UI/material_picker_dialog.md`
+- `specs/process-step-material-inventory-grand-design.md`
+- `docs/UI/batch_step_execution.md`
+- `beeradmin_tail/src/components/common/MaterialPickerDialog.vue`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+## Validation Plan
+- Review docs for consistency with `mes.mst_material` and `public.type_def` material-type usage.
+- Parse locale JSON files.
+- Run focused ESLint for the new picker component and process-step page.
+- Run frontend type-check.
+- Run `git diff --check` for touched docs/spec files.
+
+## Final Decisions
+- Added `docs/UI/material_picker_dialog.md` as the shared spec for reusable material selection.
+- The picker browses `public.type_def` material types as a tree and lists active `mes.mst_material` rows under the selected type subtree.
+- The picker returns both material type and material identity so callers can fill input/output rows consistently.
+- Lightweight creation is optional and caller-controlled:
+  - create material type under the selected tree node
+  - create material under the selected material type
+- Creation remains intentionally minimal; full material/type maintenance stays on dedicated master pages.
+- The picker does not choose lots, stock, equipment, or storage destination. Those stay in inventory selector and destination controls.
+- Implemented `MaterialPickerDialog.vue` as a reusable component under `src/components/common`.
+- Process-step input rows now expose the shared picker beside the existing material dropdown, restricted to recipe-allowed material types.
+- Process-step output rows now open the shared picker and store selected `material_type_id`, `material_id`, `uom_id`, and display labels.
+- Process-step output save/post payloads now include `material_id` and `uom_id` while preserving `output_material_type`, `output_name`, and `uom_code` for compatibility/audit labels.
+- Validation run:
+  - Locale JSON parse for `ja.json` and `en.json`: passed.
+  - Focused ESLint for `MaterialPickerDialog.vue` and `BatchStepExecution.vue`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check` for tracked touched files: passed.
+  - explicit trailing-whitespace scan for new and touched files: passed.
+  - Full no-fix ESLint (`npm exec eslint -- . --max-warnings=0`): failed on pre-existing/generated files outside this change set, including `playwright-report/trace/assets/*`, template/demo components without `script lang`, and existing unused imports.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+
+## Active Documentation Task: Process Step Material Output Refinement
+
+## Goal
+- Refine the process step material output design so output rows choose material type/material from master data and can store outputs into site inventory or equipment/tanks with equipment availability rules.
+
+## Scope
+- Update this spec and existing process-step material/output docs.
+- Document output material master selection rules.
+- Document storage destination behavior for site inventory versus equipment/tank.
+- Document equipment availability filtering based on step requirements and equipment status.
+- Document row-per-destination behavior for outputs split across multiple equipment.
+- Document that selecting output equipment should create or confirm a process-step equipment assignment.
+
+## Non-Goals
+- Do not implement UI or backend changes in this documentation pass.
+- Do not add 酒母-specific output behavior.
+- Do not change existing inventory posting functions in this pass.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/process-step-material-inventory-grand-design.md`
+- `docs/UI/batch_step_execution.md`
+
+## Validation Plan
+- Review docs for consistency with existing equipment inventory dimension design.
+- Run `git diff --check` for touched docs/spec files.
+
+## Final Decisions
+- Material output rows choose `material_type_id` first and then `material_id` from active material master rows under that type.
+- Planned outputs default from the released step snapshot; extra outputs still require an existing active material master row.
+- One output row represents one material and one destination. Outputs split across multiple equipment/tanks should create multiple rows.
+- Destination choice remains generic: site inventory or equipment/tank.
+- Equipment destination selection should be filtered by active/usable equipment, site context, step equipment requirements, and conflicting reservations/assignments.
+- Selecting output destination equipment should also reuse, create, or confirm the process-step equipment assignment.
+- Equipment assignment is supporting execution context; inventory posting still depends on `dst_equipment_id` on the output movement line.
+- Validation run:
+  - `git diff --check -- specs/current-task.md specs/process-step-material-inventory-grand-design.md docs/UI/batch_step_execution.md`: passed.
+
 ## Active Implementation Task: Batch Create Scale Factor Placement
 
 ## Goal

@@ -223,10 +223,19 @@
                       <td class="px-3 py-2 text-gray-700">{{ displayRow.planUomLabel }}</td>
                       <td class="px-3 py-2 text-gray-700">{{ displayRow.planConsumptionModeLabel }}</td>
                       <td class="px-3 py-2">
-                        <select v-model="displayRow.row.material_id" class="h-[36px] w-full rounded border px-2" @change="handleActualMaterialChange(index)">
-                          <option value="">{{ t('common.select') }}</option>
-                          <option v-for="option in materialOptionsForActualRow(displayRow.row)" :key="option.id" :value="option.id">{{ option.label }}</option>
-                        </select>
+                        <div class="flex min-w-[220px] gap-2">
+                          <select v-model="displayRow.row.material_id" class="h-[36px] min-w-0 flex-1 rounded border px-2" @change="handleActualMaterialChange(index)">
+                            <option value="">{{ t('common.select') }}</option>
+                            <option v-for="option in materialOptionsForActualRow(displayRow.row)" :key="option.id" :value="option.id">{{ option.label }}</option>
+                          </select>
+                          <button
+                            class="shrink-0 rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100"
+                            type="button"
+                            @click="openActualMaterialPicker(displayRow.row)"
+                          >
+                            {{ displayRow.row.material_id ? t('materialPicker.changeMaterial') : t('materialPicker.selectMaterial') }}
+                          </button>
+                        </div>
                       </td>
                       <td class="px-3 py-2">
                         <input v-model.trim="displayRow.row.actual_qty" type="number" step="any" min="0" class="h-[36px] w-full rounded border px-2 text-right" />
@@ -362,19 +371,22 @@
                 <tbody class="divide-y divide-gray-100">
                   <tr v-for="(row, index) in outputMaterialForms" :key="row.local_key">
                     <td class="px-3 py-2 text-gray-700">
-                      <template v-if="row.planned_output_index !== null">
-                        <div>{{ row.output_material_type || '—' }}</div>
-                        <div v-if="row.output_name" class="text-xs text-gray-500">{{ row.output_name }}</div>
-                      </template>
-                      <template v-else>
-                        <input v-model.trim="row.output_material_type" type="text" class="h-[36px] w-full rounded border px-2" />
-                        <input v-model.trim="row.output_name" type="text" class="mt-2 h-[36px] w-full rounded border px-2" />
-                      </template>
+                      <div class="min-w-[220px] space-y-1">
+                        <div class="font-medium text-gray-900">{{ outputMaterialLabel(row) }}</div>
+                        <div v-if="outputMaterialMeta(row)" class="text-xs text-gray-500">{{ outputMaterialMeta(row) }}</div>
+                        <button
+                          class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100"
+                          type="button"
+                          @click="openOutputMaterialPicker(row)"
+                        >
+                          {{ row.material_id ? t('materialPicker.changeMaterial') : t('materialPicker.selectMaterial') }}
+                        </button>
+                      </div>
                     </td>
                     <td class="px-3 py-2 text-right text-gray-700">{{ formatDynamicValue(row.planned_qty) }}</td>
                     <td class="px-3 py-2 text-gray-700">
                       <template v-if="row.planned_output_index !== null">
-                        {{ row.uom_code || '—' }}
+                        {{ outputUomLabel(row) }}
                       </template>
                       <template v-else>
                         <input v-model.trim="row.uom_code" type="text" class="h-[36px] w-full rounded border px-2" />
@@ -1100,6 +1112,19 @@
         </section>
       </template>
     </div>
+
+    <MaterialPickerDialog
+      :open="materialPickerState.open"
+      mode="material"
+      :title="t('materialPicker.title')"
+      :selected-material-id="materialPickerState.selectedMaterialId"
+      :selected-material-type-id="materialPickerState.selectedMaterialTypeId"
+      :allowed-material-type-ids="materialPickerState.allowedMaterialTypeIds"
+      :allow-create-material="materialPickerState.allowCreateMaterial"
+      :allow-create-material-type="materialPickerState.allowCreateMaterialType"
+      @close="closeMaterialPicker"
+      @select="handleMaterialPickerSelect"
+    />
   </AdminLayout>
 </template>
 
@@ -1109,6 +1134,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
+import MaterialPickerDialog from '@/components/common/MaterialPickerDialog.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { checkLotChronology, lotChronologyViolationMessage } from '@/lib/lotChronology'
@@ -1297,14 +1323,39 @@ type ActualMaterialFormRow = {
 type OutputMaterialFormRow = {
   local_key: string
   planned_output_index: number | null
+  material_type_id: string
+  material_id: string
   output_material_type: string
   output_name: string
   output_type: string
   planned_qty: unknown
+  uom_id: string
   uom_code: string
   actual_qty: string
   dest_site_id: string
   dest_equipment_id: string
+}
+
+type MaterialPickerSelection = {
+  material_type_id: string
+  material_type_code: string
+  material_type_name: string
+  material_id?: string
+  material_code?: string
+  material_name?: string
+  base_uom_id?: string | null
+  base_uom_code?: string | null
+}
+
+type MaterialPickerState = {
+  open: boolean
+  targetKind: 'actual' | 'output' | ''
+  targetRowKey: string
+  selectedMaterialTypeId: string
+  selectedMaterialId: string
+  allowedMaterialTypeIds: string[]
+  allowCreateMaterialType: boolean
+  allowCreateMaterial: boolean
 }
 
 type MaterialExecutionDisplayRow = {
@@ -1445,6 +1496,16 @@ const equipmentState = reactive<SectionState>({ saving: false, error: '', succes
 const inventoryOutputState = reactive<SectionState>({ saving: false, error: '', success: '' })
 const logState = reactive<SectionState>({ saving: false, error: '', success: '' })
 const deviationState = reactive<SectionState>({ saving: false, error: '', success: '' })
+const materialPickerState = reactive<MaterialPickerState>({
+  open: false,
+  targetKind: '',
+  targetRowKey: '',
+  selectedMaterialTypeId: '',
+  selectedMaterialId: '',
+  allowedMaterialTypeIds: [],
+  allowCreateMaterialType: false,
+  allowCreateMaterial: false,
+})
 
 const pageSubtitle = computed(() => {
   if (!step.value) return t('batch.edit.stepDetailSubtitle')
@@ -1567,6 +1628,22 @@ const assignmentStatusOptions = computed(() => [
 const equipmentOptionById = computed(() => {
   const map = new Map<string, EquipmentOption>()
   equipmentOptions.value.forEach((row) => {
+    map.set(row.id, row)
+  })
+  return map
+})
+
+const materialOptionById = computed(() => {
+  const map = new Map<string, MaterialOption>()
+  materialOptions.value.forEach((row) => {
+    map.set(row.id, row)
+  })
+  return map
+})
+
+const uomOptionById = computed(() => {
+  const map = new Map<string, UomOption>()
+  uomOptions.value.forEach((row) => {
     map.set(row.id, row)
   })
   return map
@@ -2283,12 +2360,121 @@ function handleActualLotChange(row: ActualMaterialFormRow) {
   if (lot.uom_id) row.uom_id = lot.uom_id
 }
 
+function openActualMaterialPicker(row: ActualMaterialFormRow) {
+  materialPickerState.targetKind = 'actual'
+  materialPickerState.targetRowKey = row.local_key
+  materialPickerState.selectedMaterialId = row.material_id
+  materialPickerState.selectedMaterialTypeId = actualMaterialTypeId(row)
+  materialPickerState.allowedMaterialTypeIds = allowedMaterialTypeIdsForActualRow(row)
+  materialPickerState.allowCreateMaterialType = false
+  materialPickerState.allowCreateMaterial = true
+  materialPickerState.open = true
+}
+
 function handleOutputDestinationSiteChange(row: OutputMaterialFormRow) {
   if (!row.dest_equipment_id) return
   const equipment = equipmentOptionById.value.get(row.dest_equipment_id)
   if (equipment?.site_id && equipment.site_id !== row.dest_site_id) {
     row.dest_equipment_id = ''
   }
+}
+
+function openOutputMaterialPicker(row: OutputMaterialFormRow) {
+  materialPickerState.targetKind = 'output'
+  materialPickerState.targetRowKey = row.local_key
+  materialPickerState.selectedMaterialId = row.material_id
+  materialPickerState.selectedMaterialTypeId = outputMaterialTypeId(row)
+  materialPickerState.allowedMaterialTypeIds = []
+  materialPickerState.allowCreateMaterialType = true
+  materialPickerState.allowCreateMaterial = true
+  materialPickerState.open = true
+}
+
+function closeMaterialPicker() {
+  materialPickerState.open = false
+  materialPickerState.targetKind = ''
+  materialPickerState.targetRowKey = ''
+  materialPickerState.selectedMaterialId = ''
+  materialPickerState.selectedMaterialTypeId = ''
+  materialPickerState.allowedMaterialTypeIds = []
+  materialPickerState.allowCreateMaterialType = false
+  materialPickerState.allowCreateMaterial = false
+}
+
+function handleMaterialPickerSelect(selection: MaterialPickerSelection) {
+  if (materialPickerState.targetKind === 'actual') {
+    applyMaterialPickerSelectionToActualRow(selection)
+    closeMaterialPicker()
+    return
+  }
+
+  const row = outputMaterialForms.value.find((candidate) => candidate.local_key === materialPickerState.targetRowKey)
+  if (!row) {
+    closeMaterialPicker()
+    return
+  }
+
+  row.material_type_id = selection.material_type_id
+  row.material_id = selection.material_id ?? ''
+  row.output_material_type = selection.material_code || selection.material_type_code || row.output_material_type
+  row.output_name = selection.material_name || selection.material_type_name || row.output_name
+  if (selection.base_uom_id) row.uom_id = selection.base_uom_id
+  if (selection.base_uom_code) row.uom_code = selection.base_uom_code
+  else if (selection.base_uom_id) row.uom_code = uomCodeForId(selection.base_uom_id)
+
+  closeMaterialPicker()
+}
+
+function applyMaterialPickerSelectionToActualRow(selection: MaterialPickerSelection) {
+  const row = actualMaterialForms.value.find((candidate) => candidate.local_key === materialPickerState.targetRowKey)
+  if (!row || !selection.material_id) return
+  row.material_id = selection.material_id
+  if (selection.base_uom_id) row.uom_id = selection.base_uom_id
+  if (row.lot_id) {
+    const lot = lotOptions.value.find((option) => option.id === row.lot_id)
+    if (lot?.material_id && lot.material_id !== row.material_id) row.lot_id = ''
+  }
+}
+
+function actualMaterialTypeId(row: ActualMaterialFormRow) {
+  if (row.material_id) return materialOptionById.value.get(row.material_id)?.material_type_id ?? ''
+  if (row.planned_plan_id) return plannedMaterialMap.value.get(row.planned_plan_id)?.material_type_id ?? ''
+  return ''
+}
+
+function allowedMaterialTypeIdsForActualRow(row: ActualMaterialFormRow) {
+  if (row.planned_plan_id) {
+    const plannedTypeId = plannedMaterialMap.value.get(row.planned_plan_id)?.material_type_id
+    return plannedTypeId ? [plannedTypeId] : []
+  }
+  return Array.from(plannedMaterialTypeIds.value)
+}
+
+function outputMaterialTypeId(row: OutputMaterialFormRow) {
+  if (row.material_type_id) return row.material_type_id
+  if (row.material_id) return materialOptionById.value.get(row.material_id)?.material_type_id ?? ''
+  return ''
+}
+
+function outputMaterialLabel(row: OutputMaterialFormRow) {
+  if (row.material_id) {
+    const material = materialOptionById.value.get(row.material_id)
+    if (material) return material.label
+  }
+  return [row.output_material_type, row.output_name].filter(Boolean).join(' - ') || '—'
+}
+
+function outputMaterialMeta(row: OutputMaterialFormRow) {
+  const parts = [
+    row.material_id ? row.output_material_type : '',
+    outputUomLabel(row) !== '—' ? outputUomLabel(row) : '',
+  ].filter(Boolean)
+  return parts.join(' / ')
+}
+
+function outputUomLabel(row: OutputMaterialFormRow) {
+  if (row.uom_id) return uomLabel(row.uom_id)
+  return row.uom_code || '—'
 }
 
 function outputDestinationEquipmentOptions(row: OutputMaterialFormRow) {
@@ -2664,9 +2850,12 @@ async function postIntermediateOutputs() {
     .filter((row) => row.output_type === 'intermediate' && parseNumber(row.actual_qty) != null && Number(parseNumber(row.actual_qty)) > 0)
     .map((row) => ({
       planned_output_index: row.planned_output_index,
+      material_type_id: row.material_type_id || null,
+      material_id: row.material_id || null,
       output_material_type: row.output_material_type || null,
       output_name: row.output_name || null,
       output_type: row.output_type || null,
+      uom_id: row.uom_id || null,
       uom_code: row.uom_code || null,
       actual_qty: parseNumber(row.actual_qty),
       dest_site_id: nullableText(row.dest_site_id),
@@ -3054,17 +3243,24 @@ function buildOutputMaterialForms(stepRow: BatchExecutionStepRow) {
     const actual = actualRows.find((candidate: any) => Number(asRecord(candidate)?.planned_output_index) === index)
       ?? actualRows[index]
       ?? {}
+    const actualRecord = asRecord(actual) ?? {}
+    const materialId = safeText(actualRecord.material_id) || safeText(row.material_id)
+    const material = materialId ? materialOptionById.value.get(materialId) ?? null : null
+    const uomCode = safeText(actualRecord.uom_code) || safeText(row.uom_code)
     return {
       local_key: nextLocalKey('output-material'),
       planned_output_index: index,
-      output_material_type: safeText(row.output_material_type),
-      output_name: safeText(row.output_name),
-      output_type: safeText(row.output_type),
+      material_type_id: safeText(actualRecord.material_type_id) || safeText(row.material_type_id) || material?.material_type_id || '',
+      material_id: materialId,
+      output_material_type: safeText(actualRecord.output_material_type) || safeText(row.output_material_type) || material?.code || '',
+      output_name: safeText(actualRecord.output_name) || safeText(row.output_name) || material?.name || '',
+      output_type: safeText(actualRecord.output_type) || safeText(row.output_type),
       planned_qty: row.planned_qty ?? row.qty,
-      uom_code: safeText(row.uom_code),
-      actual_qty: safeText(actual.actual_qty),
-      dest_site_id: safeText(asRecord(actual)?.dest_site_id) || safeText(row.dest_site_id) || resolveProduceSiteId(batch.value) || '',
-      dest_equipment_id: safeText(asRecord(actual)?.dest_equipment_id) || safeText(row.dest_equipment_id),
+      uom_id: safeText(actualRecord.uom_id) || safeText(row.uom_id) || material?.base_uom_id || uomIdForCode(uomCode),
+      uom_code: uomCode || uomCodeForId(material?.base_uom_id) || '',
+      actual_qty: safeText(actualRecord.actual_qty),
+      dest_site_id: safeText(actualRecord.dest_site_id) || safeText(row.dest_site_id) || resolveProduceSiteId(batch.value) || '',
+      dest_equipment_id: safeText(actualRecord.dest_equipment_id) || safeText(row.dest_equipment_id),
     }
   })
 
@@ -3072,7 +3268,10 @@ function buildOutputMaterialForms(stepRow: BatchExecutionStepRow) {
     .filter((value: any) => {
       const row = asRecord(value) ?? {}
       return row.planned_output_index == null && (
-        safeText(row.output_material_type)
+        safeText(row.material_id)
+        || safeText(row.material_type_id)
+        || safeText(row.uom_id)
+        || safeText(row.output_material_type)
         || safeText(row.output_name)
         || safeText(row.output_type)
         || safeText(row.uom_code)
@@ -3082,9 +3281,12 @@ function buildOutputMaterialForms(stepRow: BatchExecutionStepRow) {
     .map((value: any) => {
       const row = asRecord(value) ?? {}
       return createOutputMaterialRow({
+        materialTypeId: safeText(row.material_type_id),
+        materialId: safeText(row.material_id),
         outputMaterialType: safeText(row.output_material_type),
         outputName: safeText(row.output_name),
         outputType: safeText(row.output_type),
+        uomId: safeText(row.uom_id),
         uomCode: safeText(row.uom_code),
         actualQty: safeText(row.actual_qty),
         destSiteId: safeText(row.dest_site_id) || resolveProduceSiteId(batch.value) || '',
@@ -3097,10 +3299,13 @@ function buildOutputMaterialForms(stepRow: BatchExecutionStepRow) {
 
 function createOutputMaterialRow(initial: {
   plannedOutputIndex?: number | null
+  materialTypeId?: string
+  materialId?: string
   outputMaterialType?: string
   outputName?: string
   outputType?: string
   plannedQty?: unknown
+  uomId?: string
   uomCode?: string
   actualQty?: string
   destSiteId?: string
@@ -3109,10 +3314,13 @@ function createOutputMaterialRow(initial: {
   return {
     local_key: nextLocalKey('output-material'),
     planned_output_index: initial.plannedOutputIndex ?? null,
+    material_type_id: initial.materialTypeId ?? '',
+    material_id: initial.materialId ?? '',
     output_material_type: initial.outputMaterialType ?? '',
     output_name: initial.outputName ?? '',
     output_type: initial.outputType ?? '',
     planned_qty: initial.plannedQty ?? null,
+    uom_id: initial.uomId ?? '',
     uom_code: initial.uomCode ?? '',
     actual_qty: initial.actualQty ?? '',
     dest_site_id: initial.destSiteId ?? resolveProduceSiteId(batch.value) ?? '',
@@ -3130,13 +3338,16 @@ function removeOutputMaterialRow(index: number) {
   if (row.planned_output_index !== null) {
     outputMaterialForms.value.splice(index, 1, createOutputMaterialRow({
       plannedOutputIndex: row.planned_output_index,
-      outputMaterialType: row.output_material_type,
-      outputName: row.output_name,
-      outputType: row.output_type,
-      plannedQty: row.planned_qty,
-      uomCode: row.uom_code,
-      destSiteId: row.dest_site_id,
-      destEquipmentId: row.dest_equipment_id,
+    outputMaterialType: row.output_material_type,
+    outputName: row.output_name,
+    outputType: row.output_type,
+    plannedQty: row.planned_qty,
+    materialTypeId: row.material_type_id,
+    materialId: row.material_id,
+    uomId: row.uom_id,
+    uomCode: row.uom_code,
+    destSiteId: row.dest_site_id,
+    destEquipmentId: row.dest_equipment_id,
     }))
     return
   }
@@ -3161,12 +3372,15 @@ function buildActualParamsPayload(stepRow: BatchExecutionStepRow) {
       comment: nullableText(row.comment),
     })),
     material_outputs: outputMaterialForms.value
-      .filter((row) => row.output_material_type || row.output_name || row.actual_qty || row.output_type || row.uom_code)
+      .filter((row) => row.material_id || row.output_material_type || row.output_name || row.actual_qty || row.output_type || row.uom_code)
       .map((row) => ({
         planned_output_index: row.planned_output_index,
+        material_type_id: row.material_type_id || null,
+        material_id: row.material_id || null,
         output_material_type: row.output_material_type || null,
         output_name: row.output_name || null,
         output_type: row.output_type || null,
+        uom_id: row.uom_id || null,
         uom_code: row.uom_code || null,
         actual_qty: parseNumber(row.actual_qty),
         dest_site_id: nullableText(row.dest_site_id),
@@ -4009,9 +4223,20 @@ function shouldMoveNextStepToReady(previousStatus: string | null | undefined, ne
 
 function uomLabel(uomId: string | null | undefined) {
   if (!uomId) return '—'
-  const match = uomOptions.value.find((row) => row.id === uomId)
+  const match = uomOptionById.value.get(uomId)
   if (!match) return uomId
   return match.name || match.code || uomId
+}
+
+function uomCodeForId(uomId: string | null | undefined) {
+  if (!uomId) return ''
+  return uomOptionById.value.get(uomId)?.code ?? ''
+}
+
+function uomIdForCode(uomCode: string | null | undefined) {
+  const normalized = safeText(uomCode)
+  if (!normalized) return ''
+  return uomOptions.value.find((row) => row.code === normalized)?.id ?? ''
 }
 
 function executionEventLabel(eventType: string | null | undefined) {

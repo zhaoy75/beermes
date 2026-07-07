@@ -118,6 +118,15 @@
                 <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepEndedAt') }}</label>
                 <AppDateTimePicker v-model="stepForm.ended_at" mode="datetime" class="h-[36px] w-full rounded border px-2.5 text-sm" />
               </div>
+              <div v-if="hasBackflushPlannedMaterials">
+                <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.backflushSourceSite') }}</label>
+                <select v-model="stepForm.backflush_source_site_id" class="h-[36px] w-full rounded border bg-white px-2.5 text-sm">
+                  <option value="">{{ t('batch.edit.backflushSourceSitePlaceholder') }}</option>
+                  <option v-for="site in backflushSiteOptions" :key="site.value" :value="site.value">
+                    {{ site.label }}
+                  </option>
+                </select>
+              </div>
               <div>
                 <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepDuration') }}</label>
                 <div class="flex h-[36px] items-center rounded border bg-gray-50 px-2.5 text-sm text-gray-700">
@@ -1142,6 +1151,11 @@ type LotOption = {
   label: string
 }
 
+type SiteOption = {
+  value: string
+  label: string
+}
+
 type PersistActualMaterialsOptions = {
   clearState?: boolean
   setSavingState?: boolean
@@ -1192,6 +1206,7 @@ type StepFormState = {
   status: string
   started_at: string
   ended_at: string
+  backflush_source_site_id: string
   notes: string
 }
 
@@ -1357,11 +1372,13 @@ const loadingPage = ref(false)
 const pageError = ref('')
 const currentUserId = ref<string | null>(null)
 const currentUserLabel = ref('')
+const currentTenantId = ref<string | null>(null)
 
 const stepForm = reactive<StepFormState>({
   status: 'open',
   started_at: '',
   ended_at: '',
+  backflush_source_site_id: '',
   notes: '',
 })
 const materialWorkspaceTab = ref<MaterialWorkspaceTab>('inputs')
@@ -1383,6 +1400,7 @@ const loadedDeviationIds = ref<string[]>([])
 const uomOptions = ref<UomOption[]>([])
 const materialOptions = ref<MaterialOption[]>([])
 const lotOptions = ref<LotOption[]>([])
+const backflushSiteOptions = ref<SiteOption[]>([])
 const equipmentOptions = ref<EquipmentOption[]>([])
 const equipmentTypeOptions = ref<EquipmentTypeOption[]>([])
 const equipmentReservations = ref<EquipmentReservationRow[]>([])
@@ -1719,10 +1737,11 @@ async function openReleasedRecipe() {
 }
 
 async function ensureCurrentUser() {
-  if (currentUserId.value || currentUserLabel.value) return
+  if ((currentUserId.value || currentUserLabel.value) && currentTenantId.value) return
   const ctx = await getCurrentTenantContext()
   currentUserId.value = ctx.userId
   currentUserLabel.value = safeText(ctx.email) || safeText(ctx.displayName)
+  currentTenantId.value = ctx.tenantId
 }
 
 async function loadPage() {
@@ -1741,7 +1760,7 @@ async function loadPage() {
   try {
     await ensureCurrentUser()
     const mes = mesClient()
-    const [batchResult, stepResult, uomResult, materialResult, equipmentResult, equipmentTypeResult, lotResult] = await Promise.all([
+    const [batchResult, stepResult, uomResult, materialResult, equipmentResult, equipmentTypeResult, lotResult, siteResult] = await Promise.all([
       supabase.rpc('batch_get_detail', { p_batch_id: batchId.value }),
       mes
         .from('batch_step')
@@ -1773,6 +1792,12 @@ async function loadPage() {
         .select('id, lot_no, material_id, uom_id, status')
         .eq('status', 'active')
         .order('lot_no'),
+      supabase
+        .from('mst_sites')
+        .select('id, name')
+        .eq('tenant_id', currentTenantId.value)
+        .eq('active', true)
+        .order('name', { ascending: true }),
     ])
 
     if (batchResult.error) throw toRpcUserError(batchResult.error)
@@ -1782,6 +1807,7 @@ async function loadPage() {
     if (equipmentResult.error) throw equipmentResult.error
     if (equipmentTypeResult.error) throw equipmentTypeResult.error
     if (lotResult.error) throw lotResult.error
+    if (siteResult.error) throw siteResult.error
 
     const detail = asRecord(batchResult.data)
     const batchHeader = asRecord(detail?.batch)
@@ -1858,6 +1884,13 @@ async function loadPage() {
       label: String(row.lot_no ?? row.id ?? ''),
     }))
 
+    backflushSiteOptions.value = (siteResult.data ?? [])
+      .map((row: any) => ({
+        value: String(row.id ?? ''),
+        label: String(row.name ?? row.id ?? ''),
+      }))
+      .filter((row) => row.value)
+
     step.value = {
       id: String(stepResult.data.id ?? ''),
       step_no: Number(stepResult.data.step_no ?? 0),
@@ -1895,6 +1928,7 @@ function initializeStepForms() {
   stepForm.status = safeText(step.value.status) || 'open'
   stepForm.started_at = toDateTimeInputValue(step.value.started_at)
   stepForm.ended_at = toDateTimeInputValue(step.value.ended_at)
+  stepForm.backflush_source_site_id = ''
   stepForm.notes = step.value.notes ?? ''
 
   parameterForms.value = buildParameterForms(step.value)
@@ -2035,6 +2069,7 @@ async function loadStepCollections(currentStepId: string) {
   loadedDeviationIds.value = deviationForms.value
     .map((row) => row.id)
     .filter((value): value is string => Boolean(value))
+  stepForm.backflush_source_site_id = resolveBackflushSourceSiteId() || ''
 }
 
 async function saveStepInputs() {
@@ -2046,8 +2081,16 @@ async function saveStepInputs() {
   const startedAt = toIsoDateTime(stepForm.started_at)
   const endedAtInput = toIsoDateTime(stepForm.ended_at)
   const endedAt = isStepCompletionStatus(targetStatus) ? (endedAtInput ?? new Date().toISOString()) : endedAtInput
+  const shouldCompleteWithBackflush = targetStatus === 'completed' && hasBackflushPlannedMaterials.value
+  const backflushSourceSiteId = shouldCompleteWithBackflush
+    ? (safeNullableText(stepForm.backflush_source_site_id) ?? resolveBackflushSourceSiteId())
+    : null
   if (startedAt && endedAt && new Date(startedAt).getTime() > new Date(endedAt).getTime()) {
     stepSaveState.error = t('batch.edit.stepTimeRangeError')
+    return
+  }
+  if (shouldCompleteWithBackflush && !backflushSourceSiteId) {
+    stepSaveState.error = t('batch.edit.backflushSourceSiteRequired')
     return
   }
 
@@ -2059,9 +2102,8 @@ async function saveStepInputs() {
     const actualParams = buildActualParamsPayload(step.value)
     const qualityChecks = buildQualityChecksPayload()
     const shouldReadyNextStep = shouldMoveNextStepToReady(previousStatus, targetStatus)
-    const backflushSourceSiteId = resolveBackflushSourceSiteId()
 
-    if (targetStatus === 'completed' && hasBackflushPlannedMaterials.value) {
+    if (shouldCompleteWithBackflush) {
       usedBackflushCompletion = true
       clearSectionState(actualMaterialsState)
       await persistActualMaterials({
@@ -3500,6 +3542,7 @@ function resetCollections() {
   outputMaterialForms.value = []
   equipmentAssignmentForms.value = []
   equipmentReservations.value = []
+  backflushSiteOptions.value = []
   executionLogForms.value = []
   deviationForms.value = []
   loadedExecutionLogIds.value = []

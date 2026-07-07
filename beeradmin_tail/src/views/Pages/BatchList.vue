@@ -208,6 +208,7 @@
       v-if="showCreate"
       :open="showCreate"
       :recipes="showRecipeSelection ? recipes : []"
+      :site-options="siteOptions"
       :loading="loading"
       :show-recipe-selection="showRecipeSelection"
       :attr-fields="createAttrFields"
@@ -367,6 +368,7 @@ type BatchCreatePayload = {
   label: string | null
   plannedStart: string | null
   plannedEnd: string | null
+  manufacturingSiteId: string | null
   notes: string | null
   attrValues: Record<string, unknown>
 }
@@ -447,6 +449,7 @@ const selectedBatchIds = ref<string[]>([])
 
 const batchStatusRows = ref<Array<{ status_code: string, label_ja: string | null, label_en: string | null, sort_order: number | null }>>([])
 const batchStatusLoading = ref(false)
+const siteOptions = ref<Array<{ value: string, label: string }>>([])
 
 const attrFields = ref<AttrField[]>([])
 const attrLoading = ref(false)
@@ -675,6 +678,29 @@ async function loadBatchStatusOptions() {
     batchStatusRows.value = []
   } finally {
     batchStatusLoading.value = false
+  }
+}
+
+async function loadSiteOptions() {
+  try {
+    const tenant = await ensureTenant()
+    const { data, error } = await supabase
+      .from('mst_sites')
+      .select('id, name')
+      .eq('tenant_id', tenant)
+      .eq('active', true)
+      .order('name', { ascending: true })
+    if (error) throw error
+
+    siteOptions.value = (data ?? [])
+      .map((row: any) => ({
+        value: String(row.id ?? ''),
+        label: String(row.name ?? row.id ?? ''),
+      }))
+      .filter((row) => row.value)
+  } catch (err) {
+    console.warn('Failed to load batch create site options', err)
+    siteOptions.value = []
   }
 }
 
@@ -1552,6 +1578,8 @@ async function handleCreate(payload: BatchCreatePayload) {
             recipe_id: payload.recipeId,
             batch_code: batchCode,
             planned_start: plannedStart,
+            source_site_id: payload.manufacturingSiteId,
+            manufacturing_site_id: payload.manufacturingSiteId,
             notes: payload.notes,
           },
         })
@@ -1563,6 +1591,8 @@ async function handleCreate(payload: BatchCreatePayload) {
             recipe_id: payload.recipeId,
             batch_code: batchCode,
             planned_start: plannedStart,
+            source_site_id: payload.manufacturingSiteId,
+            manufacturing_site_id: payload.manufacturingSiteId,
             notes: payload.notes,
           },
         })
@@ -1583,6 +1613,10 @@ async function handleCreate(payload: BatchCreatePayload) {
     const meta: Record<string, unknown> = {}
     const label = payload.label?.trim() || ''
     if (label) meta.label = label
+    if (payload.manufacturingSiteId) {
+      meta.manufacturing_site_id = payload.manufacturingSiteId
+      meta.source_site_id = payload.manufacturingSiteId
+    }
     const updatePayload: Record<string, unknown> = {
       batch_label: label || null,
     }
@@ -1717,6 +1751,6 @@ async function generateBatchCode() {
 
 onMounted(async () => {
   await ensureTenant()
-  await Promise.all([loadBatchStatusOptions(), fetchBatches(), fetchRecipes()])
+  await Promise.all([loadBatchStatusOptions(), loadSiteOptions(), fetchBatches(), fetchRecipes()])
 })
 </script>

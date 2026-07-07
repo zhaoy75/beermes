@@ -59,6 +59,7 @@
 	        blank dates must render blank in Safari and Chrome
 	      終了日  with Flatpickr calendar picker, saved as YYYY-MM-DD or null when blank
 	        blank dates must render blank in Safari and Chrome
+      製造拠点 / 移動元拠点 (optional site selector; required before backflush completion can consume material inventory)
       fields from entity_attr_set in domain "batch" (all optional at create time)
     A cancel and confirm button 
     
@@ -91,6 +92,8 @@
   if the current recipe list state does not include schema/body-shape data, confirm must refetch the selected current version before choosing a release RPC
   active batch attribute fields should be shown and saved to `entity_attr` after the batch is created
   at create time, do not force any batch attribute as required
+  when a manufacturing/source site is selected, store it in `mes_batches.meta.manufacturing_site_id`
+  recipe release calls may also pass `source_site_id` for forward compatibility, but the persisted `mes_batches.meta.manufacturing_site_id` value is the source used by current backflush completion
 
 - Edit
   move to batchedit page
@@ -142,6 +145,7 @@
 
 ## Data Handling
 - batch basic information stored in mes_batches
+- backflush source site for recipe/material consumption batches is stored in `mes_batches.meta.manufacturing_site_id`
 - selected recipe source:
   - `mes.mst_recipe`
   - `mes.mst_recipe_version`

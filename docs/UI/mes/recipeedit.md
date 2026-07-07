@@ -548,6 +548,7 @@
   - generated flat steps should include `material_requirements[]` and compatibility material input/output arrays where needed
 - step material actions
   - edited in a modal window opened from each Materials grid row
+  - modal layout should stay compact: constrained width, tight table cells, and reduced control padding so the many action columns remain scannable
   - users can add and delete material-action rows in the modal
   - users assign each material-action row to an executable process step
   - all modal labels, validation messages, and action/timing/condition option labels are locale-driven through i18n keys

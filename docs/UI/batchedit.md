@@ -87,6 +87,7 @@
         if `mes_recipe_id` and `recipe_version_id` exist, clicking the link should move to `/recipeEdit/:recipeId/:versionId`
         do not show recipe description, base quantity, output summary, or recipe version id
         if no recipe is attached, show explicit empty state
+        do not show a target table on Batch Edit; target metrics remain managed in Recipe Edit and recipe release data
 
     仕込簿 export
       button label: `仕込簿`
@@ -115,6 +116,11 @@
         progress
         current step
         open deviation count
+      section design should borrow the Recipe Edit Materials section:
+        - compact white section with border, shadow, and rounded corner
+        - border-bottom header with compact title/action layout
+        - compact table header and row cell padding
+        - action column uses compact icon buttons
       do not show a dedicated large execution summary block
       source should be additive read model RPC `public.batch_execution_detail_get`
       while hidden, this RPC requires tenant-admin or release-gated authorization; after promotion, tenant-user access requires an explicit backend permission update
@@ -125,6 +131,12 @@
       state machine is not executed on this page
       when a step is completed or skipped on 工程実行 page, this page only reflects the updated step statuses
       show a compact link to the dedicated execution summary page only when development mode is on
+      Batch Edit may add a new process step and delete an existing process step.
+      Batch Edit must not allow changing process-step order:
+        - no drag/drop
+        - no editable `step_no`
+        - new process steps append after the current maximum `step_no`
+        - to change order, the user must delete the process step and add it again
 
     compatibility note
       actual_yield dialog and save flow must remain unchanged while the new sections are added
@@ -166,12 +178,14 @@
 
 ### material information section (not shown no needed in this phase)
     
-### step edit section (not shown no needed in this phase)
-    this is replaced by read-only execution status / step execution visibility
-    batch page does not edit recipe steps
+### step edit section
+    this is replaced by execution-side step maintenance and step execution visibility
+    batch page does not edit source recipe steps
     batch page shows released execution-side steps
     released execution-side steps are always flat `mes.batch_step` rows, even when the recipe was authored as a tree
     group/process nodes from the recipe tree can appear only as display grouping, not as editable execution rows
+    batch page can add/delete released execution-side `mes.batch_step` rows
+    batch page cannot reorder released execution-side `mes.batch_step` rows
     step detail should not open in a drawer
     clicking a step row or 詳細 button should move to dedicated page `/batches/:batchId/step/:stepId`
 

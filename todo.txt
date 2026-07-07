@@ -1384,7 +1384,7 @@ I have a idea, recipe definition and process step related information should be 
     Fermentation
 - each step should have following information (most are optional, but we need to define the json schema for the step template)
   - step name
-  - step description
+  - step description 　
   - step type (operation, inspection, wait)
   - step duration
   - step input material type  

@@ -173,83 +173,110 @@
         </div>
       </section>
 
-      <section v-if="showStepExecutionSection" class="bg-white rounded-xl shadow border border-gray-200 px-4 py-5">
-        <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+      <section v-if="showStepExecutionSection" class="rounded-lg border border-gray-200 bg-white shadow" aria-labelledby="stepExecutionHeading">
+        <header class="flex flex-col gap-2 border-b px-4 py-2 md:flex-row md:items-center md:justify-between">
           <div>
-            <h2 class="text-lg font-semibold text-gray-800">{{ t('batch.edit.stepExecutionTitle') }}</h2>
+            <h2 id="stepExecutionHeading" class="text-base font-semibold text-gray-900">{{ t('batch.edit.stepExecutionTitle') }}</h2>
             <p class="text-xs text-gray-500">{{ t('batch.edit.stepExecutionSubtitle') }}</p>
           </div>
           <div class="flex flex-col items-start gap-2 md:items-end">
-            <div v-if="!executionLoading" class="flex flex-wrap gap-2 text-xs text-gray-600 md:justify-end">
-              <span class="rounded-full bg-gray-100 px-2 py-1">
+            <div v-if="!executionLoading" class="flex flex-wrap gap-1 text-xs text-gray-600 md:justify-end">
+              <span class="rounded-full bg-gray-100 px-2 py-0.5">
                 {{ t('batch.edit.executionBatchStatus') }}: {{ statusLabel(batchForm.status || batch?.status || '') }}
               </span>
-              <span class="rounded-full bg-gray-100 px-2 py-1">
+              <span class="rounded-full bg-gray-100 px-2 py-0.5">
                 {{ t('batch.edit.executionProgress') }}: {{ executionCompletedSteps }} / {{ executionTotalSteps }}
               </span>
-              <span class="rounded-full bg-gray-100 px-2 py-1">
+              <span class="rounded-full bg-gray-100 px-2 py-0.5">
                 {{ t('batch.edit.executionCurrentStep') }}: {{ executionCurrentStepText }}
               </span>
-              <span class="rounded-full bg-gray-100 px-2 py-1">
+              <span class="rounded-full bg-gray-100 px-2 py-0.5">
                 {{ t('batch.edit.executionOpenDeviations') }}: {{ executionOpenDeviationCount }}
               </span>
             </div>
-            <button
-              class="px-3 py-2 rounded border border-gray-300 text-sm hover:bg-gray-100 disabled:opacity-50"
-              type="button"
-              :disabled="!batchId"
-              @click="openExecutionSummary"
-            >
-              {{ t('batch.edit.executionSummaryButton') }}
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                class="rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
+                type="button"
+                :disabled="executionLoading || !batchId"
+                @click="openAddStepDialog"
+              >
+                {{ t('batch.edit.addProcessStep') }}
+              </button>
+              <button
+                class="rounded border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                type="button"
+                :disabled="!batchId"
+                @click="openExecutionSummary"
+              >
+                {{ t('batch.edit.executionSummaryButton') }}
+              </button>
+            </div>
           </div>
         </header>
 
-        <div v-if="executionLoading" class="text-sm text-gray-500">{{ t('common.loading') }}</div>
-        <div v-else-if="executionError" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
+        <div v-if="executionLoading" class="p-4 text-sm text-gray-500">{{ t('common.loading') }}</div>
+        <div v-else-if="executionError" class="m-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
           {{ executionError }}
         </div>
-        <div v-else class="overflow-x-auto border border-gray-200 rounded-lg">
-          <table class="min-w-full text-sm divide-y divide-gray-200">
-            <thead class="bg-gray-50 text-gray-600 uppercase text-xs">
+        <div v-else class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200 text-sm">
+            <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500">
               <tr>
-                <th class="px-3 py-2 text-left">{{ t('batch.edit.stepNo') }}</th>
-                <th class="px-3 py-2 text-left">{{ t('batch.edit.stepCode') }}</th>
-                <th class="px-3 py-2 text-left">{{ t('batch.edit.stepName') }}</th>
-                <th class="px-3 py-2 text-left">{{ t('batch.edit.stepHierarchy') }}</th>
-                <th class="px-3 py-2 text-left">{{ t('batch.edit.stepStatus') }}</th>
-                <th class="px-3 py-2 text-right">{{ t('batch.edit.stepDuration') }}</th>
-                <th class="px-3 py-2 text-left">{{ t('batch.edit.stepStartedAt') }}</th>
-                <th class="px-3 py-2 text-left">{{ t('batch.edit.stepEndedAt') }}</th>
-                <th class="px-3 py-2 text-right">{{ t('batch.edit.stepPlannedMaterials') }}</th>
-                <th class="px-3 py-2 text-right">{{ t('batch.edit.stepQualityChecks') }}</th>
-                <th class="px-3 py-2 text-right">{{ t('batch.edit.stepEquipmentAssignments') }}</th>
-                <th class="px-3 py-2 text-left">{{ t('common.actions') }}</th>
+                <th class="px-3 py-1.5">{{ t('batch.edit.stepNo') }}</th>
+                <th class="px-3 py-1.5">{{ t('batch.edit.stepCode') }}</th>
+                <th class="px-3 py-1.5">{{ t('batch.edit.stepName') }}</th>
+                <th class="px-3 py-1.5">{{ t('batch.edit.stepHierarchy') }}</th>
+                <th class="px-3 py-1.5">{{ t('batch.edit.stepStatus') }}</th>
+                <th class="px-3 py-1.5 text-right">{{ t('batch.edit.stepDuration') }}</th>
+                <th class="px-3 py-1.5">{{ t('batch.edit.stepStartedAt') }}</th>
+                <th class="px-3 py-1.5">{{ t('batch.edit.stepEndedAt') }}</th>
+                <th class="px-3 py-1.5 text-right">{{ t('batch.edit.stepPlannedMaterials') }}</th>
+                <th class="px-3 py-1.5 text-right">{{ t('batch.edit.stepQualityChecks') }}</th>
+                <th class="px-3 py-1.5 text-right">{{ t('batch.edit.stepEquipmentAssignments') }}</th>
+                <th class="px-3 py-1.5 text-right">{{ t('common.actions') }}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
               <tr v-for="step in executionSteps" :key="step.id" class="hover:bg-gray-50 cursor-pointer" @click="openStepDetail(step)">
-                <td class="px-3 py-2 text-gray-700">{{ step.step_no }}</td>
-                <td class="px-3 py-2 text-gray-700">{{ step.step_code }}</td>
-                <td class="px-3 py-2 text-gray-800 font-medium">{{ step.step_name }}</td>
-                <td class="px-3 py-2 text-xs text-gray-600">{{ stepHierarchyPath(step) }}</td>
-                <td class="px-3 py-2">
+                <td class="px-3 py-1 align-middle text-gray-700">{{ step.step_no }}</td>
+                <td class="px-3 py-1 align-middle font-mono text-xs text-gray-600">{{ step.step_code }}</td>
+                <td class="px-3 py-1 align-middle font-medium text-gray-900">{{ step.step_name }}</td>
+                <td class="px-3 py-1 align-middle text-xs text-gray-600">{{ stepHierarchyPath(step) }}</td>
+                <td class="px-3 py-1 align-middle">
                   <span :class="stepStatusClass(step.status)">{{ stepStatusLabel(step.status) }}</span>
                 </td>
-                <td class="px-3 py-2 text-right text-gray-700">{{ formatDurationSeconds(step.planned_duration_sec) }}</td>
-                <td class="px-3 py-2 text-gray-600">{{ formatDateTime(step.started_at) }}</td>
-                <td class="px-3 py-2 text-gray-600">{{ formatDateTime(step.ended_at) }}</td>
-                <td class="px-3 py-2 text-right text-gray-700">{{ step.planned_material_count }}</td>
-                <td class="px-3 py-2 text-right text-gray-700">{{ step.quality_check_count }}</td>
-                <td class="px-3 py-2 text-right text-gray-700">{{ step.equipment_assignment_count }}</td>
-                <td class="px-3 py-2">
-                  <button class="px-2 py-1 text-xs rounded border hover:bg-gray-100" type="button" @click.stop="openStepDetail(step)">
-                    {{ t('batch.edit.viewStep') }}
-                  </button>
+                <td class="px-3 py-1 align-middle text-right text-gray-700">{{ formatDurationSeconds(step.planned_duration_sec) }}</td>
+                <td class="px-3 py-1 align-middle text-gray-600">{{ formatDateTime(step.started_at) }}</td>
+                <td class="px-3 py-1 align-middle text-gray-600">{{ formatDateTime(step.ended_at) }}</td>
+                <td class="px-3 py-1 align-middle text-right text-gray-700">{{ step.planned_material_count }}</td>
+                <td class="px-3 py-1 align-middle text-right text-gray-700">{{ step.quality_check_count }}</td>
+                <td class="px-3 py-1 align-middle text-right text-gray-700">{{ step.equipment_assignment_count }}</td>
+                <td class="px-3 py-1 align-middle">
+                  <div class="flex items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-gray-200 bg-white text-gray-500 hover:border-blue-300 hover:text-blue-700"
+                      :title="t('batch.edit.viewStep')"
+                      :aria-label="t('batch.edit.viewStep')"
+                      @click.stop="openStepDetail(step)"
+                    >
+                      <Eye class="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      class="inline-flex h-7 w-7 items-center justify-center rounded border border-red-200 bg-white text-red-600 hover:bg-red-50"
+                      :title="t('common.delete')"
+                      :aria-label="t('common.delete')"
+                      @click.stop="deleteProcessStep(step)"
+                    >
+                      <Trash2 class="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </td>
               </tr>
               <tr v-if="executionSteps.length === 0">
-                <td class="px-3 py-6 text-center text-gray-500" colspan="12">{{ t('batch.edit.executionEmpty') }}</td>
+                <td class="px-3 py-6 text-center text-sm text-gray-500" colspan="12">{{ t('batch.edit.executionEmpty') }}</td>
               </tr>
             </tbody>
           </table>
@@ -570,6 +597,43 @@
       :batch-id="lotDagDialog.batchId"
       @close="closeLotDagDialog"
     />
+
+    <div v-if="stepDialog.open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="closeAddStepDialog">
+      <div class="w-full max-w-xl rounded-lg border border-gray-200 bg-white shadow-xl">
+        <header class="border-b px-4 py-3">
+          <h3 class="font-semibold text-gray-900">{{ t('batch.edit.addProcessStep') }}</h3>
+          <p class="mt-1 text-xs text-gray-500">{{ t('batch.edit.processStepOrderHint') }}</p>
+        </header>
+        <section class="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
+          <div>
+            <label class="mb-1 block text-sm text-gray-600" for="batchStepCode">{{ t('batch.edit.stepCode') }}<span class="text-red-600">*</span></label>
+            <input id="batchStepCode" v-model.trim="stepDialog.form.step_code" class="h-[40px] w-full rounded border px-3" />
+            <p v-if="stepDialog.errors.step_code" class="mt-1 text-xs text-red-600">{{ stepDialog.errors.step_code }}</p>
+          </div>
+          <div>
+            <label class="mb-1 block text-sm text-gray-600" for="batchStepName">{{ t('batch.edit.stepName') }}<span class="text-red-600">*</span></label>
+            <input id="batchStepName" v-model.trim="stepDialog.form.step_name" class="h-[40px] w-full rounded border px-3" />
+            <p v-if="stepDialog.errors.step_name" class="mt-1 text-xs text-red-600">{{ stepDialog.errors.step_name }}</p>
+          </div>
+          <div>
+            <label class="mb-1 block text-sm text-gray-600" for="batchStepDuration">{{ t('batch.edit.stepDurationMinutes') }}</label>
+            <input id="batchStepDuration" v-model.trim="stepDialog.form.planned_duration_min" type="number" min="0" step="1" class="h-[40px] w-full rounded border px-3" />
+            <p v-if="stepDialog.errors.planned_duration_min" class="mt-1 text-xs text-red-600">{{ stepDialog.errors.planned_duration_min }}</p>
+          </div>
+          <div class="md:col-span-2">
+            <label class="mb-1 block text-sm text-gray-600" for="batchStepNotes">{{ t('batch.edit.notes') }}</label>
+            <textarea id="batchStepNotes" v-model.trim="stepDialog.form.notes" rows="3" class="w-full rounded border px-3 py-2"></textarea>
+          </div>
+          <p v-if="stepDialog.globalError" class="md:col-span-2 text-sm text-red-600">{{ stepDialog.globalError }}</p>
+        </section>
+        <footer class="flex items-center justify-end gap-2 border-t px-4 py-3">
+          <button class="rounded border px-3 py-2 hover:bg-gray-100" type="button" :disabled="stepDialog.loading" @click="closeAddStepDialog">{{ t('common.cancel') }}</button>
+          <button class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700 disabled:opacity-50" type="button" :disabled="stepDialog.loading" @click="saveProcessStep">
+            {{ stepDialog.loading ? t('common.saving') : t('common.save') }}
+          </button>
+        </footer>
+      </div>
+    </div>
   </AdminLayout>
 </template>
 
@@ -579,6 +643,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue3-toastify'
+import { Eye, Trash2 } from 'lucide-vue-next'
 import ConfirmActionDialog from '@/components/common/ConfirmActionDialog.vue'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import CompactTableCell from '@/components/common/CompactTableCell.vue'
@@ -910,6 +975,18 @@ const executionDeviations = ref<BatchDeviationRow[]>([])
 const executionSummary = ref<Record<string, any> | null>(null)
 const executionLoading = ref(false)
 const executionError = ref('')
+const stepDialog = reactive({
+  open: false,
+  loading: false,
+  globalError: '',
+  errors: {} as Record<string, string>,
+  form: {
+    step_code: '',
+    step_name: '',
+    planned_duration_min: '',
+    notes: '',
+  },
+})
 
 const releasedRecipeReference = computed(() => asRecord(batch.value?.released_reference_json))
 const releasedRecipeBody = computed(() => asRecord(batch.value?.recipe_json))
@@ -2328,6 +2405,119 @@ async function openExecutionSummary() {
     name: 'batchExecutionSummary',
     params: { batchId: batchId.value },
   })
+}
+
+function openAddStepDialog() {
+  stepDialog.open = true
+  stepDialog.globalError = ''
+  stepDialog.errors = {}
+  stepDialog.form.step_code = ''
+  stepDialog.form.step_name = ''
+  stepDialog.form.planned_duration_min = ''
+  stepDialog.form.notes = ''
+}
+
+function closeAddStepDialog() {
+  if (stepDialog.loading) return
+  stepDialog.open = false
+}
+
+function validateStepDialog() {
+  const errors: Record<string, string> = {}
+  const stepCode = stepDialog.form.step_code.trim()
+  const stepName = stepDialog.form.step_name.trim()
+  if (!stepCode) errors.step_code = t('errors.required', { field: t('batch.edit.stepCode') })
+  if (!stepName) errors.step_name = t('errors.required', { field: t('batch.edit.stepName') })
+  const durationText = stepDialog.form.planned_duration_min.trim()
+  if (durationText) {
+    const duration = Number(durationText)
+    if (!Number.isFinite(duration) || duration < 0) {
+      errors.planned_duration_min = t('batch.edit.stepDurationInvalid')
+    }
+  }
+  stepDialog.errors = errors
+  return Object.keys(errors).length === 0
+}
+
+async function saveProcessStep() {
+  if (!batchId.value || !validateStepDialog()) return
+  try {
+    stepDialog.loading = true
+    stepDialog.globalError = ''
+    const tenant = await ensureTenant()
+    const maxStepNo = executionSteps.value.reduce((max, step) => Math.max(max, Number(step.step_no ?? 0)), 0)
+    const durationText = stepDialog.form.planned_duration_min.trim()
+    const plannedDurationSec = durationText ? Math.round(Number(durationText) * 60) : null
+    const stepNo = maxStepNo + 10
+    const stepCode = stepDialog.form.step_code.trim()
+    const stepName = stepDialog.form.step_name.trim()
+    const notes = stepDialog.form.notes.trim() || null
+
+    const { error } = await mesClient()
+      .from('batch_step')
+      .insert({
+        tenant_id: tenant,
+        batch_id: batchId.value,
+        step_no: stepNo,
+        step_code: stepCode,
+        step_name: stepName,
+        step_template_code: null,
+        planned_duration_sec: plannedDurationSec,
+        status: 'open',
+        planned_params: {},
+        actual_params: {},
+        quality_checks_json: [],
+        snapshot_json: {
+          source: 'batch_edit_manual_step',
+          order_policy: 'append_only',
+        },
+        notes,
+      })
+    if (error) throw error
+
+    stepDialog.open = false
+    await loadBatchExecution(batchId.value)
+    toast.success(t('batch.edit.processStepAdded'))
+  } catch (err) {
+    console.error(err)
+    stepDialog.globalError = formatRpcErrorMessage(err, {
+      fallbackKey: 'batch.edit.processStepAddFailed',
+    })
+  } finally {
+    stepDialog.loading = false
+  }
+}
+
+async function deleteProcessStep(step: BatchExecutionStepRow) {
+  if (!batchId.value) return
+  const confirmed = await requestConfirmation({
+    title: t('batch.edit.processStepDeleteTitle'),
+    message: t('batch.edit.processStepDeleteConfirm', {
+      step: `${step.step_no}. ${step.step_name}`,
+    }),
+    confirmLabel: t('common.delete'),
+    cancelLabel: t('common.cancel'),
+    tone: 'danger',
+  })
+  if (!confirmed) return
+
+  try {
+    executionLoading.value = true
+    const { error } = await mesClient()
+      .from('batch_step')
+      .delete()
+      .eq('id', step.id)
+    if (error) throw error
+    await loadBatchExecution(batchId.value)
+    toast.success(t('batch.edit.processStepDeleted'))
+  } catch (err) {
+    console.error(err)
+    toast.error(formatRpcErrorMessage(err, {
+      fallbackKey: 'batch.edit.processStepDeleteFailed',
+    }))
+  } finally {
+    executionLoading.value = false
+  }
 }
 
 function validateRelationForm(form: RelationFormState) {

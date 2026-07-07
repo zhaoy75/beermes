@@ -46,6 +46,15 @@
           />
         </div>
         <div>
+          <label class="block text-sm text-gray-600 mb-1" for="manufacturingSiteId">{{ t('batch.create.manufacturingSite') }}</label>
+          <select id="manufacturingSiteId" v-model="form.manufacturingSiteId" class="w-full h-[40px] border rounded px-3 bg-white">
+            <option value="">{{ t('batch.create.manufacturingSitePlaceholder') }}</option>
+            <option v-for="site in siteOptions" :key="site.value" :value="site.value">
+              {{ site.label }}
+            </option>
+          </select>
+        </div>
+        <div>
           <label class="block text-sm text-gray-600 mb-1" for="notes">{{ t('batch.create.notes') }}</label>
           <input id="notes" v-model.trim="form.notes" type="text" class="w-full h-[40px] border rounded px-3" />
         </div>
@@ -212,6 +221,7 @@ type AttrInputField = {
 const props = defineProps<{
   open: boolean
   recipes: RecipeOption[]
+  siteOptions: Array<{ value: string, label: string }>
   loading: boolean
   showRecipeSelection: boolean
   attrFields: AttrInputField[]
@@ -219,7 +229,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   (e: 'close'): void
-  (e: 'submit', payload: { recipeId: string, batchCode: string | null, label: string | null, plannedStart: string | null, plannedEnd: string | null, notes: string | null, attrValues: Record<string, unknown> }): void
+  (e: 'submit', payload: { recipeId: string, batchCode: string | null, label: string | null, plannedStart: string | null, plannedEnd: string | null, manufacturingSiteId: string | null, notes: string | null, attrValues: Record<string, unknown> }): void
 }>()
 
 const { t, locale } = useI18n()
@@ -229,6 +239,7 @@ const blank = () => ({
   batchCode: '',
   plannedStart: '',
   plannedEnd: '',
+  manufacturingSiteId: '',
   notes: '',
 })
 
@@ -261,6 +272,7 @@ function submitForm() {
     label: null,
     plannedStart: form.plannedStart || null,
     plannedEnd: form.plannedEnd || null,
+    manufacturingSiteId: form.manufacturingSiteId || null,
     notes: form.notes ? form.notes.trim() : null,
     attrValues: { ...attrValues },
   })

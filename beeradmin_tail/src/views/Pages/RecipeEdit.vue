@@ -937,9 +937,9 @@
       </div>
     </div>
 
-    <div v-if="showMaterialActionsModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="closeMaterialActionsModal">
-      <div class="flex max-h-[90vh] w-full max-w-7xl flex-col rounded-xl border border-gray-200 bg-white shadow-xl">
-        <header class="flex flex-col gap-3 border-b px-4 py-3 md:flex-row md:items-center md:justify-between">
+    <div v-if="showMaterialActionsModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-2" @click.self="closeMaterialActionsModal">
+      <div class="flex max-h-[90vh] w-full max-w-5xl flex-col rounded-lg border border-gray-200 bg-white shadow-xl">
+        <header class="flex flex-col gap-2 border-b px-3 py-2 md:flex-row md:items-center md:justify-between">
           <div>
             <h3 class="font-semibold text-gray-900">{{ t('recipe.edit.materialActions') }}</h3>
             <p class="mt-1 text-sm text-gray-500">{{ materialActionsContextLabel }}</p>
@@ -948,81 +948,81 @@
             {{ t('recipe.edit.addMaterialAction') }}
           </button>
         </header>
-        <section class="flex-1 overflow-y-auto p-4">
+        <section class="flex-1 overflow-y-auto p-2">
           <div v-if="materialActionRows.length > 0" class="overflow-x-auto rounded-lg border border-gray-200">
-            <table class="min-w-[1480px] divide-y divide-gray-200 text-sm">
+            <table class="min-w-[1040px] divide-y divide-gray-200 text-[11px]">
               <thead class="bg-gray-50 text-left text-xs uppercase text-gray-500">
                 <tr>
-                  <th v-if="isMaterialActionMaterialContext" class="px-3 py-2">{{ t('recipe.edit.node') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.edit.requirementCode') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.edit.requirementName') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.edit.material') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.edit.quantity') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.edit.uomCode') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialActionType') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialTimingMode') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialTimingOffsetSec') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialSourceTemplateCode') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialSourceFieldCode') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialRowSelector') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialConditionType') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialOperatorConfirmationRequired') }}</th>
-                  <th class="px-3 py-2">{{ t('recipe.itemEditor.materialRequiresReason') }}</th>
-                  <th class="px-3 py-2 text-right">{{ t('common.actions') }}</th>
+                  <th v-if="isMaterialActionMaterialContext" class="px-0.5 py-1">{{ t('recipe.edit.node') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.edit.requirementCode') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.edit.requirementName') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.edit.material') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.edit.quantity') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.edit.uomCode') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.itemEditor.materialActionType') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.itemEditor.materialTimingMode') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.itemEditor.materialTimingOffsetSec') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.itemEditor.materialSourceTemplateCode') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.itemEditor.materialSourceFieldCode') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.itemEditor.materialRowSelector') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.itemEditor.materialConditionType') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.itemEditor.materialOperatorConfirmationRequired') }}</th>
+                  <th class="px-0.5 py-1">{{ t('recipe.itemEditor.materialRequiresReason') }}</th>
+                  <th class="px-0.5 py-1 text-right">{{ t('common.actions') }}</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100">
                 <tr v-for="row in materialActionRows" :key="row.key">
-                  <td v-if="isMaterialActionMaterialContext" class="px-3 py-2">
-                    <select v-model="row.node_id" class="w-full rounded border bg-white px-2 py-1">
+                  <td v-if="isMaterialActionMaterialContext" class="px-0.5 py-1">
+                    <select v-model="row.node_id" class="w-full rounded border bg-white px-0.5 py-0.5">
                       <option value="">{{ t('recipe.edit.selectProcessNode') }}</option>
                       <option v-for="option in materialActionProcessNodeOptions" :key="option.node_id" :value="option.node_id">
                         {{ option.label }}
                       </option>
                     </select>
                   </td>
-                  <td class="px-3 py-2">
-                    <input v-model.trim="row.requirement_code" class="w-full rounded border px-2 py-1 font-mono text-xs" />
+                  <td class="px-0.5 py-1">
+                    <input v-model.trim="row.requirement_code" class="w-full rounded border px-0.5 py-0.5 font-mono text-[11px]" />
                   </td>
-                  <td class="px-3 py-2">
-                    <input v-model.trim="row.requirement_name" class="w-full rounded border px-2 py-1" />
+                  <td class="px-0.5 py-1">
+                    <input v-model.trim="row.requirement_name" class="w-full rounded border px-0.5 py-0.5" />
                   </td>
-                  <td class="px-3 py-2">
+                  <td class="px-0.5 py-1">
                     <input
                       v-model.trim="row.material_key"
-                      class="w-full rounded border px-2 py-1 font-mono text-xs"
+                      class="w-full rounded border px-0.5 py-0.5 font-mono text-[11px]"
                       :class="isMaterialActionMaterialContext ? 'bg-gray-50 text-gray-600' : ''"
                       :readonly="isMaterialActionMaterialContext"
                     />
                   </td>
-                  <td class="px-3 py-2"><input v-model.trim="row.qty" class="w-full rounded border px-2 py-1" /></td>
-                  <td class="px-3 py-2"><input v-model.trim="row.uom_code" class="w-full rounded border px-2 py-1 font-mono text-xs" /></td>
-                  <td class="px-3 py-2">
-                    <select v-model="row.action_type" class="w-full rounded border bg-white px-2 py-1">
+                  <td class="px-0.5 py-1"><input v-model.trim="row.qty" class="w-full rounded border px-0.5 py-0.5" /></td>
+                  <td class="px-0.5 py-1"><input v-model.trim="row.uom_code" class="w-full rounded border px-0.5 py-0.5 font-mono text-[11px]" /></td>
+                  <td class="px-0.5 py-1">
+                    <select v-model="row.action_type" class="w-full rounded border bg-white px-0.5 py-0.5">
                       <option v-for="option in materialActionTypeOptions" :key="option" :value="option">{{ formatMaterialActionType(option) }}</option>
                     </select>
                   </td>
-                  <td class="px-3 py-2">
-                    <select v-model="row.timing_mode" class="w-full rounded border bg-white px-2 py-1">
+                  <td class="px-0.5 py-1">
+                    <select v-model="row.timing_mode" class="w-full rounded border bg-white px-0.5 py-0.5">
                       <option v-for="option in materialTimingModeOptions" :key="option" :value="option">{{ formatMaterialTimingMode(option) }}</option>
                     </select>
                   </td>
-                  <td class="px-3 py-2"><input v-model.trim="row.timing_offset_sec" class="w-full rounded border px-2 py-1" /></td>
-                  <td class="px-3 py-2"><input v-model.trim="row.source_template_code" class="w-full rounded border px-2 py-1 font-mono text-xs" /></td>
-                  <td class="px-3 py-2"><input v-model.trim="row.source_field_code" class="w-full rounded border px-2 py-1 font-mono text-xs" /></td>
-                  <td class="px-3 py-2"><input v-model.trim="row.row_selector" class="w-full rounded border px-2 py-1" /></td>
-                  <td class="px-3 py-2">
-                    <select v-model="row.condition_type" class="w-full rounded border bg-white px-2 py-1">
+                  <td class="px-0.5 py-1"><input v-model.trim="row.timing_offset_sec" class="w-full rounded border px-0.5 py-0.5" /></td>
+                  <td class="px-0.5 py-1"><input v-model.trim="row.source_template_code" class="w-full rounded border px-0.5 py-0.5 font-mono text-[11px]" /></td>
+                  <td class="px-0.5 py-1"><input v-model.trim="row.source_field_code" class="w-full rounded border px-0.5 py-0.5 font-mono text-[11px]" /></td>
+                  <td class="px-0.5 py-1"><input v-model.trim="row.row_selector" class="w-full rounded border px-0.5 py-0.5" /></td>
+                  <td class="px-0.5 py-1">
+                    <select v-model="row.condition_type" class="w-full rounded border bg-white px-0.5 py-0.5">
                       <option v-for="option in materialConditionTypeOptions" :key="option" :value="option">{{ formatMaterialConditionType(option) }}</option>
                     </select>
                   </td>
-                  <td class="px-3 py-2 text-center">
+                  <td class="px-0.5 py-1 text-center">
                     <input v-model="row.operator_confirmation_required" type="checkbox" class="h-4 w-4" />
                   </td>
-                  <td class="px-3 py-2 text-center">
+                  <td class="px-0.5 py-1 text-center">
                     <input v-model="row.requires_reason" type="checkbox" class="h-4 w-4" />
                   </td>
-                  <td class="px-3 py-2 text-right">
+                  <td class="px-0.5 py-1 text-right">
                     <button
                       type="button"
                       class="inline-flex h-7 w-7 items-center justify-center rounded border border-red-200 bg-white text-red-600 hover:bg-red-50"
@@ -1042,9 +1042,9 @@
           </div>
           <p v-if="materialActionErrors.rows" class="mt-2 text-xs text-red-600">{{ materialActionErrors.rows }}</p>
         </section>
-        <footer class="flex items-center justify-end gap-2 border-t bg-white px-4 py-3">
-          <button class="rounded border px-3 py-2 hover:bg-gray-100" @click="closeMaterialActionsModal">{{ t('common.cancel') }}</button>
-          <button class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700" @click="saveMaterialActions">{{ t('common.save') }}</button>
+        <footer class="flex items-center justify-end gap-1 border-t bg-white px-3 py-2">
+          <button class="rounded border px-2 py-1 hover:bg-gray-100" @click="closeMaterialActionsModal">{{ t('common.cancel') }}</button>
+          <button class="rounded bg-blue-600 px-2 py-1 text-white hover:bg-blue-700" @click="saveMaterialActions">{{ t('common.save') }}</button>
         </footer>
       </div>
     </div>

@@ -1,5 +1,261 @@
 # Current Task
 
+## Active Implementation Task: Batch Edit Step List Material-Section Styling
+
+## Goal
+- Make the Batch Edit `工程実行一覧` section borrow the Recipe Edit Materials section design.
+
+## Scope
+- Update this spec and Batch Edit docs before changing source code.
+- Restyle only the Batch Edit step execution list section.
+- Use the Recipe Edit Materials section visual pattern: compact bordered white section, border-bottom header, compact table header/cells, and compact icon action buttons.
+- Keep process-step add/delete, execution summary navigation, row detail navigation, and data loading unchanged.
+
+## Non-Goals
+- Do not change batch step execution data model or RPC calls.
+- Do not change Recipe Edit Materials behavior.
+- Do not add section show/hide toggles to Batch Edit.
+- Do not change process-step order behavior.
+
+## Affected Files
+- `specs/current-task.md`
+- `docs/UI/batchedit.md`
+- `beeradmin_tail/src/views/Pages/BatchEdit.vue`
+
+## Validation Plan
+- Run focused ESLint for `BatchEdit.vue`.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- Batch Edit `工程実行一覧` now uses the same compact bordered section shell as Recipe Edit Materials.
+- The section header now uses a border-bottom compact layout with summary chips and actions grouped on the right.
+- The step table now uses compact `py-1.5` header cells and `py-1` body cells like the Recipe Edit Materials grid.
+- Row actions now use compact icon buttons (`Eye`, `Trash2`) with accessible labels instead of text buttons.
+- Step add/delete behavior, row detail navigation, execution summary navigation, and data loading were not changed.
+- Validations run:
+  - `npx eslint src/views/Pages/BatchEdit.vue --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/batchedit.md beeradmin_tail/src/views/Pages/BatchEdit.vue`: passed.
+
+## Active Implementation Task: Hide Batch Edit Target Table
+
+## Goal
+- Hide the released recipe target table on Batch Edit.
+- Keep released recipe link/version summary and process-step add/delete behavior unchanged.
+
+## Scope
+- Update this spec and Batch Edit docs before changing source code.
+- Remove the Batch Edit target table rendering.
+- Remove Batch Edit target-table-only computed state, helper functions, and locale strings when they are no longer used.
+- Keep target metric capture/display in Recipe Edit unchanged.
+
+## Non-Goals
+- Do not change recipe target metric data model or release snapshot content.
+- Do not change batch process-step add/delete behavior.
+- Do not change `public.batch_execution_detail_get` or any backend SQL.
+
+## Affected Files
+- `specs/current-task.md`
+- `docs/UI/batchedit.md`
+- `beeradmin_tail/src/views/Pages/BatchEdit.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+## Validation Plan
+- Parse both locale JSON files.
+- Run focused ESLint for `BatchEdit.vue`.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- Batch Edit no longer renders a released recipe target table.
+- Released recipe link/version summary remains visible in the basic information section.
+- Removed Batch Edit target-table-only display code and locale strings.
+- Recipe target metrics remain available in recipe data and Recipe Edit; this change is display-only for Batch Edit.
+- Validations run:
+  - Locale JSON parse for `ja.json` and `en.json`: passed.
+  - `npx eslint src/views/Pages/BatchEdit.vue --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/batchedit.md beeradmin_tail/src/views/Pages/BatchEdit.vue beeradmin_tail/src/locales/ja.json beeradmin_tail/src/locales/en.json`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+
+## Active Implementation Task: Batch Edit Step Maintenance
+
+## Goal
+- Let Batch Edit add a new process step and delete an existing process step without supporting step reordering.
+
+## Scope
+- Update this spec before changing source code.
+- Update Batch Edit docs to replace the previous read-only step-list rule with add/delete-only step maintenance.
+- Add a Batch Edit process-step add dialog.
+- New steps append after the current maximum `mes.batch_step.step_no`; step order is never edited in place.
+- Existing steps can be deleted from the Batch Edit execution table after confirmation.
+- Keep dedicated step execution details on `/batches/:batchId/step/:stepId`.
+
+## Non-Goals
+- Do not add drag/drop or direct `step_no` editing.
+- Do not reorder existing steps after delete.
+- Do not add material plans, quality checks, equipment requirements, or execution details in the add-step dialog.
+- Do not change `public.batch_execution_detail_get`.
+
+## Affected Files
+- `specs/current-task.md`
+- `docs/UI/batchedit.md`
+- `beeradmin_tail/src/views/Pages/BatchEdit.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+## Validation Plan
+- Run focused ESLint for `BatchEdit.vue`.
+- Parse both locale JSON files.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- Batch Edit now provides `工程を追加` / `Add step` in the step execution section.
+- New process steps are appended with `step_no = current max step_no + 10`; no existing `step_no` values are changed.
+- Batch Edit now provides a delete action for existing process steps with confirmation.
+- No step reordering UI was added; to change order, users must delete and add the step again.
+- Added process-step add/delete locale strings in Japanese and English.
+- Validations run:
+  - Locale JSON parse for `ja.json` and `en.json`: passed.
+  - `npx eslint src/views/Pages/BatchEdit.vue --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/batchedit.md beeradmin_tail/src/views/Pages/BatchEdit.vue beeradmin_tail/src/locales/ja.json beeradmin_tail/src/locales/en.json`: passed.
+
+## Active Implementation Task: Material Action Dialog Compact Layout
+
+## Goal
+- Make the Recipe Edit `材料アクション` dialog narrower and reduce internal spacing.
+
+## Scope
+- Update this spec before changing source code.
+- Compact only the material-action modal in `RecipeEdit.vue`.
+- Reduce modal max width, modal padding, table minimum width, table cell padding, and input/select padding inside the dialog.
+- Keep the existing material-action data model, validation, save behavior, and labels unchanged.
+
+## Non-Goals
+- Do not change recipe material-action fields or persistence.
+- Do not redesign other Recipe Edit dialogs.
+- Do not change Batch Step Execution material-action confirmation UI.
+
+## Affected Files
+- `specs/current-task.md`
+- `docs/UI/mes/recipeedit.md`
+- `beeradmin_tail/src/views/Pages/RecipeEdit.vue`
+
+## Validation Plan
+- Run focused ESLint for `RecipeEdit.vue`.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- Reduced the material-action dialog shell from `max-w-7xl` to `max-w-5xl`.
+- Reduced modal overlay/body/header/footer padding for a tighter layout.
+- Reduced the material-action table minimum width from `1480px` to `1040px`.
+- Reduced table text size, row/cell padding, and input/select vertical padding in the material-action rows.
+- Further reduced horizontal spacing between material-action columns by tightening table cell and input/select left-right padding to `px-0.5`.
+- Kept all material-action fields, validation, persistence, and labels unchanged.
+- Validations run:
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/mes/recipeedit.md beeradmin_tail/src/views/Pages/RecipeEdit.vue`: passed.
+
+## Active Implementation Task: Batch Backflush Source Site Capture
+
+## Goal
+- Prevent `BSBC011` during step completion by capturing a batch manufacturing/source site at batch creation.
+- Persist the selected site in the existing `mes_batches.meta.manufacturing_site_id` field used by backflush source-site resolution.
+
+## Scope
+- Update this spec before changing source code.
+- Add a manufacturing/source site selector to the batch create dialog.
+- Add a backflush source-site selector to the batch step execution page for existing batches whose batch metadata does not already resolve a source site.
+- Load active site options without relying on PostgREST embedded foreign-key relationships.
+- Include the selected site in the create payload and persist it into `mes_batches.meta.manufacturing_site_id`.
+- Pass the same source-site value to recipe release RPC payloads for future backend compatibility, while still persisting through the existing post-create batch update.
+- Pass the selected step-level source site through the existing `p_patch.source_site_id` field when completing a backflush step.
+- Add Japanese and English locale strings for the new create field.
+
+## Non-Goals
+- Do not change `public.batch_step_complete_backflush` inventory posting behavior.
+- Do not require equipment assignment as the source-site source.
+- Do not backfill already-created batches in this slice.
+- Do not alter site master relationships or PostgREST embeds.
+
+## Affected Files
+- `specs/current-task.md`
+- `docs/UI/batchlist.md`
+- `docs/UI/batch_step_execution.md`
+- `beeradmin_tail/src/views/Pages/components/BatchCreateDialog.vue`
+- `beeradmin_tail/src/views/Pages/BatchList.vue`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+## Validation Plan
+- Run focused ESLint for `BatchCreateDialog.vue`, `BatchList.vue`, and `BatchStepExecution.vue`.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Parse both locale JSON files.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- Batch creation now loads active `mst_sites` rows with a flat query and shows an optional manufacturing/source site selector.
+- The selected create-time site is saved to `mes_batches.meta.manufacturing_site_id` and `meta.source_site_id`.
+- Recipe release RPC payloads also receive `source_site_id` and `manufacturing_site_id` for forward compatibility, while current backflush continues to use persisted batch meta or step patch data.
+- Step execution now shows a backflush source-site selector when the step has planned material rows with `consumption_mode = backflush`.
+- The step page defaults that selector from the existing resolver: batch meta, single equipment assignment site, or single reservation site.
+- If the user completes a backflush step without a resolvable/selected source site, the UI stops before the RPC and shows a direct required-field message.
+- Backflush completion passes the selected site through existing `p_patch.source_site_id`; no stored function behavior was changed in this slice.
+- Validations run:
+  - Locale JSON parse for `ja.json` and `en.json`: passed.
+  - `npx eslint src/views/Pages/components/BatchCreateDialog.vue src/views/Pages/BatchList.vue src/views/Pages/BatchStepExecution.vue --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check -- specs/current-task.md docs/UI/batchlist.md docs/UI/batch_step_execution.md beeradmin_tail/src/views/Pages/components/BatchCreateDialog.vue beeradmin_tail/src/views/Pages/BatchList.vue beeradmin_tail/src/views/Pages/BatchStepExecution.vue beeradmin_tail/src/locales/ja.json beeradmin_tail/src/locales/en.json`: passed.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+
+## Active Implementation Task: Backflush RPC Error Locale Warning
+
+## Goal
+- Stop vue-i18n missing-key warnings for the `BSBC011` backflush business error.
+- Show a concrete user-facing message when backflush cannot resolve the source site.
+
+## Scope
+- Update this spec before changing source code.
+- Add locale entries for `rpcErrors.codes.BSBC011.message` in Japanese and English.
+- Harden the global RPC error translation helper so optional code-specific lookups do not call `t()` for keys that are absent from the locale messages.
+- Preserve the existing RPC error family fallback behavior for codes without dedicated translations.
+
+## Non-Goals
+- Do not change `public.batch_step_complete_backflush` behavior.
+- Do not change batch source-site resolution rules.
+- Do not add translations for every `BSBC` code in this slice.
+
+## Affected Files
+- `specs/current-task.md`
+- `beeradmin_tail/src/lib/rpcErrors.ts`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+## Validation Plan
+- Parse both locale JSON files.
+- Run focused ESLint for `src/lib/rpcErrors.ts`.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- Added dedicated Japanese and English `rpcErrors.codes.BSBC011.message` entries for unresolved backflush source-site errors.
+- Updated the global RPC error translator to use `te()` before calling `t()` so missing optional code-specific keys can fall through to family/fallback messages without vue-i18n missing-key warnings.
+- Left `public.batch_step_complete_backflush` unchanged; the operational cause of `BSBC011` is still missing/unresolved batch backflush source-site metadata.
+- Validations run:
+  - Locale JSON parse for `ja.json` and `en.json`: passed.
+  - `npx eslint src/lib/rpcErrors.ts --max-warnings=0`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `git diff --check -- specs/current-task.md beeradmin_tail/src/lib/rpcErrors.ts beeradmin_tail/src/locales/ja.json beeradmin_tail/src/locales/en.json`: passed before final spec notes.
+  - `npx eslint . --max-warnings=0`: failed on existing unrelated repository issues, including generated `playwright-report` assets, `e2e/specs/recorded-operation-20260609-073734.spec.ts`, and legacy Vue files missing `<script lang>`.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+
 ## Active Implementation Task: Recipe Seed Backflush Consumption Mode
 
 ## Goal

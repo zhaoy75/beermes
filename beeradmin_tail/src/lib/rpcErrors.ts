@@ -46,6 +46,10 @@ export interface FormatRpcErrorOptions {
 }
 
 type Translator = (key: string, params?: Record<string, unknown>) => string
+interface GlobalI18nTranslator {
+  t: Translator
+  te?: (key: string) => boolean
+}
 
 const BUSINESS_CODE_PATTERN = /^([A-Z][A-Z0-9_]*\d{3}):\s*(.*)$/
 const TAX_REPORT_LOCK_LABEL_PATTERN = /^(draft|stale|submitted|approved)\s+(\d{4})\/(\d{1,2})$/i
@@ -245,8 +249,9 @@ function buildDevMessage(parsed: ParsedRpcError) {
 }
 
 function translateGlobal(key: string, params?: Record<string, unknown>) {
-  const t = i18n.global.t as unknown as Translator
-  return params ? t(key, params) : t(key)
+  const composer = i18n.global as unknown as GlobalI18nTranslator
+  if (typeof composer.te === 'function' && !composer.te(key)) return key
+  return params ? composer.t(key, params) : composer.t(key)
 }
 
 function translate(

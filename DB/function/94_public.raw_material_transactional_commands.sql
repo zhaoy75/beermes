@@ -144,7 +144,7 @@ begin
     and lot_id = p_lot_id;
 
   with movement_deltas as (
-    select m.dest_site_id as site_id, l.qty as delta_qty
+    select m.dest_site_id as site_id, l.dst_equipment_id as equipment_id, l.qty as delta_qty
     from public.inv_movement_lines l
     join public.inv_movements m
       on m.id = l.movement_id
@@ -164,7 +164,7 @@ begin
 
     union all
 
-    select m.src_site_id as site_id, -l.qty as delta_qty
+    select m.src_site_id as site_id, l.src_equipment_id as equipment_id, -l.qty as delta_qty
     from public.inv_movement_lines l
     join public.inv_movements m
       on m.id = l.movement_id
@@ -183,7 +183,7 @@ begin
       ) = p_lot_id
   ),
   balances as (
-    select d.site_id, sum(d.delta_qty) as qty
+    select d.site_id, d.equipment_id, sum(d.delta_qty) as qty
     from movement_deltas d
     join public.mst_sites s
       on s.id = d.site_id
@@ -192,18 +192,19 @@ begin
       on r.def_id = s.site_type_id
      and r.kind = 'site_type'
      and r.is_active = true
-    group by d.site_id
+    group by d.site_id, d.equipment_id
     having sum(d.delta_qty) > 0
        and coalesce((max(r.spec ->> 'inventory_count_flg'))::boolean, true) = true
   ),
   inserted as (
-    insert into public.inv_inventory (tenant_id, site_id, lot_id, qty, uom_id)
-    select p_tenant, b.site_id, p_lot_id, b.qty, v_lot.uom_id
+    insert into public.inv_inventory (tenant_id, site_id, equipment_id, lot_id, qty, uom_id)
+    select p_tenant, b.site_id, b.equipment_id, p_lot_id, b.qty, v_lot.uom_id
     from balances b
-    returning site_id, qty, uom_id
+    returning site_id, equipment_id, qty, uom_id
   )
   select coalesce(jsonb_agg(jsonb_build_object(
     'site_id', site_id,
+    'equipment_id', equipment_id,
     'qty', qty,
     'uom_id', uom_id
   )), '[]'::jsonb)
@@ -1293,4 +1294,5 @@ comment on function public.raw_material_receipt_save(jsonb) is '{"version":1}';
 comment on function public.raw_material_receipt_post(uuid) is '{"version":1}';
 comment on function public.raw_material_receipt_save_and_post(jsonb) is '{"version":1}';
 comment on function public.raw_material_receipt_delete(uuid) is '{"version":1}';
-comment on function public.inv_inventory_refresh_projection(uuid[]) is '{"version":1}';
+comment on function public._raw_material_refresh_projection_locked(uuid, uuid) is '{"version":1}';
+comment on function public.inv_inventory_refresh_projection(uuid[]) is '{"version":2}';

@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS public.inv_inventory (
 	tenant_id uuid NOT NULL,
 
 	site_id uuid NOT NULL references public.mst_sites(id),
+	equipment_id uuid NULL,
 	lot_id uuid NOT NULL references public.lot(id),
 	qty numeric DEFAULT 0 NOT NULL,
 	uom_id uuid NOT NULL,
@@ -17,6 +18,7 @@ ALTER TABLE public.inv_inventory
   ADD COLUMN IF NOT EXISTS id uuid DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS tenant_id uuid,
   ADD COLUMN IF NOT EXISTS site_id uuid,
+  ADD COLUMN IF NOT EXISTS equipment_id uuid,
   ADD COLUMN IF NOT EXISTS lot_id uuid,
   ADD COLUMN IF NOT EXISTS qty numeric DEFAULT 0,
   ADD COLUMN IF NOT EXISTS uom_id uuid,
@@ -34,25 +36,35 @@ do $$
 declare
   v_duplicate record;
 begin
-  select tenant_id, lot_id, site_id, count(*) as row_count
+  select tenant_id, lot_id, site_id, equipment_id, uom_id, count(*) as row_count
     into v_duplicate
   from public.inv_inventory
-  group by tenant_id, lot_id, site_id
+  group by tenant_id, lot_id, site_id, equipment_id, uom_id
   having count(*) > 1
   limit 1;
 
   if found then
     raise exception
-      'INVINV001: duplicate inv_inventory projection rows exist for tenant %, lot %, site % (% rows)',
+      'INVINV001: duplicate inv_inventory projection rows exist for tenant %, lot %, site %, equipment %, uom % (% rows)',
       v_duplicate.tenant_id,
       v_duplicate.lot_id,
       v_duplicate.site_id,
+      v_duplicate.equipment_id,
+      v_duplicate.uom_id,
       v_duplicate.row_count;
   end if;
 end $$;
 
-create unique index if not exists ux_inv_inventory_tenant_lot_site
-  on public.inv_inventory (tenant_id, lot_id, site_id);
+drop index if exists public.ux_inv_inventory_tenant_lot_site;
+
+create unique index if not exists ux_inv_inventory_tenant_lot_site_equipment_uom
+  on public.inv_inventory (
+    tenant_id,
+    lot_id,
+    site_id,
+    coalesce(equipment_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    uom_id
+  );
 
 
 
@@ -91,6 +103,16 @@ begin
   ) then
     alter table public.inv_inventory
       add constraint inv_inventory_uom_id_fkey foreign key (uom_id) references public.mst_uom(id);
+  end if;
+
+  if to_regclass('public.mst_equipment') is not null and not exists (
+    select 1
+    from pg_constraint
+    where conname = 'inv_inventory_equipment_id_fkey'
+      and conrelid = 'public.inv_inventory'::regclass
+  ) then
+    alter table public.inv_inventory
+      add constraint inv_inventory_equipment_id_fkey foreign key (equipment_id) references public.mst_equipment(id);
   end if;
 end $$;
 

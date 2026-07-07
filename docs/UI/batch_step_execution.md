@@ -1,6 +1,8 @@
 ## Purpose
 - Use one dedicated page for one batch step execution workspace.
 - Keep batch-wide operations on `BatchEdit` and move step-wide execution input here.
+- Material scaling, inventory check, generic equipment/tank storage, and output destination design is defined in:
+  - `specs/process-step-material-inventory-grand-design.md`
 
 ## Entry Points
 - バッチ管理 -> 工程実行一覧 -> row click
@@ -144,8 +146,13 @@
   - actual qty
   - uom
   - consumed at with shared Flatpickr date-time picker
+  - source equipment/tank selector; blank means ordinary site stock
   - assigned equipment selector when equipment assignments exist
   - note
+- default actual qty should come from scaled `mes.batch_material_plan.planned_qty`
+- users may override actual qty; save is blocked by inventory validation now, and by recipe quantity policy after that policy is implemented
+- each row should provide an inventory check action that reads `public.inventory_lot_balance_search(jsonb)` and respects selected source equipment/tank when present
+- users may add extra material actual rows only for material types allowed by the recipe step or recipe-level material fallback
 - material action metadata:
   - read from `mes.batch_material_plan.requirement_json.execution`
   - fallback to `mes.batch_material_plan.snapshot_json.execution`
@@ -167,11 +174,16 @@
   - assert selected step belongs to tenant
   - assert batch is live
   - recheck material, lot, and UOM ownership/compatibility
+  - reject extra actual rows whose material type is not defined by this step or recipe-level material fallback
+  - derive source site from selected source equipment when the source site is otherwise unresolved
   - reject material actual IDs that do not belong to the selected step
   - reject lot timestamps after consumed timestamp
 
 ## Intermediate Output Posting
 - Output rows with `output_type = intermediate` can be posted to inventory from the output tab.
+- Output rows should support a generic destination choice:
+  - site inventory
+  - equipment/tank, resolved to an owning site by backend validation and stored as an inventory balance dimension
 - Posting target:
   - `public.batch_step_post_inventory_outputs(p_batch_step_id uuid, p_rows jsonb)`
 - Posting behavior:

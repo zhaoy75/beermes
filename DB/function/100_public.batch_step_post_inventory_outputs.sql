@@ -22,6 +22,8 @@ declare
   v_existing_lot_ids uuid[];
   v_dest_site_id uuid;
   v_row_dest_site_id uuid;
+  v_row_dest_equipment_id uuid;
+  v_dest_equipment_ids uuid[] := '{}'::uuid[];
   v_doc_no text;
   v_movement_id uuid;
   v_line_no integer := 0;
@@ -130,6 +132,27 @@ begin
     continue when v_output_type <> 'intermediate' or v_qty <= 0;
 
     v_row_dest_site_id := nullif(btrim(coalesce(v_row ->> 'dest_site_id', '')), '')::uuid;
+    v_row_dest_equipment_id := nullif(btrim(coalesce(v_row ->> 'dest_equipment_id', '')), '')::uuid;
+
+    if v_row_dest_equipment_id is not null then
+      select e.site_id
+        into v_row_dest_site_id
+      from public.mst_equipment e
+      where e.tenant_id = v_tenant
+        and e.id = v_row_dest_equipment_id
+        and coalesce(e.is_active, true) = true
+      limit 1;
+
+      if v_row_dest_site_id is null then
+        raise exception 'BSIO012: destination equipment is not active or has no site';
+      end if;
+
+      if nullif(btrim(coalesce(v_row ->> 'dest_site_id', '')), '') is not null
+         and nullif(btrim(coalesce(v_row ->> 'dest_site_id', '')), '')::uuid is distinct from v_row_dest_site_id then
+        raise exception 'BSIO013: destination equipment site does not match output destination site';
+      end if;
+    end if;
+
     if v_row_dest_site_id is not null then
       if v_dest_site_id is not null and v_dest_site_id is distinct from v_row_dest_site_id then
         raise exception 'BSIO005: all intermediate outputs must use one destination site';
@@ -191,6 +214,19 @@ begin
     v_output_name := nullif(btrim(coalesce(v_row ->> 'output_name', '')), '');
     v_material_id := nullif(btrim(coalesce(v_row ->> 'material_id', '')), '')::uuid;
     v_uom_id := nullif(btrim(coalesce(v_row ->> 'uom_id', '')), '')::uuid;
+    v_row_dest_equipment_id := nullif(btrim(coalesce(v_row ->> 'dest_equipment_id', '')), '')::uuid;
+
+    if v_row_dest_equipment_id is not null then
+      perform 1
+      from public.mst_equipment e
+      where e.tenant_id = v_tenant
+        and e.id = v_row_dest_equipment_id
+        and e.site_id = v_dest_site_id
+        and coalesce(e.is_active, true) = true;
+      if not found then
+        raise exception 'BSIO013: destination equipment site does not match output destination site';
+      end if;
+    end if;
 
     if v_material_id is not null then
       perform 1
@@ -292,7 +328,8 @@ begin
         'step_code', v_step_code,
         'output_index', v_row_index,
         'output_material_type', v_output_material_type,
-        'output_name', v_output_name
+        'output_name', v_output_name,
+        'dest_equipment_id', v_row_dest_equipment_id
       ))
     )
     returning id into v_lot_id;
@@ -305,6 +342,7 @@ begin
       material_id,
       batch_id,
       lot_id,
+      dst_equipment_id,
       qty,
       uom_id,
       meta
@@ -315,13 +353,15 @@ begin
       v_material_id,
       v_batch_id,
       v_lot_id,
+      v_row_dest_equipment_id,
       v_qty,
       v_uom_id,
       jsonb_strip_nulls(jsonb_build_object(
         'source', 'batch_step_intermediate_receipt',
         'batch_step_id', p_batch_step_id,
         'lot_id', v_lot_id,
-        'output_index', v_row_index
+        'output_index', v_row_index,
+        'dest_equipment_id', v_row_dest_equipment_id
       ))
     )
     returning id into v_line_id;
@@ -350,6 +390,9 @@ begin
 
     perform public._raw_material_refresh_projection_locked(v_tenant, v_lot_id);
     v_lot_ids := array_append(v_lot_ids, v_lot_id);
+    if v_row_dest_equipment_id is not null and not v_row_dest_equipment_id = any(v_dest_equipment_ids) then
+      v_dest_equipment_ids := array_append(v_dest_equipment_ids, v_row_dest_equipment_id);
+    end if;
   end loop;
 
   if coalesce(array_length(v_lot_ids, 1), 0) = 0 then
@@ -361,6 +404,7 @@ begin
     'batch_id', v_batch_id,
     'movement_id', v_movement_id,
     'destination_site_id', v_dest_site_id,
+    'destination_equipment_ids', to_jsonb(v_dest_equipment_ids),
     'lot_ids', to_jsonb(v_lot_ids),
     'reused_existing_movement', false
   );
@@ -369,4 +413,4 @@ $$;
 
 revoke execute on function public.batch_step_post_inventory_outputs(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_post_inventory_outputs(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_post_inventory_outputs(uuid, jsonb) is '{"version":2}';
+comment on function public.batch_step_post_inventory_outputs(uuid, jsonb) is '{"version":3}';

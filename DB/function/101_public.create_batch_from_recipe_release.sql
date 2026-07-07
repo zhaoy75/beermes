@@ -15,6 +15,7 @@ declare
   v_process_version integer;
   v_notes text;
   v_allow_draft boolean;
+  v_scale_factor numeric := 1;
   v_selected_version_id uuid;
   v_selected_version_status text;
   v_batch_id uuid;
@@ -39,6 +40,7 @@ begin
   end;
   v_notes := nullif(v_doc ->> 'notes', '');
   v_allow_draft := coalesce((v_doc ->> 'allow_draft')::boolean, false);
+  v_scale_factor := coalesce(nullif(btrim(coalesce(v_doc ->> 'scale_factor', '')), '')::numeric, 1);
 
   if v_recipe_id is null then
     raise exception 'CBFR002: recipe_id is required';
@@ -46,6 +48,10 @@ begin
 
   if v_batch_code is null then
     raise exception 'CBFR003: batch_code is required';
+  end if;
+
+  if v_scale_factor <= 0 then
+    raise exception 'CBFR006: scale_factor must be greater than 0';
   end if;
 
   select rv.id, rv.status::text
@@ -94,6 +100,37 @@ begin
     v_notes
   );
 
+  if v_scale_factor is distinct from 1 then
+    update public.mes_batches b
+       set scale_factor = v_scale_factor,
+           released_reference_json = coalesce(b.released_reference_json, '{}'::jsonb)
+             || jsonb_build_object('scale_factor', v_scale_factor)
+     where b.tenant_id = v_tenant
+       and b.id = v_batch_id;
+
+    update mes.batch_material_plan p
+       set planned_qty = p.planned_qty * v_scale_factor,
+           requirement_json = coalesce(p.requirement_json, '{}'::jsonb)
+             || jsonb_build_object(
+               'scale_factor', v_scale_factor,
+               'recipe_qty', p.planned_qty,
+               'scaled_qty', p.planned_qty * v_scale_factor
+             ),
+           snapshot_json = coalesce(p.snapshot_json, '{}'::jsonb)
+             || jsonb_build_object(
+               'scale_factor', v_scale_factor,
+               'recipe_qty', p.planned_qty,
+               'scaled_qty', p.planned_qty * v_scale_factor
+             )
+     where p.tenant_id = v_tenant
+       and p.batch_id = v_batch_id;
+  else
+    update public.mes_batches b
+       set scale_factor = v_scale_factor
+     where b.tenant_id = v_tenant
+       and b.id = v_batch_id;
+  end if;
+
   select s.id
     into v_first_step_id
   from mes.batch_step s
@@ -128,4 +165,4 @@ end;
 $$;
 revoke execute on function public.create_batch_from_recipe_release(jsonb) from public, anon;
 grant execute on function public.create_batch_from_recipe_release(jsonb) to authenticated, service_role;
-comment on function public.create_batch_from_recipe_release(jsonb) is '{"version":2}';
+comment on function public.create_batch_from_recipe_release(jsonb) is '{"version":3}';

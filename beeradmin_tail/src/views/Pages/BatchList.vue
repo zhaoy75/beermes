@@ -366,6 +366,7 @@ type BatchCreatePayload = {
   recipeId: string
   batchCode: string | null
   label: string | null
+  scaleFactor: number
   plannedStart: string | null
   plannedEnd: string | null
   manufacturingSiteId: string | null
@@ -1552,6 +1553,7 @@ async function handleCreate(payload: BatchCreatePayload) {
     const tenant = await ensureTenant()
     const batchCode = payload.batchCode?.trim() ? payload.batchCode.trim() : await generateBatchCode()
     const plannedStart = normalizeDateOnly(payload.plannedStart) || null
+    const scaleFactor = Number.isFinite(payload.scaleFactor) && payload.scaleFactor > 0 ? payload.scaleFactor : 1
     let createdBatchId = ''
     if (showRecipeSelection && payload.recipeId) {
       const selectedRecipe = await resolveRecipeOption(payload.recipeId)
@@ -1578,6 +1580,7 @@ async function handleCreate(payload: BatchCreatePayload) {
             recipe_id: payload.recipeId,
             batch_code: batchCode,
             planned_start: plannedStart,
+            scale_factor: scaleFactor,
             source_site_id: payload.manufacturingSiteId,
             manufacturing_site_id: payload.manufacturingSiteId,
             notes: payload.notes,
@@ -1591,6 +1594,7 @@ async function handleCreate(payload: BatchCreatePayload) {
             recipe_id: payload.recipeId,
             batch_code: batchCode,
             planned_start: plannedStart,
+            scale_factor: scaleFactor,
             source_site_id: payload.manufacturingSiteId,
             manufacturing_site_id: payload.manufacturingSiteId,
             notes: payload.notes,
@@ -1619,6 +1623,7 @@ async function handleCreate(payload: BatchCreatePayload) {
     }
     const updatePayload: Record<string, unknown> = {
       batch_label: label || null,
+      scale_factor: scaleFactor,
     }
     if (Object.keys(meta).length > 0) updatePayload.meta = meta
     if (payload.plannedEnd) {

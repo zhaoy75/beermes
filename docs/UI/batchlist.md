@@ -55,6 +55,11 @@
     Modal dialog to let user input 
       レシピ (optional, only shown when development mode is on)
       バッチ名 (should not to be blank)
+      スケール係数
+        default 1
+        must be greater than 0
+        saved to `public.mes_batches.scale_factor`
+        recipe-backed batch creation uses it to scale material input/output planned quantities
 	      開始日  with Flatpickr calendar picker, saved as YYYY-MM-DD or null when blank
 	        blank dates must render blank in Safari and Chrome
 	      終了日  with Flatpickr calendar picker, saved as YYYY-MM-DD or null when blank
@@ -85,6 +90,7 @@
     - if development mode is on and a flat recipe is selected, call additive wrapper `create_batch_from_recipe_release`
     - if development mode is on and a nested process-tree recipe is selected, call `create_batch_from_recipe_tree_release`
     - if no recipe is selected, keep the existing batch-header creation path unchanged
+    - pass `scale_factor` to recipe-backed creation so `mes.batch_material_plan.planned_qty` and planned output snapshots are scaled while the recipe snapshot remains unchanged
   before tree release:
     - call `recipe_process_tree_preview`
     - block release if preview returns release-blocking errors

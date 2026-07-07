@@ -1,5 +1,84 @@
 # Current Task
 
+## Active Implementation Task: Process Step Material Inventory Grand Design Implementation
+
+## Goal
+- Implement the first production slice of the process-step material inventory grand design: batch scale factor, scaled recipe material plans, generic equipment/tank inventory destination support, and safer process-step material quantity defaults/checks.
+
+## Scope
+- Update this spec and existing docs before changing runtime source.
+- Add `scale_factor` handling to batch creation UI and recipe-backed batch creation RPC payloads.
+- Persist `scale_factor` on `mes_batches` and scale copied batch material plan quantities from released recipe data.
+- Add equipment/tank as a real inventory balance dimension for inventory projection and output movement lines.
+- Add output destination equipment support to process-step output posting.
+- Default process-step actual material rows from copied/scaled planned quantities.
+- Add a focused inventory availability check path from process-step material input rows where feasible with existing inventory read models.
+- Harden server-side actual material validation and backflush after introducing equipment-split inventory rows.
+- Support material input consumption from site stock or equipment/tank stock through the same inventory equipment dimension.
+
+## Non-Goals
+- Do not specialize 酒母 in process-step code; it remains a normal material using the generic inventory/equipment model.
+- Do not redesign all inventory transaction functions in this slice; existing site-only flows may continue to write `equipment_id = null`.
+- Do not reorder process steps or change batch execution navigation.
+- Do not introduce a new inventory engine when existing inventory stored functions/read models can be extended.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/process-step-material-inventory-grand-design.md`
+- `docs/UI/batchlist.md`
+- `docs/UI/batch_step_execution.md`
+- `DB/ddl/inv_inventory.sql`
+- `DB/ddl/inv_movement_lines.sql`
+- `DB/ddl/mst_equipment.sql`
+- `DB/function/100_public.batch_step_post_inventory_outputs.sql`
+- `DB/function/101_public.create_batch_from_recipe_release.sql`
+- `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
+- `DB/function/106_public.inventory_read_models.sql`
+- `DB/function/94_public.raw_material_transactional_commands.sql`
+- `DB/function/72_public.batch_step_complete_backflush.sql`
+- `DB/function/98_public.batch_step_save_material_actuals.sql`
+- `beeradmin_tail/src/views/Pages/BatchList.vue`
+- `beeradmin_tail/src/views/Pages/components/BatchCreateDialog.vue`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+## Validation Plan
+- Run locale JSON parse for Japanese and English locale files.
+- Run focused ESLint for touched Vue files.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- Batch Create now captures a positive `scale_factor`, passes it to recipe-backed release RPCs, and persists it on `mes_batches`.
+- Flat recipe release reuses the existing `public.create_batch_from_recipe` function and scales copied `mes.batch_material_plan` rows afterward.
+- Tree recipe release scales copied step material inputs/requirements/outputs and records `scale_factor`, `recipe_qty`, and `scaled_qty` metadata.
+- Process Step Execution now defaults actual material quantities from scaled planned quantities.
+- Actual material save now requires positive quantities and checks available inventory through `public.inventory_lot_balance_search` before saving.
+- Actual material rows expose a source equipment/tank selector; blank means ordinary site stock.
+- Actual material save payload includes the selected source site so existing batches without persisted source-site meta can still validate against the UI-selected site.
+- UI source-site derivation from source equipment only considers material actual rows that will be saved, so an empty equipment-only row cannot affect inventory checks or RPC payloads.
+- Server-side actual material save validates positive quantities, planned material type compatibility for both planned and extra rows, source site/equipment compatibility, lot stock, and inventory availability.
+- When only source equipment is provided, actual save and backflush derive the source site from the selected active equipment.
+- Backflush consumes from the selected `source_equipment_id` when present; otherwise it consumes site-level inventory rows where `equipment_id is null`.
+- Multiple actual rows may remain linked to one planned material row to support partial-lot consumption.
+- Output rows can choose a destination site and optional equipment/tank; posting validates equipment/site and writes `dst_equipment_id`.
+- Inventory movement lines and inventory projection now include equipment dimensions; existing site-only inventory commands continue to use `equipment_id = null`.
+- New equipment foreign keys are added only after `public.mst_equipment` exists so dependency-sensitive SQL deploys do not fail on inline references.
+- Inventory read models expose and filter source/destination equipment.
+- New source-equipment validation errors are localized for material-actual save and backflush completion.
+- Full selector-dialog UX, add-material shortcut, and recipe quantity tolerance/reason policy remain future rollout items.
+- Validations run:
+  - Locale JSON parse for `ja.json` and `en.json`: passed.
+  - Focused ESLint for `BatchCreateDialog.vue`, `BatchList.vue`, and `BatchStepExecution.vue`: passed after finding fixes.
+  - Focused ESLint for `BatchStepExecution.vue`: passed after the empty-row source-site derivation fix.
+  - `npm run type-check` in `beeradmin_tail`: passed after finding fixes.
+  - `npm run type-check` in `beeradmin_tail`: passed after the empty-row source-site derivation fix.
+  - `git diff --check`: passed after finding fixes.
+  - `git diff --check -- specs/current-task.md beeradmin_tail/src/views/Pages/BatchStepExecution.vue`: passed after the empty-row source-site derivation fix.
+  - Full no-fix ESLint (`npm exec eslint -- . --max-warnings=0`): failed on pre-existing/generated files outside this change set, including `playwright-report/trace/assets/*`, template/demo components without `script lang`, and an existing unused import in `e2e/specs/recorded-operation-20260609-073734.spec.ts`.
+  - Unit tests: not run because `beeradmin_tail/package.json` does not define a unit-test script.
+
 ## Active Implementation Task: Batch Edit Step List Material-Section Styling
 
 ## Goal

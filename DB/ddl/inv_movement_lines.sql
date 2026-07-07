@@ -11,6 +11,8 @@ create table if not exists public.inv_movement_lines (
   package_id uuid,                                -- FK to mst_beer_package_category (if defined)
   batch_id uuid,                                    -- FK to mes_batches (if defined)
   lot_id uuid references public.lot(id),          -- canonical lot identity for lot-specific movement lines
+  src_equipment_id uuid,
+  dst_equipment_id uuid,
   qty numeric not null check (qty > 0),
   unit numeric,
   tax_rate numeric,
@@ -30,6 +32,12 @@ alter table public.inv_movement_lines
 alter table public.inv_movement_lines
   add column if not exists lot_id uuid;
 
+alter table public.inv_movement_lines
+  add column if not exists src_equipment_id uuid;
+
+alter table public.inv_movement_lines
+  add column if not exists dst_equipment_id uuid;
+
 do $$
 begin
   if not exists (
@@ -40,6 +48,26 @@ begin
   ) then
     alter table public.inv_movement_lines
       add constraint inv_movement_lines_lot_id_fkey foreign key (lot_id) references public.lot(id);
+  end if;
+
+  if to_regclass('public.mst_equipment') is not null and not exists (
+    select 1
+    from pg_constraint
+    where conname = 'inv_movement_lines_src_equipment_id_fkey'
+      and conrelid = 'public.inv_movement_lines'::regclass
+  ) then
+    alter table public.inv_movement_lines
+      add constraint inv_movement_lines_src_equipment_id_fkey foreign key (src_equipment_id) references public.mst_equipment(id);
+  end if;
+
+  if to_regclass('public.mst_equipment') is not null and not exists (
+    select 1
+    from pg_constraint
+    where conname = 'inv_movement_lines_dst_equipment_id_fkey'
+      and conrelid = 'public.inv_movement_lines'::regclass
+  ) then
+    alter table public.inv_movement_lines
+      add constraint inv_movement_lines_dst_equipment_id_fkey foreign key (dst_equipment_id) references public.mst_equipment(id);
   end if;
 end $$;
 
@@ -58,6 +86,14 @@ create index if not exists idx_inv_mov_lines_batch
 create index if not exists idx_inv_mov_lines_lot
   on public.inv_movement_lines (tenant_id, lot_id)
   where lot_id is not null;
+
+create index if not exists idx_inv_mov_lines_src_equipment
+  on public.inv_movement_lines (tenant_id, src_equipment_id)
+  where src_equipment_id is not null;
+
+create index if not exists idx_inv_mov_lines_dst_equipment
+  on public.inv_movement_lines (tenant_id, dst_equipment_id)
+  where dst_equipment_id is not null;
 
 -- Tenant consistency: line must match header tenant
 create or replace function public.trg_inv_lines_same_tenant()

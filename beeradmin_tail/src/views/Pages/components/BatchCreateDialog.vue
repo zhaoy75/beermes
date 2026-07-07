@@ -28,6 +28,20 @@
           <input id="batchCode" v-model.trim="form.batchCode" type="text" class="w-full h-[40px] border rounded px-3" :placeholder="t('batch.create.batchCodePlaceholder')" />
         </div>
         <div>
+          <label class="block text-sm text-gray-600 mb-1" for="scaleFactor">{{ t('batch.create.scaleFactor') }}</label>
+          <input
+            id="scaleFactor"
+            v-model.trim="form.scaleFactor"
+            type="number"
+            step="any"
+            min="0.000001"
+            class="w-full h-[40px] border rounded px-3 text-right"
+            :placeholder="t('batch.create.scaleFactorPlaceholder')"
+          />
+          <p class="mt-1 text-xs text-gray-500">{{ t('batch.create.scaleFactorHint') }}</p>
+          <p v-if="attrErrors.__scaleFactor" class="mt-1 text-xs text-red-600">{{ attrErrors.__scaleFactor }}</p>
+        </div>
+        <div>
           <label class="block text-sm text-gray-600 mb-1" for="plannedStart">{{ t('batch.create.plannedStart') }}</label>
           <AppDateTimePicker
             id="plannedStart"
@@ -229,7 +243,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   (e: 'close'): void
-  (e: 'submit', payload: { recipeId: string, batchCode: string | null, label: string | null, plannedStart: string | null, plannedEnd: string | null, manufacturingSiteId: string | null, notes: string | null, attrValues: Record<string, unknown> }): void
+  (e: 'submit', payload: { recipeId: string, batchCode: string | null, label: string | null, scaleFactor: number, plannedStart: string | null, plannedEnd: string | null, manufacturingSiteId: string | null, notes: string | null, attrValues: Record<string, unknown> }): void
 }>()
 
 const { t, locale } = useI18n()
@@ -237,6 +251,7 @@ const { t, locale } = useI18n()
 const blank = () => ({
   recipeId: '',
   batchCode: '',
+  scaleFactor: '1',
   plannedStart: '',
   plannedEnd: '',
   manufacturingSiteId: '',
@@ -265,11 +280,18 @@ watch(() => props.showRecipeSelection, (show) => {
 function submitForm() {
   if (props.loading) return
   if (!validateAttributes()) return
+  const scaleFactor = Number(form.scaleFactor || '1')
+  if (!Number.isFinite(scaleFactor) || scaleFactor <= 0) {
+    attrErrors.__scaleFactor = t('batch.create.scaleFactorInvalid')
+    return
+  }
+  delete attrErrors.__scaleFactor
 
   emit('submit', {
     recipeId: props.showRecipeSelection ? form.recipeId : '',
     batchCode: form.batchCode ? form.batchCode.trim() : null,
     label: null,
+    scaleFactor,
     plannedStart: form.plannedStart || null,
     plannedEnd: form.plannedEnd || null,
     manufacturingSiteId: form.manufacturingSiteId || null,

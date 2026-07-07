@@ -335,3 +335,36 @@ CREATE TRIGGER trg_mst_equipment_tank_enforce_owner
 BEFORE INSERT OR UPDATE ON mst_equipment_tank
 FOR EACH ROW
 EXECUTE FUNCTION mst_equipment_tank_enforce_owner();
+
+do $$
+begin
+  if to_regclass('public.inv_inventory') is not null and not exists (
+    select 1
+    from pg_constraint
+    where conname = 'inv_inventory_equipment_id_fkey'
+      and conrelid = 'public.inv_inventory'::regclass
+  ) then
+    alter table public.inv_inventory
+      add constraint inv_inventory_equipment_id_fkey foreign key (equipment_id) references public.mst_equipment(id);
+  end if;
+
+  if to_regclass('public.inv_movement_lines') is not null and not exists (
+    select 1
+    from pg_constraint
+    where conname = 'inv_movement_lines_src_equipment_id_fkey'
+      and conrelid = 'public.inv_movement_lines'::regclass
+  ) then
+    alter table public.inv_movement_lines
+      add constraint inv_movement_lines_src_equipment_id_fkey foreign key (src_equipment_id) references public.mst_equipment(id);
+  end if;
+
+  if to_regclass('public.inv_movement_lines') is not null and not exists (
+    select 1
+    from pg_constraint
+    where conname = 'inv_movement_lines_dst_equipment_id_fkey'
+      and conrelid = 'public.inv_movement_lines'::regclass
+  ) then
+    alter table public.inv_movement_lines
+      add constraint inv_movement_lines_dst_equipment_id_fkey foreign key (dst_equipment_id) references public.mst_equipment(id);
+  end if;
+end $$;

@@ -12,6 +12,7 @@ declare
   v_material_id uuid;
   v_lot_id uuid;
   v_site_id uuid;
+  v_equipment_id uuid;
   v_keyword text;
   v_include_zero boolean;
   v_rows jsonb;
@@ -27,6 +28,7 @@ begin
   v_material_id := nullif(v_filter ->> 'material_id', '')::uuid;
   v_lot_id := nullif(v_filter ->> 'lot_id', '')::uuid;
   v_site_id := nullif(v_filter ->> 'site_id', '')::uuid;
+  v_equipment_id := nullif(v_filter ->> 'equipment_id', '')::uuid;
   v_keyword := lower(nullif(btrim(v_filter ->> 'keyword'), ''));
   v_include_zero := coalesce((v_filter ->> 'include_zero')::boolean, false);
 
@@ -66,6 +68,7 @@ begin
         end
       ) as lot_id,
       mov.dest_site_id as site_id,
+      line.dst_equipment_id as equipment_id,
       line.uom_id,
       line.qty as delta_qty
     from public.inv_movement_lines line
@@ -88,6 +91,7 @@ begin
         end
       ) as lot_id,
       mov.src_site_id as site_id,
+      line.src_equipment_id as equipment_id,
       line.uom_id,
       -line.qty as delta_qty
     from public.inv_movement_lines line
@@ -102,6 +106,7 @@ begin
     select
       md.lot_id,
       md.site_id,
+      md.equipment_id,
       md.uom_id,
       round(sum(md.delta_qty), 6) as qty
     from movement_deltas md
@@ -115,7 +120,7 @@ begin
     where md.lot_id is not null
       and md.site_id is not null
       and coalesce((site_type.spec ->> 'inventory_count_flg')::boolean, true) = true
-    group by md.lot_id, md.site_id, md.uom_id
+    group by md.lot_id, md.site_id, md.equipment_id, md.uom_id
     having v_include_zero or round(sum(md.delta_qty), 6) > 0
   ),
   filtered as (
@@ -125,6 +130,9 @@ begin
       lot.status as lot_status,
       b.site_id,
       site.name as site_name,
+      b.equipment_id,
+      equipment.equipment_code,
+      equipment.name_i18n as equipment_name_i18n,
       mat.id as material_id,
       mat.material_code,
       mat.material_name,
@@ -151,11 +159,15 @@ begin
     left join public.mst_sites site
       on site.tenant_id = v_tenant
      and site.id = b.site_id
+    left join public.mst_equipment equipment
+      on equipment.tenant_id = v_tenant
+     and equipment.id = b.equipment_id
     left join public.mst_uom uom
       on uom.id = b.uom_id
     where (v_material_id is null or mat.id = v_material_id)
       and (v_lot_id is null or b.lot_id = v_lot_id)
       and (v_site_id is null or b.site_id = v_site_id)
+      and (v_equipment_id is null or b.equipment_id = v_equipment_id)
       and (
         (v_material_type_id is null and v_material_type_root_code is null)
         or mat.material_type_id in (select type_id from type_tree)
@@ -173,6 +185,9 @@ begin
     'lot_status', lot_status,
     'site_id', site_id,
     'site_name', site_name,
+    'equipment_id', equipment_id,
+    'equipment_code', equipment_code,
+    'equipment_name_i18n', equipment_name_i18n,
     'material_id', material_id,
     'material_code', material_code,
     'material_name', material_name,
@@ -185,7 +200,7 @@ begin
     'uom_code', uom_code,
     'uom_name', uom_name,
     'lot_meta', lot_meta
-  ) order by material_name, material_code, site_name, lot_no, lot_id), '[]'::jsonb)
+  ) order by material_name, material_code, site_name, equipment_code, lot_no, lot_id), '[]'::jsonb)
     into v_rows
   from filtered;
 
@@ -193,7 +208,7 @@ begin
 end;
 $$;
 
-comment on function public.inventory_lot_balance_search(jsonb) is '{"version":2}';
+comment on function public.inventory_lot_balance_search(jsonb) is '{"version":3}';
 
 create or replace function public.inventory_movement_ledger_get(p_filter jsonb default '{}'::jsonb)
 returns jsonb
@@ -209,6 +224,7 @@ declare
   v_material_id uuid;
   v_lot_id uuid;
   v_site_id uuid;
+  v_equipment_id uuid;
   v_start_date date;
   v_end_date date;
   v_start_at timestamptz;
@@ -226,6 +242,7 @@ begin
   v_material_id := nullif(v_filter ->> 'material_id', '')::uuid;
   v_lot_id := nullif(v_filter ->> 'lot_id', '')::uuid;
   v_site_id := nullif(v_filter ->> 'site_id', '')::uuid;
+  v_equipment_id := nullif(v_filter ->> 'equipment_id', '')::uuid;
   v_start_date := nullif(v_filter ->> 'start_date', '')::date;
   v_end_date := nullif(v_filter ->> 'end_date', '')::date;
 
@@ -272,8 +289,14 @@ begin
       (mov.movement_at at time zone 'Asia/Tokyo')::date as business_date,
       mov.src_site_id,
       src_site.name as src_site_name,
+      line.src_equipment_id,
+      src_equipment.equipment_code as src_equipment_code,
+      src_equipment.name_i18n as src_equipment_name_i18n,
       mov.dest_site_id,
       dest_site.name as dest_site_name,
+      line.dst_equipment_id,
+      dst_equipment.equipment_code as dst_equipment_code,
+      dst_equipment.name_i18n as dst_equipment_name_i18n,
       mov.reason,
       mov.notes as movement_notes,
       mov.meta as movement_meta,
@@ -312,9 +335,15 @@ begin
     left join public.mst_sites src_site
       on src_site.tenant_id = v_tenant
      and src_site.id = mov.src_site_id
+    left join public.mst_equipment src_equipment
+      on src_equipment.tenant_id = v_tenant
+     and src_equipment.id = line.src_equipment_id
     left join public.mst_sites dest_site
       on dest_site.tenant_id = v_tenant
      and dest_site.id = mov.dest_site_id
+    left join public.mst_equipment dst_equipment
+      on dst_equipment.tenant_id = v_tenant
+     and dst_equipment.id = line.dst_equipment_id
     left join public.mst_uom uom
       on uom.id = line.uom_id
     where line.tenant_id = v_tenant
@@ -360,6 +389,11 @@ begin
         or bl.src_site_id = v_site_id
         or bl.dest_site_id = v_site_id
       )
+      and (
+        v_equipment_id is null
+        or bl.src_equipment_id = v_equipment_id
+        or bl.dst_equipment_id = v_equipment_id
+      )
   ),
   ledger as (
     select
@@ -380,8 +414,14 @@ begin
     'business_date', business_date,
     'src_site_id', src_site_id,
     'src_site_name', src_site_name,
+    'src_equipment_id', src_equipment_id,
+    'src_equipment_code', src_equipment_code,
+    'src_equipment_name_i18n', src_equipment_name_i18n,
     'dest_site_id', dest_site_id,
     'dest_site_name', dest_site_name,
+    'dst_equipment_id', dst_equipment_id,
+    'dst_equipment_code', dst_equipment_code,
+    'dst_equipment_name_i18n', dst_equipment_name_i18n,
     'reason', reason,
     'movement_notes', movement_notes,
     'movement_meta', movement_meta,
@@ -412,7 +452,7 @@ begin
 end;
 $$;
 
-comment on function public.inventory_movement_ledger_get(jsonb) is '{"version":2}';
+comment on function public.inventory_movement_ledger_get(jsonb) is '{"version":3}';
 
 revoke execute on function public.inventory_lot_balance_search(jsonb) from public, anon;
 revoke execute on function public.inventory_movement_ledger_get(jsonb) from public, anon;

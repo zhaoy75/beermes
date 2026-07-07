@@ -28,6 +28,7 @@ declare
   v_patch_source_site_text text;
   v_patch_source_site_id uuid;
   v_source_site_id uuid;
+  v_equipment_source_site_id uuid;
   v_source_site_text text;
   v_existing_movement_id uuid;
   v_existing_movement_site_id uuid;
@@ -47,6 +48,7 @@ declare
   v_current_material_id uuid;
   v_current_lot_id uuid;
   v_current_actual_id uuid;
+  v_current_source_equipment_id uuid;
   v_remaining_qty numeric;
   v_explicit_lot_no text;
   v_explicit_lot_site_id uuid;
@@ -220,6 +222,7 @@ begin
         jsonb_build_object(
           'material_id', l.material_id,
           'lot_id', nullif(l.meta ->> 'lot_id', '')::uuid,
+          'source_equipment_id', l.src_equipment_id,
           'qty', l.qty,
           'uom_id', l.uom_id,
           'batch_material_actual_id', nullif(l.meta ->> 'batch_material_actual_id', '')::uuid,
@@ -256,6 +259,63 @@ begin
       nullif(btrim(coalesce(v_batch_meta ->> 'dest_site_id', '')), '')::uuid,
       nullif(btrim(coalesce(v_batch_meta ->> 'movement_site_id', '')), '')::uuid
     );
+
+    if v_source_site_id is null then
+      if exists (
+        select 1
+        from mes.batch_material_actual a
+        left join public.mst_equipment e
+          on e.tenant_id = v_tenant
+         and e.id = nullif(btrim(coalesce(a.snapshot_json ->> 'source_equipment_id', '')), '')::uuid
+        where a.tenant_id = v_tenant
+          and a.batch_step_id = p_batch_step_id
+          and a.actual_qty > 0
+          and nullif(btrim(coalesce(a.snapshot_json ->> 'source_equipment_id', '')), '') is not null
+          and (
+            e.id is null
+            or e.site_id is null
+            or coalesce(e.is_active, true) <> true
+          )
+      ) then
+        raise exception 'BSBC028: source equipment is invalid or does not belong to the source site';
+      end if;
+
+      if exists (
+        select 1
+        from (
+          select e.site_id
+          from mes.batch_material_actual a
+          join public.mst_equipment e
+            on e.tenant_id = v_tenant
+           and e.id = nullif(btrim(coalesce(a.snapshot_json ->> 'source_equipment_id', '')), '')::uuid
+          where a.tenant_id = v_tenant
+            and a.batch_step_id = p_batch_step_id
+            and a.actual_qty > 0
+            and nullif(btrim(coalesce(a.snapshot_json ->> 'source_equipment_id', '')), '') is not null
+          group by e.site_id
+          having e.site_id is not null
+          offset 1
+        ) multiple_source_equipment_sites
+      ) then
+        raise exception 'BSBC029: source equipment rows contain multiple source sites';
+      end if;
+
+      select e.site_id
+        into v_equipment_source_site_id
+      from mes.batch_material_actual a
+      join public.mst_equipment e
+        on e.tenant_id = v_tenant
+       and e.id = nullif(btrim(coalesce(a.snapshot_json ->> 'source_equipment_id', '')), '')::uuid
+      where a.tenant_id = v_tenant
+        and a.batch_step_id = p_batch_step_id
+        and a.actual_qty > 0
+        and nullif(btrim(coalesce(a.snapshot_json ->> 'source_equipment_id', '')), '') is not null
+        and e.site_id is not null
+      group by e.site_id
+      limit 1;
+
+      v_source_site_id := v_equipment_source_site_id;
+    end if;
 
     if v_source_site_id is null then
       raise exception 'BSBC011: source site could not be resolved from batch metadata';
@@ -305,14 +365,16 @@ begin
       v_current_material_id,
       v_current_lot_id,
       v_current_actual_qty,
-      v_current_uom_id
+      v_current_uom_id,
+      v_current_source_equipment_id
     in
       select
         a.id,
         a.material_id,
         a.lot_id,
         a.actual_qty,
-        a.uom_id
+        a.uom_id,
+        nullif(btrim(coalesce(a.snapshot_json ->> 'source_equipment_id', '')), '')::uuid
       from mes.batch_material_actual a
       where a.tenant_id = v_tenant
         and a.batch_step_id = p_batch_step_id
@@ -323,6 +385,19 @@ begin
 
       if v_current_uom_id is null then
         raise exception 'BSBC012: actual material row % is missing uom_id', v_current_actual_id;
+      end if;
+
+      if v_current_source_equipment_id is not null then
+        perform 1
+        from public.mst_equipment e
+        where e.tenant_id = v_tenant
+          and e.id = v_current_source_equipment_id
+          and e.site_id = v_source_site_id
+          and coalesce(e.is_active, true) = true;
+
+        if not found then
+          raise exception 'BSBC028: source equipment is invalid or does not belong to the source site';
+        end if;
       end if;
 
       if v_current_lot_id is not null then
@@ -388,6 +463,7 @@ begin
         from public.inv_inventory i
         where i.tenant_id = v_tenant
           and i.site_id = v_source_site_id
+          and i.equipment_id is not distinct from v_current_source_equipment_id
           and i.lot_id = v_current_lot_id
           and i.uom_id = v_current_uom_id
         for update;
@@ -406,6 +482,7 @@ begin
           material_id,
           batch_id,
           lot_id,
+          src_equipment_id,
           qty,
           uom_id,
           meta
@@ -416,11 +493,13 @@ begin
           v_current_material_id,
           v_batch_id,
           v_current_lot_id,
+          v_current_source_equipment_id,
           v_current_actual_qty,
           v_current_uom_id,
           jsonb_build_object(
             'source', 'batch_step_backflush',
             'lot_id', v_current_lot_id,
+            'source_equipment_id', v_current_source_equipment_id,
             'batch_material_actual_id', v_current_actual_id,
             'allocation_mode', 'explicit_lot'
           )
@@ -454,6 +533,7 @@ begin
           'lot_id', v_current_lot_id,
           'qty', v_current_actual_qty,
           'uom_id', v_current_uom_id,
+          'source_equipment_id', v_current_source_equipment_id,
           'batch_material_actual_id', v_current_actual_id,
           'allocation_mode', 'explicit_lot'
         ));
@@ -498,8 +578,9 @@ begin
             i.qty
           from public.lot l
           join public.inv_inventory i
-            on i.tenant_id = l.tenant_id
+           on i.tenant_id = l.tenant_id
            and i.site_id = v_source_site_id
+           and i.equipment_id is not distinct from v_current_source_equipment_id
            and i.lot_id = l.id
            and i.uom_id = v_current_uom_id
           where l.tenant_id = v_tenant
@@ -521,6 +602,7 @@ begin
             material_id,
             batch_id,
             lot_id,
+            src_equipment_id,
             qty,
             uom_id,
             meta
@@ -531,11 +613,13 @@ begin
             v_current_material_id,
             v_batch_id,
             v_candidate_lot_id,
+            v_current_source_equipment_id,
             v_candidate_take_qty,
             v_current_uom_id,
             jsonb_build_object(
               'source', 'batch_step_backflush',
               'lot_id', v_candidate_lot_id,
+              'source_equipment_id', v_current_source_equipment_id,
               'batch_material_actual_id', v_current_actual_id,
               'allocation_mode', 'fifo_auto'
             )
@@ -570,6 +654,7 @@ begin
             'lot_id', v_candidate_lot_id,
             'qty', v_candidate_take_qty,
             'uom_id', v_current_uom_id,
+            'source_equipment_id', v_current_source_equipment_id,
             'batch_material_actual_id', v_current_actual_id,
             'allocation_mode', 'fifo_auto'
           ));
@@ -640,4 +725,4 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":4}';
+comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":7}';

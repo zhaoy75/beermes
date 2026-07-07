@@ -15,6 +15,7 @@ declare
   v_process_version integer;
   v_notes text;
   v_allow_draft boolean;
+  v_scale_factor numeric := 1;
   v_recipe_code text;
   v_recipe_name text;
   v_selected_version_id uuid;
@@ -44,6 +45,9 @@ declare
   v_step_data_capture_template_codes jsonb;
   v_step_data_capture_templates jsonb;
   v_unresolved_data_capture_template_codes jsonb;
+  v_step_material_inputs_scaled jsonb;
+  v_step_material_requirements_scaled jsonb;
+  v_step_material_outputs_scaled jsonb;
   v_step_planned_params jsonb;
   v_step_snapshot_json jsonb;
   v_step_count integer := 0;
@@ -57,6 +61,7 @@ declare
   v_material_role text;
   v_uom_code text;
   v_uom_id uuid;
+  v_recipe_qty numeric;
   v_planned_qty numeric;
   v_exists_in_steps boolean;
 begin
@@ -85,6 +90,7 @@ begin
   end;
   v_notes := nullif(v_doc ->> 'notes', '');
   v_allow_draft := lower(coalesce(v_doc ->> 'allow_draft', 'false')) = 'true';
+  v_scale_factor := coalesce(nullif(btrim(coalesce(v_doc ->> 'scale_factor', '')), '')::numeric, 1);
 
   if v_recipe_id is null then
     raise exception 'CBTR002: recipe_id is required or invalid';
@@ -92,6 +98,10 @@ begin
 
   if v_batch_code is null then
     raise exception 'CBTR003: batch_code is required';
+  end if;
+
+  if v_scale_factor <= 0 then
+    raise exception 'CBTR027: scale_factor must be greater than 0';
   end if;
 
   select
@@ -302,6 +312,7 @@ begin
     status,
     notes,
     product_name,
+    scale_factor,
     released_reference_json
   )
   values (
@@ -315,6 +326,7 @@ begin
     'planned',
     v_batch_note,
     v_product_name,
+    v_scale_factor,
     coalesce(v_resolved_reference, '{}'::jsonb) || jsonb_build_object(
       'mes_recipe_id', v_recipe_id,
       'recipe_code', v_recipe_code,
@@ -325,6 +337,7 @@ begin
       'batch_template_key', v_batch_template_key,
       'batch_template_code', nullif(btrim(coalesce(v_batch_template_spec ->> 'template_code', '')), ''),
       'batch_template_version', v_batch_template_spec -> 'template_version',
+      'scale_factor', v_scale_factor,
       'released_at', now(),
       'released_by_function', 'public.create_batch_from_recipe_tree_release',
       'process_tree_summary', v_process_tree_summary
@@ -495,13 +508,75 @@ begin
       select * from legacy_templates
     ) resolved_templates;
 
+    select coalesce(jsonb_agg(
+      case
+        when nullif(btrim(coalesce(input_row.value ->> 'qty', '')), '') is null then input_row.value
+        else input_row.value || jsonb_build_object(
+          'qty', (input_row.value ->> 'qty')::numeric * v_scale_factor,
+          'recipe_qty', (input_row.value ->> 'qty')::numeric,
+          'scale_factor', v_scale_factor
+        )
+      end
+      order by input_row.ord
+    ), '[]'::jsonb)
+      into v_step_material_inputs_scaled
+    from jsonb_array_elements(
+      case
+        when jsonb_typeof(v_node -> 'material_inputs') = 'array'
+          then v_node -> 'material_inputs'
+        else '[]'::jsonb
+      end
+    ) with ordinality as input_row(value, ord);
+
+    select coalesce(jsonb_agg(
+      case
+        when nullif(btrim(coalesce(req_row.value ->> 'qty', '')), '') is null then req_row.value
+        else req_row.value || jsonb_build_object(
+          'qty', (req_row.value ->> 'qty')::numeric * v_scale_factor,
+          'recipe_qty', (req_row.value ->> 'qty')::numeric,
+          'scale_factor', v_scale_factor
+        )
+      end
+      order by req_row.ord
+    ), '[]'::jsonb)
+      into v_step_material_requirements_scaled
+    from jsonb_array_elements(
+      case
+        when jsonb_typeof(v_node -> 'material_requirements') = 'array'
+          then v_node -> 'material_requirements'
+        else '[]'::jsonb
+      end
+    ) with ordinality as req_row(value, ord);
+
+    select coalesce(jsonb_agg(
+      case
+        when nullif(btrim(coalesce(output_row.value ->> 'qty', output_row.value ->> 'planned_qty', '')), '') is null then output_row.value
+        else output_row.value || jsonb_build_object(
+          'qty', nullif(btrim(coalesce(output_row.value ->> 'qty', output_row.value ->> 'planned_qty', '')), '')::numeric * v_scale_factor,
+          'planned_qty', nullif(btrim(coalesce(output_row.value ->> 'planned_qty', output_row.value ->> 'qty', '')), '')::numeric * v_scale_factor,
+          'recipe_qty', nullif(btrim(coalesce(output_row.value ->> 'planned_qty', output_row.value ->> 'qty', '')), '')::numeric,
+          'scale_factor', v_scale_factor
+        )
+      end
+      order by output_row.ord
+    ), '[]'::jsonb)
+      into v_step_material_outputs_scaled
+    from jsonb_array_elements(
+      case
+        when jsonb_typeof(v_node -> 'material_outputs') = 'array'
+          then v_node -> 'material_outputs'
+        else '[]'::jsonb
+      end
+    ) with ordinality as output_row(value, ord);
+
     v_step_planned_params := jsonb_strip_nulls(jsonb_build_object(
       'node_id', nullif(btrim(coalesce(v_node ->> 'node_id', '')), ''),
       'step_type', nullif(btrim(coalesce(v_node ->> 'step_type', v_node ->> 'node_type', '')), ''),
       'instructions', nullif(btrim(coalesce(v_node ->> 'instructions', '')), ''),
       'parameters', coalesce(v_node -> 'parameters', '[]'::jsonb),
-      'material_requirements', coalesce(v_node -> 'material_requirements', '[]'::jsonb),
-      'material_outputs', coalesce(v_node -> 'material_outputs', '[]'::jsonb),
+      'material_requirements', v_step_material_requirements_scaled,
+      'material_inputs', v_step_material_inputs_scaled,
+      'material_outputs', v_step_material_outputs_scaled,
       'equipment_requirements', coalesce(v_node -> 'equipment_requirements', '[]'::jsonb),
       'data_capture_template_codes', case
         when jsonb_array_length(coalesce(v_step_data_capture_template_codes, '[]'::jsonb)) > 0
@@ -519,6 +594,9 @@ begin
 
     v_step_snapshot_json := v_node || jsonb_strip_nulls(jsonb_build_object(
       'hierarchy', v_hierarchy,
+      'material_requirements', v_step_material_requirements_scaled,
+      'material_inputs', v_step_material_inputs_scaled,
+      'material_outputs', v_step_material_outputs_scaled,
       'data_capture_template_codes', case
         when jsonb_array_length(coalesce(v_step_data_capture_template_codes, '[]'::jsonb)) > 0
           then v_step_data_capture_template_codes
@@ -577,18 +655,14 @@ begin
         (
           select jsonb_agg(req.value order by req.ord)
           from jsonb_array_elements(
-            case
-              when jsonb_typeof(v_node -> 'material_requirements') = 'array'
-                then v_node -> 'material_requirements'
-              else '[]'::jsonb
-            end
+            v_step_material_requirements_scaled
           ) with ordinality as req(value, ord)
           where nullif(btrim(coalesce(req.value ->> 'material_type_code', req.value ->> 'material_type', '')), '') is not null
             and coalesce(req.value -> 'execution' ->> 'action_type', 'consume') <> 'produce'
         ),
         case
-          when jsonb_typeof(v_node -> 'material_inputs') = 'array'
-            then v_node -> 'material_inputs'
+          when jsonb_array_length(v_step_material_inputs_scaled) > 0
+            then v_step_material_inputs_scaled
           else '[]'::jsonb
         end
       ))
@@ -612,6 +686,7 @@ begin
       v_material_type_id := null;
       v_material_identity_json := '{}'::jsonb;
       v_uom_code := nullif(btrim(coalesce(v_material ->> 'uom_code', '')), '');
+      v_recipe_qty := coalesce((v_material ->> 'recipe_qty')::numeric, (v_material ->> 'qty')::numeric, 0);
       v_planned_qty := coalesce((v_material ->> 'qty')::numeric, 0);
 
       if v_material_type_code is null then
@@ -716,7 +791,11 @@ begin
         v_material_type_id,
         v_planned_qty,
         v_uom_id,
-        v_material || v_material_identity_json,
+        v_material || v_material_identity_json || jsonb_build_object(
+          'scale_factor', v_scale_factor,
+          'recipe_qty', v_recipe_qty,
+          'scaled_qty', v_planned_qty
+        ),
         jsonb_build_object(
           'source', case
             when nullif(btrim(coalesce(v_material ->> 'requirement_code', '')), '') is null
@@ -728,7 +807,11 @@ begin
           'step_code', v_step_code,
           'step_no', v_step_no,
           'hierarchy', v_hierarchy
-        ) || v_material || v_material_identity_json
+        ) || v_material || v_material_identity_json || jsonb_build_object(
+          'scale_factor', v_scale_factor,
+          'recipe_qty', v_recipe_qty,
+          'scaled_qty', v_planned_qty
+        )
       );
     end loop;
   end loop;
@@ -752,7 +835,8 @@ begin
     v_material_identity_json := '{}'::jsonb;
     v_material_role := nullif(btrim(coalesce(v_material ->> 'material_role', '')), '');
     v_uom_code := nullif(btrim(coalesce(v_material ->> 'uom_code', '')), '');
-    v_planned_qty := coalesce((v_material ->> 'qty')::numeric, 0);
+    v_recipe_qty := coalesce((v_material ->> 'qty')::numeric, 0);
+    v_planned_qty := v_recipe_qty * v_scale_factor;
 
     if v_material_type_code is null or v_uom_code is null then
       continue;
@@ -892,8 +976,16 @@ begin
       v_material_type_id,
       v_planned_qty,
       v_uom_id,
-      v_material || v_material_identity_json,
-      jsonb_build_object('source', 'materials.required_or_optional') || v_material || v_material_identity_json
+      v_material || v_material_identity_json || jsonb_build_object(
+        'scale_factor', v_scale_factor,
+        'recipe_qty', v_recipe_qty,
+        'scaled_qty', v_planned_qty
+      ),
+      jsonb_build_object('source', 'materials.required_or_optional') || v_material || v_material_identity_json || jsonb_build_object(
+        'scale_factor', v_scale_factor,
+        'recipe_qty', v_recipe_qty,
+        'scaled_qty', v_planned_qty
+      )
     );
   end loop;
 
@@ -951,6 +1043,7 @@ begin
         'version_no', v_selected_version_no,
         'version_label', v_selected_version_label,
         'tree_release', true,
+        'scale_factor', v_scale_factor,
         'step_count', v_step_count
       )
     ));
@@ -971,4 +1064,4 @@ end;
 $$;
 revoke execute on function public.create_batch_from_recipe_tree_release(jsonb) from public, anon;
 grant execute on function public.create_batch_from_recipe_tree_release(jsonb) to authenticated, service_role;
-comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":6}';
+comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":7}';

@@ -24,12 +24,28 @@
 - Classifies each movement as:
   - rollback target
   - already reversed/voided
+  - preserved posted movement
   - unsupported blocker
 - `PACKAGE_UNPACK` is an unsupported blocker until an unpack rollback RPC exists.
+- Posted `production_issue` movements from `meta.source = batch_step_backflush` are preserved posted material issues:
+  - they are not rollback targets
+  - they are not blockers
+  - the original raw-material inventory consumption remains posted
+  - the batch can still be cancelled/archived
+- Ordinary movements are rollback targets only when they satisfy `product_move_rollback`'s source lot-edge contract.
+- Ordinary movements must also have an explicit supported product movement intent:
+  - `INTERNAL_TRANSFER`
+  - `SHIP_DOMESTIC`
+  - `SHIP_EXPORT`
+  - `RETURN_FROM_CUSTOMER`
+  - `LOSS`
+  - `DISPOSE`
+- Related live movements without a supported rollback RPC or without required rollback graph data are returned as unsupported blockers instead of being passed to a rollback RPC.
 - Returns:
   - `action`: `delete`, `rollback_and_void`, `archive_only`, or `already_archived`
   - `plan_hash`
   - `rollback_plan`
+  - `preserved_movements`
   - `affected_tax_reports`
   - `blockers`
   - history counts
@@ -45,12 +61,14 @@
   - ordinary product movements first via `product_move_rollback`
   - filling movements via `product_filling_rollback`
   - produce movements last via `product_produce_rollback`
+- Preserved posted material issue movements are not passed to any rollback RPC and are left live.
 - After successful rollback, sets:
   - `mes_batches.archived_at`
   - `mes_batches.archived_by`
   - `mes_batches.archive_reason`
   - `mes_batches.meta.batch_cancellation`
 - `meta.batch_cancellation` stores the plan hash, reason, rollback movement ids, affected tax reports, and tax-report notification payload.
+- `meta.batch_cancellation` also stores preserved movement details so the cancellation audit shows which inventory impacts were intentionally kept.
 
 ## Transaction Scope
 - A single RPC call runs in one PostgreSQL transaction.
@@ -71,3 +89,4 @@
 - `BAD006`: expected plan hash is required for history-bearing cancellation.
 - `plan_changed`: preview must be refreshed.
 - `blocked`: unsupported or unsafe related movement prevents cancellation.
+- `preserved_movements`: non-blocking posted movements kept as-is during cancellation.

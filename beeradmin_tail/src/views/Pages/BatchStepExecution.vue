@@ -118,10 +118,10 @@
                 <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepEndedAt') }}</label>
                 <AppDateTimePicker v-model="stepForm.ended_at" mode="datetime" class="h-[36px] w-full rounded border px-2.5 text-sm" />
               </div>
-              <div v-if="hasBackflushPlannedMaterials">
-                <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.backflushSourceSite') }}</label>
+              <div v-if="showMaterialSourceSiteSelector">
+                <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.materialSourceSite') }}</label>
                 <select v-model="stepForm.backflush_source_site_id" class="h-[36px] w-full rounded border bg-white px-2.5 text-sm">
-                  <option value="">{{ t('batch.edit.backflushSourceSitePlaceholder') }}</option>
+                  <option value="">{{ t('batch.edit.materialSourceSitePlaceholder') }}</option>
                   <option v-for="site in backflushSiteOptions" :key="site.value" :value="site.value">
                     {{ site.label }}
                   </option>
@@ -1491,6 +1491,10 @@ const hasBackflushPlannedMaterials = computed(() =>
   plannedMaterials.value.some((row) => plannedMaterialConsumptionMode(row) === 'backflush'),
 )
 
+const showMaterialSourceSiteSelector = computed(() =>
+  plannedMaterials.value.length > 0 || actualMaterialForms.value.some((row) => !isActualMaterialRowEmpty(row)),
+)
+
 const stepStatusOptions = computed(() => [
   { value: 'open', label: t('batch.edit.stepStatusOptions.open') },
   { value: 'ready', label: t('batch.edit.stepStatusOptions.ready') },
@@ -2331,6 +2335,10 @@ async function checkActualMaterialInventory(row: ActualMaterialFormRow) {
     actualMaterialsState.error = t('batch.edit.stepInventoryCheckQtyRequired')
     return
   }
+  if (!sourceSiteId) {
+    actualMaterialsState.error = t('batch.edit.materialSourceSiteRequired')
+    return
+  }
 
   try {
     actualMaterialsState.saving = true
@@ -2454,6 +2462,9 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
     const rows = actualMaterialForms.value.filter((row) => !isActualMaterialRowEmpty(row))
     const sourceSiteId = selectedBackflushSourceSiteId(rows)
     validateActualMaterialRows(rows)
+    if (rows.length > 0 && !sourceSiteId) {
+      throw new Error(t('batch.edit.materialSourceSiteRequired'))
+    }
     await assertActualMaterialLotChronology(rows)
     await assertActualMaterialInventoryAvailability(rows, sourceSiteId)
     await ensureCurrentUser()

@@ -1,5 +1,89 @@
 # Current Task
 
+## Active Implementation Task: Batch Create Scale Factor Placement
+
+## Goal
+- Move the Batch Create modal's `スケール係数` field directly under the recipe selection area.
+
+## Scope
+- Update this spec and existing Batch List UI docs before changing Vue source.
+- Change only the Batch Create modal field order.
+- When recipe selection is visible, show `スケール係数` immediately after `レシピ`.
+- Keep scale factor validation, default value, payload, and backend behavior unchanged.
+
+## Non-Goals
+- Do not change batch creation RPCs or data model.
+- Do not change scale-factor labels or validation rules.
+- Do not redesign the whole modal.
+
+## Affected Files
+- `specs/current-task.md`
+- `docs/UI/batchlist.md`
+- `beeradmin_tail/src/views/Pages/components/BatchCreateDialog.vue`
+
+## Validation Plan
+- Run focused ESLint for `BatchCreateDialog.vue`.
+- Run frontend type-check if the template change needs it.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- Pending implementation.
+
+## Active Implementation Task: Batch Delete Preserves Backflush Material Issues
+
+## Goal
+- Allow batch cancellation to proceed when the only unsupported related movement is a posted material backflush issue (`RMISS-*` / `production_issue` / `meta.source = batch_step_backflush`) by preserving that inventory impact instead of rolling it back.
+
+## Scope
+- Update this spec and existing batch cancellation docs before changing SQL.
+- Keep `public.product_move_rollback` limited to explicit supported product movement intents.
+- Classify live `batch_step_backflush` material issue movements as preserved movements, not rollback targets and not blockers.
+- Return preserved movement details in `batch_delete_rollback_preview` so the UI can tell the operator that inventory consumption remains posted.
+- Keep unsupported non-backflush movements as blockers.
+- Avoid tax-impact notifications for preserved-only archive cancellation because no movement is voided and live tax/inventory data is not changed by the cancellation.
+
+## Non-Goals
+- Do not add true rollback support for batch-step backflush issue movements in this slice.
+- Do not change stock quantities for preserved RMISS movements.
+- Do not add rollback support for batch-step intermediate receipts, unpacking, or other unsupported movement families.
+- Do not bypass existing rollback RPC validation.
+
+## Affected Files
+- `specs/current-task.md`
+- `docs/db/function/public.batch_delete_rollback.md`
+- `docs/UI/batchlist.md`
+- `specs/batch-delete-rollback-grand-design.md`
+- `DB/function/86_public._batch_delete_rollback_plan.sql`
+- `DB/function/88_public.batch_delete_rollback_execute.sql`
+- `beeradmin_tail/src/views/Pages/components/BatchDeleteDialog.vue`
+- `beeradmin_tail/src/views/Pages/BatchList.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+## Validation Plan
+- Run SQL text checks for the changed function.
+- Parse locale JSON files.
+- Run focused ESLint for changed Vue files.
+- Run frontend type-check if the focused Vue/type changes require it.
+- Run `git diff --check` for touched files.
+- If a local database is available later, verify preview/execute returns `can_execute = true` for a batch with only preserved `RMISS-*` material issue movement and does not call `product_move_rollback`.
+
+## Final Decisions
+- `public._batch_delete_rollback_plan` now classifies live `production_issue` movements with `meta.source = batch_step_backflush` as `preserved_movements` with `preserve_reason = posted_backflush_material_issue`.
+- Preserved RMISS/backflush material issue movements are not added to `rollback_plan`, are not added to `blockers`, and are not passed to `product_move_rollback`.
+- Preserved movements keep their posted inventory consumption; batch cancellation archives/cancels the batch only.
+- Unknown non-backflush movements remain blockers.
+- `affected_tax_reports` is now calculated from rollback targets, so preserved-only cancellation does not report tax impact when no movement is voided.
+- `public.batch_delete_rollback_execute` stores preserved movement details in `mes_batches.meta.batch_cancellation`.
+- Batch Delete confirmation shows preserved posted movements in a dedicated warning section.
+- Validations run:
+  - Locale JSON parse for `ja.json` and `en.json`: passed.
+  - SQL text search confirmed preserved movement classification, preserve reason, and function comment versions.
+  - `git diff --check` for touched files: passed.
+  - Focused ESLint for `BatchDeleteDialog.vue` and `BatchList.vue`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+- Local DB execution was not run in this environment.
+
 ## Active Implementation Task: Process Step Material Inventory Grand Design Implementation
 
 ## Goal
@@ -58,6 +142,7 @@
 - Actual material rows expose a source equipment/tank selector; blank means ordinary site stock.
 - Actual material save payload includes the selected source site so existing batches without persisted source-site meta can still validate against the UI-selected site.
 - UI source-site derivation from source equipment only considers material actual rows that will be saved, so an empty equipment-only row cannot affect inventory checks or RPC payloads.
+- Process Step Execution shows a material source-site selector whenever material actual rows can be saved, not only for backflush completion, and blocks inventory checks/saves before `BSSMA018` when the source site is unresolved.
 - Server-side actual material save validates positive quantities, planned material type compatibility for both planned and extra rows, source site/equipment compatibility, lot stock, and inventory availability.
 - When only source equipment is provided, actual save and backflush derive the source site from the selected active equipment.
 - Backflush consumes from the selected `source_equipment_id` when present; otherwise it consumes site-level inventory rows where `equipment_id is null`.

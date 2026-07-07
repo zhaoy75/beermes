@@ -17,6 +17,7 @@ declare
   v_count int := 0;
   v_rollback_plan jsonb := '[]'::jsonb;
   v_already_reversed jsonb := '[]'::jsonb;
+  v_preserved_movements jsonb := '[]'::jsonb;
   v_unsupported_movements jsonb := '[]'::jsonb;
   v_blockers jsonb := '[]'::jsonb;
   v_affected_tax_reports jsonb := '[]'::jsonb;
@@ -91,6 +92,7 @@ begin
     select distinct
       m.id,
       m.doc_no,
+      m.doc_type,
       m.status,
       coalesce(m.meta ->> 'movement_intent', '') as movement_intent,
       m.meta,
@@ -100,6 +102,24 @@ begin
     join public.inv_movements m
       on m.tenant_id = v_tenant
      and m.id = r.movement_id
+  ),
+  supported_product_move_intents as (
+    select unnest(array[
+      'INTERNAL_TRANSFER',
+      'SHIP_DOMESTIC',
+      'SHIP_EXPORT',
+      'RETURN_FROM_CUSTOMER',
+      'LOSS',
+      'DISPOSE'
+    ]) as movement_intent
+  ),
+  preserved_movement_candidates as (
+    select rm.*
+    from related_movements rm
+    where rm.status <> 'void'
+      and nullif(rm.meta ->> 'reversed_by_movement_id', '') is null
+      and rm.doc_type::text = 'production_issue'
+      and rm.meta ->> 'source' = 'batch_step_backflush'
   ),
   rollback_candidates as (
     select
@@ -123,6 +143,55 @@ begin
         'PRODUCT_MOVE_ROLLBACK'
       )
       and rm.movement_intent <> 'PACKAGE_UNPACK'
+      and not (
+        rm.doc_type::text = 'production_issue'
+        and rm.meta ->> 'source' = 'batch_step_backflush'
+      )
+      and (
+        (
+          rm.movement_intent = 'BREW_PRODUCE'
+          and exists (
+            select 1
+            from public.lot_edge e
+            where e.tenant_id = v_tenant
+              and e.movement_id = rm.id
+              and e.edge_type = 'PRODUCE'::public.lot_edge_type
+              and e.from_lot_id is null
+              and e.to_lot_id is not null
+          )
+        )
+        or (
+          rm.movement_intent = 'PACKAGE_FILL'
+          and exists (
+            select 1
+            from public.lot_edge e
+            where e.tenant_id = v_tenant
+              and e.movement_id = rm.id
+              and e.edge_type = 'SPLIT'::public.lot_edge_type
+              and e.from_lot_id is not null
+              and e.to_lot_id is not null
+          )
+        )
+        or (
+          rm.movement_intent in (
+            select movement_intent
+            from supported_product_move_intents
+          )
+          and exists (
+            select 1
+            from public.lot_edge e
+            where e.tenant_id = v_tenant
+              and e.movement_id = rm.id
+              and e.from_lot_id is not null
+              and e.edge_type in (
+                'MOVE'::public.lot_edge_type,
+                'CONSUME'::public.lot_edge_type,
+                'SPLIT'::public.lot_edge_type,
+                'MERGE'::public.lot_edge_type
+              )
+          )
+        )
+      )
   ),
   candidate_edges as (
     select distinct
@@ -182,6 +251,7 @@ begin
         jsonb_build_object(
           'movement_id', rm.id,
           'doc_no', rm.doc_no,
+          'doc_type', rm.doc_type::text,
           'movement_intent', rm.movement_intent,
           'rollback_rpc', rc.rollback_rpc,
           'order_no', rc.order_no,
@@ -204,6 +274,23 @@ begin
         jsonb_build_object(
           'movement_id', rm.id,
           'doc_no', rm.doc_no,
+          'doc_type', rm.doc_type::text,
+          'movement_intent', rm.movement_intent,
+          'preserve_reason', 'posted_backflush_material_issue',
+          'movement_at', rm.movement_at
+        )
+        order by rm.movement_at desc nulls last, rm.created_at desc nulls last, rm.id
+      ) filter (
+        where pm.id is not null
+      ),
+      '[]'::jsonb
+    ),
+    coalesce(
+      jsonb_agg(
+        jsonb_build_object(
+          'movement_id', rm.id,
+          'doc_no', rm.doc_no,
+          'doc_type', rm.doc_type::text,
           'movement_intent', rm.movement_intent,
           'status', rm.status
         )
@@ -224,48 +311,53 @@ begin
         jsonb_build_object(
           'movement_id', rm.id,
           'doc_no', rm.doc_no,
+          'doc_type', rm.doc_type::text,
           'movement_intent', rm.movement_intent,
-          'reason', 'unsupported_movement_type'
+          'reason', case
+            when rm.movement_intent = 'PACKAGE_UNPACK' then 'unsupported_movement_type'
+            when rm.movement_intent = 'BREW_PRODUCE' then 'missing_produce_lot_edge'
+            when rm.movement_intent = 'PACKAGE_FILL' then 'missing_filling_lot_edge'
+            when rm.movement_intent in (
+              select movement_intent
+              from supported_product_move_intents
+            ) then 'missing_product_move_lot_edge'
+            else 'unsupported_movement_type'
+          end
         )
         order by rm.movement_at desc nulls last, rm.created_at desc nulls last, rm.id
       ) filter (
         where rm.status <> 'void'
           and nullif(rm.meta ->> 'reversed_by_movement_id', '') is null
-          and rm.movement_intent = 'PACKAGE_UNPACK'
+          and rm.movement_intent not in (
+            'BREW_PRODUCE_ROLLBACK',
+            'PACKAGE_FILL_ROLLBACK',
+            'PRODUCT_MOVE_ROLLBACK'
+          )
+          and pm.id is null
+          and rc.id is null
       ),
       '[]'::jsonb
     )
     into
       v_related_movement_count,
       v_rollback_plan,
+      v_preserved_movements,
       v_already_reversed,
       v_unsupported_movements
   from related_movements rm
   left join rollback_candidates rc
     on rc.id = rm.id
+  left join preserved_movement_candidates pm
+    on pm.id = rm.id
   left join candidate_order co
     on co.movement_id = rm.id;
 
   v_blockers := v_unsupported_movements;
 
-  with related_lots as (
-    select l.id
-    from public.lot l
-    where l.tenant_id = v_tenant
-      and l.batch_id = p_batch_id
-  ),
-  related_movement_ids as (
-    select ml.movement_id
-    from public.inv_movement_lines ml
-    where ml.tenant_id = v_tenant
-      and ml.batch_id = p_batch_id
-    union
-    select e.movement_id
-    from public.lot_edge e
-    join related_lots l
-      on l.id = e.from_lot_id
-      or l.id = e.to_lot_id
-    where e.tenant_id = v_tenant
+  with rollback_movement_ids as (
+    select distinct (item.value ->> 'movement_id')::uuid as movement_id
+    from jsonb_array_elements(v_rollback_plan) item(value)
+    where nullif(item.value ->> 'movement_id', '') is not null
   ),
   affected as (
     select distinct
@@ -274,7 +366,7 @@ begin
       r.tax_month,
       r.status
     from public.tax_report_movement_refs ref
-    join related_movement_ids rel
+    join rollback_movement_ids rel
       on rel.movement_id = ref.movement_id
     join public.tax_reports r
       on r.tenant_id = ref.tenant_id
@@ -422,6 +514,7 @@ begin
     'counts', jsonb_build_object(
       'movement_ref_count', v_movement_ref_count,
       'related_movement_count', v_related_movement_count,
+      'preserved_movement_count', jsonb_array_length(v_preserved_movements),
       'lot_ref_count', v_lot_ref_count,
       'tax_ref_count', v_tax_ref_count,
       'correction_count', v_correction_count,
@@ -429,6 +522,7 @@ begin
     ),
     'rollback_plan', v_rollback_plan,
     'already_reversed_movements', v_already_reversed,
+    'preserved_movements', v_preserved_movements,
     'unsupported_movements', v_unsupported_movements,
     'affected_tax_reports', v_affected_tax_reports,
     'blockers', v_blockers
@@ -440,4 +534,4 @@ begin
   );
 end;
 $$;
-comment on function public._batch_delete_rollback_plan(uuid) is '{"version":2}';
+comment on function public._batch_delete_rollback_plan(uuid) is '{"version":4}';

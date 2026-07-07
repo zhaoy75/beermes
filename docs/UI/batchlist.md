@@ -54,12 +54,13 @@
 ### Batch Add Dialog
     Modal dialog to let user input 
       レシピ (optional, only shown when development mode is on)
-      バッチ名 (should not to be blank)
       スケール係数
+        shown directly under レシピ when recipe selection is visible
         default 1
         must be greater than 0
         saved to `public.mes_batches.scale_factor`
         recipe-backed batch creation uses it to scale material input/output planned quantities
+      バッチ名 (should not to be blank)
 	      開始日  with Flatpickr calendar picker, saved as YYYY-MM-DD or null when blank
 	        blank dates must render blank in Safari and Chrome
 	      終了日  with Flatpickr calendar picker, saved as YYYY-MM-DD or null when blank
@@ -114,6 +115,8 @@
      require cancellation reason
      pass preview `plan_hash` to `batch_delete_rollback_execute`
      rollback supported related movements in backend transaction
+     show preserved posted material issues when the backend reports `preserved_movements`
+     preserved `RMISS-*` / `batch_step_backflush` material issue movements remain posted and are not inventory rollback targets
      block when unsupported related live movements exist
      mark the batch cancelled/archived only after rollback succeeds
      show affected tax-report periods and next action
@@ -145,6 +148,7 @@
 - existing status checks may remain as UI guardrails, but backend history/authority checks are final
 - history-bearing batch cancellation is tenant-admin-only
 - execute must stop with `plan_changed` and require re-preview when movement state changed after preview
+- posted material backflush issue movements may be preserved by cancellation; the preview must make this visible because inventory consumption remains posted
 - bulk selected delete must preserve the same backend validation and authority rules as single-row delete
 - bulk selected delete must stop at the first `plan_changed`, `blocked`, or RPC failure instead of skipping unsafe batches
 - bulk selected delete should show a localized processed-count success message and tax-impact message when confirmed tax reports are affected

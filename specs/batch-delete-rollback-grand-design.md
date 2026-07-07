@@ -131,6 +131,8 @@ Responsibilities:
   - already voided or already reversed movements
 - Discover affected submitted/approved tax reports.
 - Detect blockers without changing data where practical.
+- Detect posted material backflush issue movements and report them as preserved movements.
+- Preserved movements are non-blocking: cancellation archives the batch but keeps the posted inventory/tax movement live.
 - Return a deterministic rollback order and summary.
 
 Returned JSON shape should be stable enough for UI:
@@ -156,6 +158,16 @@ Returned JSON shape should be stable enough for UI:
       "tax_year": 2026,
       "tax_month": 4,
       "status": "approved"
+    }
+  ],
+  "preserved_movements": [
+    {
+      "movement_id": "uuid",
+      "doc_no": "RMISS-BR-xxxx",
+      "doc_type": "production_issue",
+      "movement_intent": "",
+      "preserve_reason": "posted_backflush_material_issue",
+      "movement_at": "timestamp"
     }
   ],
   "blockers": [],
@@ -210,7 +222,8 @@ Returned JSON should include:
   - already safely reversed
   - unsupported blocker
   - unsafe downstream blocker
-- Related movement intents without a supported rollback RPC, including `PACKAGE_UNPACK` in the current system, are blockers.
+- Related movement intents without a supported rollback RPC, including `PACKAGE_UNPACK` in the current system, are blockers except posted `production_issue` movements with `meta.source = batch_step_backflush`.
+- Posted `batch_step_backflush` material issue movements are preserved as-is. They do not create rollback movements and do not block cancellation because the chosen operational rule is to cancel/archive the batch while keeping already-posted raw-material consumption.
 
 ## Rollback Order
 - Rollback downstream ordinary product movements first:

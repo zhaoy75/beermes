@@ -175,6 +175,7 @@ begin
              'action', v_action,
              'rollback_target_count', jsonb_array_length(v_rollback_plan),
              'rollback_movement_ids', v_rollback_movement_ids,
+             'preserved_movements', coalesce(v_plan -> 'preserved_movements', '[]'::jsonb),
              'affected_tax_reports', coalesce(v_plan -> 'affected_tax_reports', '[]'::jsonb),
              'tax_report_notifications', coalesce(v_plan -> 'affected_tax_reports', '[]'::jsonb)
            )
@@ -209,6 +210,7 @@ begin
         'reason', v_reason,
         'rollback_target_count', jsonb_array_length(v_rollback_plan),
         'rollback_movement_ids', v_rollback_movement_ids,
+        'preserved_movement_count', jsonb_array_length(coalesce(v_plan -> 'preserved_movements', '[]'::jsonb)),
         'affected_tax_report_count', jsonb_array_length(coalesce(v_plan -> 'affected_tax_reports', '[]'::jsonb))
       )
     ));
@@ -219,4 +221,4 @@ begin
   return v_result;
 end;
 $$;
-comment on function public.batch_delete_rollback_execute(uuid, text, text) is '{"version":2}';
+comment on function public.batch_delete_rollback_execute(uuid, text, text) is '{"version":3}';

@@ -75,7 +75,7 @@
   - status
   - started at with shared Flatpickr date-time picker
   - ended at with shared Flatpickr date-time picker
-  - backflush source site when the step has planned material rows with `consumption_mode = backflush`
+  - material source site when material actual rows can be saved
   - notes
 - save target:
   - `public.batch_step_save_execution(p_batch_step_id uuid, p_patch jsonb)`
@@ -85,6 +85,10 @@
   - if no default can be resolved, user selects an active `mst_sites` row on the step page
   - completion passes the selected value as `p_patch.source_site_id`
   - do not use embedded `mst_sites.site_type_id` PostgREST relationships for this selector
+- material actual source-site behavior:
+  - the same source-site selector is used for material actual save and backflush completion
+  - inventory check and material actual save are blocked in the UI when rows consume site stock and no source site can be resolved
+  - source equipment may still derive the source site when a single active equipment site is selected
 - state machine:
   - enforced by server for non-backflush save
   - lock current step before transition
@@ -151,7 +155,8 @@
   - note
 - default actual qty should come from scaled `mes.batch_material_plan.planned_qty`
 - users may override actual qty; save is blocked by inventory validation now, and by recipe quantity policy after that policy is implemented
-- each row should provide an inventory check action that reads `public.inventory_lot_balance_search(jsonb)` and respects selected source equipment/tank when present
+  - each row should provide an inventory check action that reads `public.inventory_lot_balance_search(jsonb)` and respects selected source equipment/tank when present
+  - saving actual material rows requires a resolved source site from batch metadata, the page selector, or selected source equipment
 - users may add extra material actual rows only for material types allowed by the recipe step or recipe-level material fallback
 - material action metadata:
   - read from `mes.batch_material_plan.requirement_json.execution`

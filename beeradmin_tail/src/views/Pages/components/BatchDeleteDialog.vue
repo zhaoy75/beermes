@@ -56,6 +56,16 @@
             </div>
           </div>
 
+          <div v-if="preservedMovements.length" class="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <div class="font-semibold">{{ t('batch.delete.preservedMovementsTitle') }}</div>
+            <div class="mt-1">{{ t('batch.delete.preservedMovementsDetail') }}</div>
+            <div class="mt-2 max-h-32 overflow-auto divide-y divide-amber-100 rounded border border-amber-200 bg-white">
+              <div v-for="movement in preservedMovements" :key="movement.movement_id" class="px-3 py-2">
+                {{ movementLabel(movement) }}
+              </div>
+            </div>
+          </div>
+
           <div v-if="affectedTaxReports.length" class="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
             <div class="font-semibold">{{ t('batch.delete.taxImpactTitle') }}</div>
             <div class="mt-1">{{ t('batch.delete.taxImpactDetail', { count: affectedTaxReports.length }) }}</div>
@@ -99,6 +109,7 @@ type DeletePreviewMovement = {
   movement_intent?: string | null
   rollback_rpc?: string | null
   reason?: string | null
+  preserve_reason?: string | null
   status?: string | null
 }
 
@@ -114,6 +125,7 @@ type DeletePreview = {
   can_execute?: boolean | null
   counts?: Record<string, number | null | undefined> | null
   rollback_plan?: DeletePreviewMovement[] | null
+  preserved_movements?: DeletePreviewMovement[] | null
   affected_tax_reports?: DeleteTaxReportImpact[] | null
   blockers?: DeletePreviewMovement[] | null
   unsupported_movements?: DeletePreviewMovement[] | null
@@ -136,6 +148,7 @@ const { t } = useI18n()
 const reason = ref('')
 
 const rollbackPlan = computed(() => props.preview?.rollback_plan ?? [])
+const preservedMovements = computed(() => props.preview?.preserved_movements ?? [])
 const blockers = computed(() => props.preview?.blockers ?? props.preview?.unsupported_movements ?? [])
 const affectedTaxReports = computed(() => props.preview?.affected_tax_reports ?? [])
 const rollbackCount = computed(() => rollbackPlan.value.length)
@@ -177,6 +190,7 @@ function movementLabel(movement: DeletePreviewMovement) {
     movement.doc_no,
     movement.movement_intent,
     movement.reason,
+    movement.preserve_reason,
     movement.status,
   ].filter(Boolean).join(' / ') || movement.movement_id || '-'
 }

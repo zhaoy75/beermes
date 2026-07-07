@@ -386,6 +386,7 @@ type BatchDeletePreviewMovement = {
   rollback_rpc?: string | null
   order_no?: number | null
   reason?: string | null
+  preserve_reason?: string | null
   status?: string | null
 }
 
@@ -402,6 +403,7 @@ type BatchDeletePreview = {
   plan_hash?: string | null
   counts?: Record<string, number | null | undefined> | null
   rollback_plan?: BatchDeletePreviewMovement[] | null
+  preserved_movements?: BatchDeletePreviewMovement[] | null
   affected_tax_reports?: BatchDeleteTaxReportImpact[] | null
   blockers?: BatchDeletePreviewMovement[] | null
   unsupported_movements?: BatchDeletePreviewMovement[] | null

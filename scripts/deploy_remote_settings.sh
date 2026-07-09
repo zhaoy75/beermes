@@ -5,8 +5,15 @@
 
 SSH_USER="ubuntu"
 
-TEST_HOST="ec2-54-65-177-93.ap-northeast-1.compute.amazonaws.com"
-TEST_SSH_KEY="./test.pem"
+STAGE_HOST="ec2-54-65-177-93.ap-northeast-1.compute.amazonaws.com"
+STAGE_SSH_KEY="./test.pem"
+
+# Compatibility aliases for older scripts that still read TEST_* settings.
+TEST_HOST="$STAGE_HOST"
+TEST_SSH_KEY="$STAGE_SSH_KEY"
+
+LOCALTEST_HOST="192.168.11.101"
+LOCALTEST_SSH_KEY=""
 
 PROD_HOST="craftbeer.aierp.jp"
 PROD_SSH_KEY="./production.pem"
@@ -34,4 +41,4 @@ DB_NAME="postgres"
 
 # Run npm ci inside beeradmin_tail before building Vue.
 # Set to 0 only when dependencies are already available in the checkout.
-RUN_NPM_CI="1"
+RUN_NPM_CI="0"

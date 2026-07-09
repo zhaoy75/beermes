@@ -1,5 +1,199 @@
 # Current Task
 
+## Active Implementation Task: Stage and Localtest Frontend Build Modes
+
+## Goal
+- Use the renamed frontend env files during remote deploy: `.env.stage` for `stage` and `.env.localtest` for `localtest`.
+
+## Scope
+- Update this spec and the existing remote deploy tool spec before changing source/scripts.
+- Add frontend package scripts for `build:stage` and `build:localtest`.
+- Update `scripts/deploy_remote.sh` so:
+  - `--env stage` runs `npm run build:stage`
+  - `--env localtest` runs `npm run build:localtest`
+  - `--env prod` continues running `npm run build:prod`
+- Update deployment docs that still mention `.env.test` / `build:test` for the renamed stage environment.
+- Keep the existing SQL deploy order, SSH behavior, remote backup, and Vue upload behavior unchanged.
+
+## Non-Goals
+- Do not edit env file contents.
+- Do not remove test-mode references used only by automated tests or local Playwright unless they are deploy docs.
+- Do not change production build behavior.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/remote-sql-vue-deploy-tool.md`
+- `beeradmin_tail/package.json`
+- `scripts/deploy_remote.sh`
+- `docs/supabase_test_environment_migration_manual.md`
+
+## Data Model / API Changes
+- No database or application API changes.
+- Frontend npm scripts add `build:stage` and `build:localtest`.
+- Remote deploy uses Vite modes `stage`, `localtest`, and `prod`.
+
+## Validation Plan
+- Run JSON parse for `beeradmin_tail/package.json`.
+- Run `npm run build:stage -- --emptyOutDir=false` in `beeradmin_tail`.
+- Run `npm run build:localtest -- --emptyOutDir=false` in `beeradmin_tail`.
+- Run `scripts/deploy_remote.sh --dry-run --env stage --current HEAD~1 --target HEAD` and verify `npm run build:stage`.
+- Run `scripts/deploy_remote.sh --dry-run --env localtest --current HEAD~1 --target HEAD` and verify `npm run build:localtest`.
+- Run `bash -n scripts/deploy_remote.sh`.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- `beeradmin_tail/package.json` now defines:
+  - `build:stage`: `vite build --mode stage`
+  - `build:localtest`: `vite build --mode localtest`
+- `scripts/deploy_remote.sh` now maps:
+  - `--env stage` to `npm run build:stage`
+  - `--env localtest` to `npm run build:localtest`
+  - `--env prod` remains `npm run build:prod`
+- Stage deploy now reads `.env.stage`; localtest deploy reads `.env.localtest`.
+- The stage/localtest SSH settings, SQL ordering, backup flow, and Vue upload flow are unchanged.
+- `docs/supabase_test_environment_migration_manual.md` now documents `.env.stage` and `build:stage`.
+- Validation run:
+  - JSON parse for `beeradmin_tail/package.json`: passed.
+  - `bash -n scripts/deploy_remote.sh`: passed.
+  - `scripts/deploy_remote.sh --dry-run --env stage --current HEAD~1 --target HEAD`: passed; output uses `npm run build:stage`.
+  - `scripts/deploy_remote.sh --dry-run --env localtest --current HEAD~1 --target HEAD`: passed; output uses `npm run build:localtest`.
+  - `npm run build:stage -- --emptyOutDir=false` in `beeradmin_tail`: passed with existing large-chunk Vite warning.
+  - `npm run build:localtest -- --emptyOutDir=false` in `beeradmin_tail`: passed with existing large-chunk Vite warning.
+  - Stale deploy-reference scan for `build:test`, `--mode test`, `.env.test`, and `npm run build:test`: only this task scope text remains.
+  - `git diff --check -- specs/current-task.md specs/remote-sql-vue-deploy-tool.md scripts/deploy_remote.sh docs/supabase_test_environment_migration_manual.md beeradmin_tail/package.json`: passed.
+
+## Active Implementation Task: SQL Deploy Dependency Ordering
+
+## Goal
+- Ensure SQL deploy scripts apply registry definition seed files before MES recipe seed files so prerequisites like `recipe_body_schema_v2` exist before dependent recipe DML such as `mes_recipe_highly_lively_ipa_10_b0349.sql`.
+
+## Scope
+- Update this spec and the existing remote deploy tool spec before changing shell scripts.
+- Add deterministic SQL deploy ordering to `scripts/deploy_remote.sh`, `scripts/export_sql_deploy_commands.sh`, and `scripts/sql_deploy_local.sh`.
+- Preserve existing exclusion of operator/helper SQL files under `scripts/`.
+- Keep existing high-risk SQL safety checks, dry-run behavior, remote backup behavior, and Vue deploy sequencing unchanged.
+- Apply SQL files in deployment phases:
+  - `DB/ddl/*`
+  - `DB/dml/registry_def/*`
+  - other `DB/dml/*`
+  - `DB/function/*`
+  - all remaining deployable SQL paths
+- Preserve path order within each phase.
+
+## Non-Goals
+- Do not rename SQL files or move directories.
+- Do not bypass prerequisite checks inside seed files.
+- Do not continue to Vue deployment after any SQL failure.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/remote-sql-vue-deploy-tool.md`
+- `scripts/deploy_remote.sh`
+- `scripts/export_sql_deploy_commands.sh`
+- `scripts/sql_deploy_local.sh`
+
+## Data Model / API Changes
+- No database or application API changes.
+- Deploy output order changes only for changed SQL files.
+
+## Validation Plan
+- Run `bash -n scripts/deploy_remote.sh`.
+- Run `bash -n scripts/export_sql_deploy_commands.sh`.
+- Run `bash -n scripts/sql_deploy_local.sh`.
+- Run dry-run remote deploy for `localtest` from `main` to `HEAD` and verify `DB/dml/registry_def/recipe_body_schema_v2.sql` appears before `DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`.
+- Run dry-run local SQL deploy from `main` and verify the same ordering.
+- Run `git diff --check` for touched files.
+
+## Final Decisions
+- SQL deploy scripts now sort changed deployable SQL files into phases before safety checks, dry-run output, copy, and execution:
+  - `DB/ddl/*`
+  - `DB/dml/registry_def/*`
+  - other `DB/dml/*`
+  - `DB/function/*`
+  - remaining deployable SQL paths
+- This makes `DB/dml/registry_def/recipe_body_schema_v2.sql` run before `DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`.
+- The same ordering is used by remote deploy, remote SQL command export, and local SQL deploy.
+- `scripts/deploy_remote.sh` dry-run Vue upload output now prints the `dist` directory quoted with the wildcard outside the quotes, so the preview remains copy-pasteable.
+- Validation run:
+  - `bash -n scripts/deploy_remote.sh`: passed.
+  - `bash -n scripts/export_sql_deploy_commands.sh`: passed.
+  - `bash -n scripts/sql_deploy_local.sh`: passed.
+  - `scripts/deploy_remote.sh --dry-run --env localtest --current main --target HEAD`: passed; SQL list, command preview, and planned apply commands put `recipe_body_schema_v2.sql` before `mes_recipe_highly_lively_ipa_10_b0349.sql`.
+  - `scripts/sql_deploy_local.sh --dry-run main`: passed; SQL list and planned local psql commands use the same ordering.
+  - `git diff --check -- specs/current-task.md specs/remote-sql-vue-deploy-tool.md scripts/deploy_remote.sh scripts/export_sql_deploy_commands.sh scripts/sql_deploy_local.sh`: passed.
+
+## Active Implementation Task: Stage and Localtest Remote Deploy Environments
+
+## Goal
+- Rename the old keyed `test` remote deploy environment to `stage`.
+- Keep the new `localtest` deployment environment using host `192.168.11.101` with default SSH authentication and no configured key file.
+
+## Scope
+- Update this spec and the existing remote deploy tool spec before changing shell scripts.
+- Extend `scripts/deploy_remote.sh` so `--env localtest` is accepted alongside `stage` and `prod`.
+- Rename the old keyed `test` deploy environment to canonical `stage` while preserving the same host, key path, build command, and remote behavior.
+- Configure `localtest` in `scripts/deploy_remote_settings.sh`.
+- Configure the old test host/key as `STAGE_HOST` and `STAGE_SSH_KEY`.
+- Make SSH/SCP key arguments conditional so existing keyed `stage`/`prod` deploys keep using `-i` and still require a key, while `localtest` omits `-i` when no key is configured.
+- Keep current SQL diff, Edge Function deploy, Vue build, backup, version-file, and production source-map behavior unchanged.
+- Preserve operator command preview output for both keyed and keyless environments.
+
+## Non-Goals
+- Do not change remote paths, database container names, SSH user, or backup layout.
+- Do not add deployment to the local Docker-only SQL deploy script.
+- Do not change production host/key settings.
+- Do not change the old test/stage host or key value.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/remote-sql-vue-deploy-tool.md`
+- `scripts/deploy_remote.sh`
+- `scripts/deploy_remote_settings.sh`
+- `scripts/export_sql_deploy_commands.sh`
+
+## Data Model / API Changes
+- No database or application API changes.
+- CLI accepts `--env stage` and `--env localtest`.
+- `stage` is the canonical env name for the old keyed test server.
+- Settings support `LOCALTEST_HOST` and optional `LOCALTEST_SSH_KEY`.
+- Settings support `STAGE_HOST` and `STAGE_SSH_KEY` for the old keyed test server.
+- Local successful deploy history for this environment is written to `scripts/localtest_version`.
+- Local successful deploy history for the stage environment is written to `scripts/stage_version`.
+
+## Validation Plan
+- Run `bash -n scripts/deploy_remote.sh`.
+- Run `bash -n scripts/export_sql_deploy_commands.sh`.
+- Run `scripts/deploy_remote.sh --help` and verify `stage` and `localtest` are documented.
+- Run `scripts/export_sql_deploy_commands.sh --help` and verify keyless preview is documented.
+- Run dry-run deploys with explicit current/target commits for `localtest`, `stage`, and `prod` to verify:
+  - `localtest` uses `npm run build:localtest` and omits `-i`.
+  - `stage` uses `npm run build:stage`.
+  - `stage` and `prod` keep key-based SSH/SCP commands.
+  - `prod` still removes source maps.
+
+## Final Decisions
+- `scripts/deploy_remote.sh` now accepts `--env stage` and `--env localtest`.
+- The old keyed `test` environment is now named `stage`.
+- `localtest` resolves to `LOCALTEST_HOST="192.168.11.101"` from `scripts/deploy_remote_settings.sh`.
+- `stage` uses `npm run build:stage`.
+- `localtest` uses `npm run build:localtest`, writes dry-run/local success rows to `scripts/localtest_version`, and uses the same remote paths, backup flow, SQL flow, Edge Function flow, and version-row format as the other environments.
+- `LOCALTEST_SSH_KEY` is intentionally empty by default. When it remains empty, `localtest` emits and runs `ssh`/`scp` without `-i`.
+- `stage` and `prod` still require configured key paths and their dry-run output continues to include `-i ./test.pem` and `-i ./production.pem`.
+- `scripts/export_sql_deploy_commands.sh` now supports `--no-ssh-key` so SQL command previews can match keyless localtest SSH behavior without changing its default keyed behavior.
+- Validation run:
+  - `bash -n scripts/deploy_remote.sh`: passed.
+  - `bash -n scripts/export_sql_deploy_commands.sh`: passed.
+  - `scripts/deploy_remote.sh --help`: passed and documents `stage|localtest|prod`.
+  - `scripts/export_sql_deploy_commands.sh --help`: passed and documents `--no-ssh-key`.
+  - `scripts/deploy_remote.sh --dry-run --env localtest --current HEAD~1 --target HEAD`: passed; output used host `192.168.11.101`, build `npm run build:localtest`, and keyless `ssh`/`scp`.
+  - `scripts/deploy_remote.sh --dry-run --env stage --current HEAD~1 --target HEAD`: passed; output used the old test host, build `npm run build:stage`, retained `-i ./test.pem`, wrote `env:"stage"`, and planned local append to `scripts/stage_version`.
+  - `scripts/deploy_remote.sh --dry-run --env prod --current HEAD~1 --target HEAD`: passed; output retained `-i ./production.pem`, `npm run build:prod`, and source-map removal.
+  - `scripts/deploy_remote.sh --dry-run --env test --current HEAD~1 --target HEAD`: failed as expected with `error: --env must be stage, localtest, or prod`.
+  - `scripts/export_sql_deploy_commands.sh --no-ssh-key HEAD~1 192.168.11.101 /home/ubuntu/deploy/sql_deploy`: passed with no SQL files in the tested diff.
+  - `scripts/export_sql_deploy_commands.sh --pem-file ./test.pem HEAD~1 192.168.11.101 /home/ubuntu/deploy/sql_deploy`: passed with no SQL files in the tested diff.
+  - `git diff --check -- specs/current-task.md specs/remote-sql-vue-deploy-tool.md scripts/deploy_remote.sh scripts/deploy_remote_settings.sh scripts/export_sql_deploy_commands.sh`: passed.
+  - `shellcheck`: not run because it is not installed in this environment.
+
 ## Active Implementation Task: Batch Edit Brewing Ledger Preview Button
 
 ## Goal

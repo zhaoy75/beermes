@@ -73,6 +73,27 @@ is_deployable_sql_file() {
   [[ $sql_file != scripts/* ]]
 }
 
+sql_deploy_sort_key() {
+  local sql_file=$1
+  case $sql_file in
+    DB/ddl/*)
+      printf "10"
+      ;;
+    DB/dml/registry_def/*)
+      printf "20"
+      ;;
+    DB/dml/*)
+      printf "30"
+      ;;
+    DB/function/*)
+      printf "40"
+      ;;
+    *)
+      printf "90"
+      ;;
+  esac
+}
+
 check_sql_files_safety() {
   local blocked=0
   local sql_file
@@ -141,10 +162,16 @@ if ! git rev-parse --verify --quiet "${base_hash}^{commit}" >/dev/null; then
   exit 1
 fi
 
-sql_files=$(git diff --name-only --diff-filter=ACMR "$base_hash" -- '*.sql' '*.SQL' | while IFS= read -r sql_file; do
-  is_deployable_sql_file "$sql_file" || continue
-  printf "%s\n" "$sql_file"
-done)
+sql_files=$(
+  git diff --name-only --diff-filter=ACMR "$base_hash" -- '*.sql' '*.SQL' |
+    while IFS= read -r sql_file; do
+      [[ -z $sql_file ]] && continue
+      is_deployable_sql_file "$sql_file" || continue
+      printf "%s\t%s\n" "$(sql_deploy_sort_key "$sql_file")" "$sql_file"
+    done |
+    sort -t $'\t' -k1,1 -k2,2 |
+    cut -f2-
+)
 
 if [[ -z $sql_files ]]; then
   printf "# No changed SQL files found since %s\n" "$base_hash"

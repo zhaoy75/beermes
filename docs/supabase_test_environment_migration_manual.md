@@ -55,11 +55,12 @@ echo \
 sudo apt-get update
 sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 
-newgrp docker
+sudo newgrp docker
+sudo usermod -aG docker ubuntu
 docker --version
 docker compose version
 ```
-for 
+
 
 
 ------------------------------------------------------------------------
@@ -111,7 +112,8 @@ docker ps --format "table {{.Names}}\t{{.Image}}"
 Dump DB:
 
 ``` bash
-docker exec -t supabase-db pg_dump -U postgres -Fc postgres > supabase_local.dump
+docker exec -t supabase-db pg_dump   -U postgres   -d postgres   -Fc   -f /tmp/supabase.dump
+docker cp supabase-db:/tmp/supabase.dump .
 ```
 
 ------------------------------------------------------------------------
@@ -135,7 +137,13 @@ docker ps --format "table {{.Names}}\t{{.Image}}"
 Restore:
 
 ``` bash
-docker exec -i supabase-db pg_restore -U postgres -d postgres --clean --if-exists < /home/ubuntu/supabase_local.dump
+docker exec -i supabase-db pg_restore \
+  -U postgres \
+  -d postgres \
+  --no-owner \
+  --no-privileges \
+  -v \
+  < ./supabase.dump
 ```
 
 docker exec -i supabase-db pg_restore -U postgres -d dK41V5zUObW9fY8J --clean --if-exists < /home/ubuntu/supabase_local.dump
@@ -274,16 +282,16 @@ Then restore again.
 
 # Build Vue
 
-## create env file for test env
+## create env file for stage env
 
-copy .env to .env.test
+copy .env to .env.stage
 modify ULR & KEY
 
 ## modify package.json file to add following script
-    "build:test": "vite build --mode test"
+    "build:stage": "vite build --mode stage"
 
 ## Build the module 
-npm run build:test
+npm run build:stage
 
 
 # Install Ngnix

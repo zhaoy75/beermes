@@ -4,6 +4,8 @@ set -euo pipefail
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 settings_file=${DEPLOY_SETTINGS_FILE:-"$script_dir/deploy_remote_settings.sh"}
+ssh_key_args=()
+ssh_key_arg_count=0
 
 if [[ -f $settings_file ]]; then
   # shellcheck source=scripts/deploy_remote_settings.sh
@@ -13,16 +15,18 @@ fi
 usage() {
   cat <<'USAGE'
 Usage:
-  scripts/deploy_remote.sh --env test|prod --target <git-commit> [options]
+  scripts/deploy_remote.sh --env stage|localtest|prod --target <git-commit> [options]
 
 Required:
-  --env test|prod        Deployment environment.
+  --env stage|localtest|prod
+                         Deployment environment.
   --target <git-commit>  Target git commit to deploy.
 
 Options:
   --current <git-commit> Current deployed version. If omitted, read from remote version file.
   -i, --pem-file, --ssh-key <path>
-                         SSH PEM/key file override.
+                         SSH PEM/key file override. If omitted and the selected
+                         environment has no key configured, default SSH auth is used.
   --host <hostname>      Hostname override for the selected environment.
   --dry-run              Print actions without changing remote or local version files.
   --yes                  Skip confirmation prompt.
@@ -30,7 +34,8 @@ Options:
 
 Settings:
   scripts/deploy_remote_settings.sh is sourced when present.
-  Expected settings include TEST_HOST, TEST_SSH_KEY, PROD_HOST, PROD_SSH_KEY,
+  Expected settings include STAGE_HOST, STAGE_SSH_KEY, LOCALTEST_HOST,
+  optional LOCALTEST_SSH_KEY, PROD_HOST, PROD_SSH_KEY,
   EDGE_FUNCTION_SOURCE_DIR, REMOTE_APP_ROOT, REMOTE_VERSION_FILE,
   REMOTE_SQL_DIR, REMOTE_BACKUP_DIR, REMOTE_SUPABASE_DOCKER_DIR,
   REMOTE_FUNCTIONS_DIR, DB_CONTAINER, DB_USER, DB_NAME.
@@ -39,7 +44,8 @@ Notes:
   SQL files under scripts/ are operator/helper scripts and are never included.
 
 Examples:
-  scripts/deploy_remote.sh --dry-run --env test --current HEAD~1 --target HEAD
+  scripts/deploy_remote.sh --dry-run --env stage --current HEAD~1 --target HEAD
+  scripts/deploy_remote.sh --dry-run --env localtest --current HEAD~1 --target HEAD
   scripts/deploy_remote.sh --env prod --current <current-sha> --target <target-sha>
   scripts/deploy_remote.sh --env prod --target <target-sha> --pem-file ../production.pem
 USAGE
@@ -93,11 +99,19 @@ run_in_dir() {
 
 run_ssh() {
   local remote_command=$1
-  run_cmd ssh -i "$pem_file" "$remote_target" "$remote_command"
+  if [[ $ssh_key_arg_count -gt 0 ]]; then
+    run_cmd ssh "${ssh_key_args[@]}" "$remote_target" "$remote_command"
+  else
+    run_cmd ssh "$remote_target" "$remote_command"
+  fi
 }
 
 run_scp() {
-  run_cmd scp -i "$pem_file" "$@"
+  if [[ $ssh_key_arg_count -gt 0 ]]; then
+    run_cmd scp "${ssh_key_args[@]}" "$@"
+  else
+    run_cmd scp "$@"
+  fi
 }
 
 json_escape() {
@@ -131,6 +145,27 @@ print_prefixed_list() {
 is_deployable_sql_file() {
   local sql_file=$1
   [[ $sql_file != scripts/* ]]
+}
+
+sql_deploy_sort_key() {
+  local sql_file=$1
+  case $sql_file in
+    DB/ddl/*)
+      printf "10"
+      ;;
+    DB/dml/registry_def/*)
+      printf "20"
+      ;;
+    DB/dml/*)
+      printf "30"
+      ;;
+    DB/function/*)
+      printf "40"
+      ;;
+    *)
+      printf "90"
+      ;;
+  esac
 }
 
 check_sql_file_safety() {
@@ -182,7 +217,11 @@ check_sql_files_safety() {
 resolve_remote_current_version() {
   local remote_command
   remote_command="if [ -f $(quote "$remote_version_file") ]; then awk '/\"status\"[[:space:]]*:[[:space:]]*\"success\"/ { line = \$0 } END { if (line != \"\") print line }' $(quote "$remote_version_file") | sed -n 's/.*\"target\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p'; fi"
-  ssh -i "$pem_file" "$remote_target" "$remote_command"
+  if [[ $ssh_key_arg_count -gt 0 ]]; then
+    ssh "${ssh_key_args[@]}" "$remote_target" "$remote_command"
+  else
+    ssh "$remote_target" "$remote_command"
+  fi
 }
 
 env_name=""
@@ -201,7 +240,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --env)
       if [[ $# -lt 2 || -z ${2-} ]]; then
-        printf "error: --env requires test or prod\n" >&2
+        printf "error: --env requires stage, localtest, or prod\n" >&2
         usage >&2
         exit 1
       fi
@@ -295,11 +334,17 @@ if [[ -z $env_name || -z $target_ref ]]; then
 fi
 
 case $env_name in
-  test)
-    host=${host_override:-${TEST_HOST:-}}
-    pem_file=${pem_override:-${TEST_SSH_KEY:-${SSH_KEY:-}}}
-    build_command=(npm run build:test)
-    local_version_file="$script_dir/test_version"
+  stage)
+    host=${host_override:-${STAGE_HOST:-${TEST_HOST:-}}}
+    pem_file=${pem_override:-${STAGE_SSH_KEY:-${TEST_SSH_KEY:-${SSH_KEY:-}}}}
+    build_command=(npm run build:stage)
+    local_version_file="$script_dir/stage_version"
+    ;;
+  localtest)
+    host=${host_override:-${LOCALTEST_HOST:-}}
+    pem_file=${pem_override:-${LOCALTEST_SSH_KEY-}}
+    build_command=(npm run build:localtest)
+    local_version_file="$script_dir/localtest_version"
     ;;
   prod)
     host=${host_override:-${PROD_HOST:-}}
@@ -308,7 +353,7 @@ case $env_name in
     local_version_file="$script_dir/prod_version"
     ;;
   *)
-    printf "error: --env must be test or prod\n" >&2
+    printf "error: --env must be stage, localtest, or prod\n" >&2
     exit 1
     ;;
 esac
@@ -335,9 +380,14 @@ if [[ -z $host ]]; then
   exit 1
 fi
 
-if [[ -z $pem_file ]]; then
+if [[ -z $pem_file && $env_name != "localtest" ]]; then
   printf "error: no PEM/key file configured for env %s\n" "$env_name" >&2
   exit 1
+fi
+
+if [[ -n $pem_file ]]; then
+  ssh_key_args=(-i "$pem_file")
+  ssh_key_arg_count=${#ssh_key_args[@]}
 fi
 
 if ! git -C "$repo_root" rev-parse --verify --quiet "${target_ref}^{commit}" >/dev/null; then
@@ -381,9 +431,17 @@ fi
 sql_files=()
 while IFS= read -r file; do
   [[ -z $file ]] && continue
-  is_deployable_sql_file "$file" || continue
   sql_files+=("$file")
-done < <(git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- '*.sql' '*.SQL')
+done < <(
+  git -C "$repo_root" diff --name-only --diff-filter=ACMR "$current_commit" "$target_commit" -- '*.sql' '*.SQL' |
+    while IFS= read -r file; do
+      [[ -z $file ]] && continue
+      is_deployable_sql_file "$file" || continue
+      printf "%s\t%s\n" "$(sql_deploy_sort_key "$file")" "$file"
+    done |
+    sort -t $'\t' -k1,1 -k2,2 |
+    cut -f2-
+)
 
 if [[ ${#sql_files[@]} -gt 0 ]]; then
   check_sql_files_safety "${sql_files[@]}"
@@ -463,13 +521,18 @@ else
   printf "\n"
   printf "# SQL command preview from export_sql_deploy_commands.sh\n"
   (
+    export_sql_args=("$script_dir/export_sql_deploy_commands.sh")
+    if [[ -n $pem_file ]]; then
+      export_sql_args+=(--pem-file "$pem_file")
+    else
+      export_sql_args+=(--no-ssh-key)
+    fi
     cd "$deploy_source_dir"
     SSH_USER="$ssh_user" \
     DB_CONTAINER="$db_container" \
     DB_USER="$db_user" \
     DB_NAME="$db_name" \
-      "$script_dir/export_sql_deploy_commands.sh" \
-        --pem-file "$pem_file" \
+      "${export_sql_args[@]}" \
         "$current_commit" \
         "$host" \
         "$remote_sql_dir"
@@ -576,10 +639,16 @@ if [[ $env_name == "prod" ]]; then
   fi
 fi
 if [[ $dry_run == 1 ]]; then
-  printf "+ scp -i %s -r %s/* %s\n" \
-    "$(quote "$pem_file")" \
-    "$(quote "$dist_dir")" \
-    "$(quote "${remote_target}:${remote_app_root%/}/")"
+  if [[ -n $pem_file ]]; then
+    printf "+ scp -i %s -r %s/* %s\n" \
+      "$(quote "$pem_file")" \
+      "$(quote "$dist_dir")" \
+      "$(quote "${remote_target}:${remote_app_root%/}/")"
+  else
+    printf "+ scp -r %s/* %s\n" \
+      "$(quote "$dist_dir")" \
+      "$(quote "${remote_target}:${remote_app_root%/}/")"
+  fi
 else
   shopt -s nullglob
   dist_items=("$dist_dir"/*)

@@ -1,9 +1,9 @@
 # Remote SQL and Vue Deploy Tool Spec
 
 ## Goal
-- Provide one operator-facing deploy script for pushing SQL changes and the Vue static application to either the test or production environment.
+- Provide one operator-facing deploy script for pushing SQL changes and the Vue static application to stage, local test, or production environments.
 - Track deployed git versions in both the remote environment and the local development repository.
-- Make test and production builds explicit and environment-specific.
+- Make stage, local test, and production builds explicit and environment-specific.
 
 ## Proposed Script
 - Path: `scripts/deploy_remote.sh`
@@ -24,14 +24,15 @@ Implementation status:
 Required:
 - `--target <git-commit>`
   - Target commit to deploy.
-- `--env test|prod`
+- `--env stage|localtest|prod`
   - Deployment environment.
 
 Optional:
 - `--current <git-commit>`
   - Current deployed version. If omitted, read from the remote version file.
 - `--pem-file <path>` / `--ssh-key <path>` / `-i <path>`
-  - SSH PEM/key file override. Normal operation should read this from `scripts/deploy_remote_settings.sh`.
+  - SSH PEM/key file override. Normal keyed operation should read this from `scripts/deploy_remote_settings.sh`.
+  - If `localtest` has no key configured, the script uses default SSH authentication without `-i`.
 - `--host <hostname>`
   - Override host for the selected environment.
 - `--dry-run`
@@ -43,7 +44,7 @@ Example:
 
 ```bash
 scripts/deploy_remote.sh \
-  --env test \
+  --env stage \
   --target 6967546d2925acaafcbbde34ee6b52778064b5b3
 ```
 
@@ -62,11 +63,14 @@ Example settings file:
 ```bash
 SSH_USER="ubuntu"
 
-TEST_HOST="test.example.com"
-TEST_SSH_KEY="../test.pem"
+STAGE_HOST="test.example.com"
+STAGE_SSH_KEY="../test.pem"
 
 PROD_HOST="craftbeer.aierp.jp"
 PROD_SSH_KEY="../production.pem"
+
+LOCALTEST_HOST="192.168.11.101"
+LOCALTEST_SSH_KEY=""
 
 REMOTE_APP_ROOT="/var/www/vue"
 REMOTE_VERSION_FILE="/var/www/vue/version"
@@ -93,16 +97,18 @@ Notes:
 
 Host resolution:
 - `--host` wins.
-- Otherwise use `TEST_HOST` when `--env test`.
+- Otherwise use `STAGE_HOST` when `--env stage`.
+- Otherwise use `LOCALTEST_HOST` when `--env localtest`.
 - Otherwise use `PROD_HOST` when `--env prod`.
 - If no host is resolved, fail.
 
 PEM/key resolution:
 - CLI `--pem-file` / `--ssh-key` / `-i` wins.
-- Otherwise use `TEST_SSH_KEY` when `--env test`.
+- Otherwise use `STAGE_SSH_KEY` when `--env stage`.
+- Otherwise use `LOCALTEST_SSH_KEY` when `--env localtest`; if it is empty or unset, use default SSH authentication and do not fall back to global `SSH_KEY`.
 - Otherwise use `PROD_SSH_KEY` when `--env prod`.
-- Otherwise use `SSH_KEY`.
-- Otherwise fail. Do not default production deploys to a hard-coded key.
+- Otherwise use `SSH_KEY` for `stage` and `prod`.
+- Otherwise fail for `stage` and `prod`. Do not default production deploys to a hard-coded key.
 
 ## Version Management
 Remote version file:
@@ -112,7 +118,8 @@ Remote version file:
 - Each successful deploy appends one JSONL row.
 
 Local version files:
-- `scripts/test_version`
+- `scripts/stage_version`
+- `scripts/localtest_version`
 - `scripts/prod_version`
 - These mirror successful deploy rows for the corresponding environment.
 - They are local operational records, not the authority over the remote server.
@@ -120,7 +127,7 @@ Local version files:
 Version row format:
 
 ```json
-{"deployed_at":"2026-06-01T12:34:56+09:00","env":"test","previous":"abc123","target":"def456","sql_backup":"/home/ubuntu/deploy_backups/test_20260601/db.dump","app_backup":"/home/ubuntu/deploy_backups/test_20260601/vue.tgz","status":"success"}
+{"deployed_at":"2026-06-01T12:34:56+09:00","env":"stage","previous":"abc123","target":"def456","sql_backup":"/home/ubuntu/deploy_backups/stage_20260601/db.dump","app_backup":"/home/ubuntu/deploy_backups/stage_20260601/vue.tgz","status":"success"}
 ```
 
 Current version resolution:
@@ -152,6 +159,15 @@ git rev-parse --verify "${target}^{commit}"
 git diff --name-only --diff-filter=ACMR "$current" "$target" -- '*.sql' '*.SQL'
 ```
 
+- Apply deployable SQL files in deterministic dependency order:
+  1. `DB/ddl/*`
+  2. `DB/dml/registry_def/*`
+  3. other `DB/dml/*`
+  4. `DB/function/*`
+  5. all remaining deployable SQL paths
+- Preserve path order within each phase.
+- This ensures registry definitions such as `recipe_body_schema_v2.sql` are deployed before MES recipe seeds that require them, such as `mes_recipe_highly_lively_ipa_10_b0349.sql`.
+
 - The future script can either:
   - reuse `scripts/export_sql_deploy_commands.sh` to print operator-visible commands, or
   - implement the same SQL copy/apply behavior directly.
@@ -174,8 +190,11 @@ Build command depends on `--env`:
 
 ```bash
 case "$env" in
-  test)
-    build_command="npm run build:test"
+  stage)
+    build_command="npm run build:stage"
+    ;;
+  localtest)
+    build_command="npm run build:localtest"
     ;;
   prod)
     build_command="npm run build:prod"
@@ -192,7 +211,8 @@ $build_command
 ```
 
 Current project scripts:
-- Test build: `npm run build:test`
+- Stage build: `npm run build:stage`
+- Local test build: `npm run build:localtest`
 - Production build: `npm run build:prod`
 
 Build output:
@@ -267,8 +287,10 @@ scp -i ../production.pem -r dist/* ubuntu@craftbeer.aierp.jp:/var/www/vue/
 Script equivalent:
 
 ```bash
-scp -i "$pem_file" -r beeradmin_tail/dist/* "${SSH_USER}@${host}:${REMOTE_APP_ROOT}/"
+scp ${optional_key_args} -r beeradmin_tail/dist/* "${SSH_USER}@${host}:${REMOTE_APP_ROOT}/"
 ```
+
+When no PEM/key is configured for `localtest`, `optional_key_args` is empty and SSH/SCP use default authentication.
 
 Version file safety:
 - Direct `scp -r dist/* /var/www/vue/` does not delete `/var/www/vue/version`, so it is compatible with the remote version file.
@@ -308,7 +330,7 @@ cp -R /home/ubuntu/vue_deploy/current/. /var/www/vue/
 ## Version File Update
 Only after SQL and Vue deployment both succeed:
 1. Append a success JSONL row to remote `/var/www/vue/version`.
-2. Append the same row to local `scripts/test_version` or `scripts/prod_version`.
+2. Append the same row to local `scripts/stage_version`, `scripts/localtest_version`, or `scripts/prod_version`.
 
 The row must include:
 - deploy time
@@ -345,10 +367,16 @@ Post-success rollback:
 ## Validation Plan
 - `bash -n scripts/deploy_remote.sh`
 - `scripts/deploy_remote.sh --help`
-- Dry-run test deploy:
+- Dry-run stage deploy:
 
 ```bash
-scripts/deploy_remote.sh --dry-run --env test --target <target> --current <current>
+scripts/deploy_remote.sh --dry-run --env stage --target <target> --current <current>
+```
+
+- Dry-run localtest deploy:
+
+```bash
+scripts/deploy_remote.sh --dry-run --env localtest --target <target> --current <current>
 ```
 
 - Dry-run prod deploy:
@@ -358,7 +386,9 @@ scripts/deploy_remote.sh --dry-run --env prod --target <target> --current <curre
 ```
 
 - Confirm the dry run selects:
-  - `npm run build:test` for `--env test`
+  - `npm run build:stage` for `--env stage`
+  - `npm run build:localtest` for `--env localtest`
   - `npm run build:prod` for `--env prod`
+- Confirm `--env localtest` omits `-i` when no key is configured, while `stage` and `prod` keep configured key paths.
 - Confirm SQL diff is based on `current..target`.
 - Confirm remote version file update is planned only after SQL and Vue success.

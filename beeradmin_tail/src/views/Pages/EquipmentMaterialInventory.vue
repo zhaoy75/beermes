@@ -178,6 +178,7 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { supabase } from '@/lib/supabase'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
 import { parseJstDateTimeInputToIso } from '@/lib/jstDateTime'
+import { createRequestKey } from '@/lib/requestKey'
 import { toast } from 'vue3-toastify'
 
 type InventoryRow = {
@@ -244,7 +245,7 @@ const allocationDialog = reactive<{
   error: string
   row: InventoryRow | null
   allocations: AllocationRow[]
-}>({ open: false, saving: false, loading: false, releasingId: '', releaseReason: '', saveRequestKey: crypto.randomUUID(), releaseRequestKeys: {}, error: '', row: null, allocations: [] })
+}>({ open: false, saving: false, loading: false, releasingId: '', releaseReason: '', saveRequestKey: createRequestKey(), releaseRequestKeys: {}, error: '', row: null, allocations: [] })
 const allocationForm = reactive({ kind: 'next_step', qty: '', targetBatchId: '', targetStepId: '', expiresAt: '', notes: '' })
 
 const filteredEquipmentOptions = computed(() => equipmentOptions.value.filter((option) => !filters.siteId || option.siteId === filters.siteId))
@@ -309,7 +310,7 @@ async function openAllocation(row: InventoryRow) {
   allocationDialog.row = row
   allocationDialog.error = ''
   allocationDialog.releaseReason = ''
-  allocationDialog.saveRequestKey = crypto.randomUUID()
+  allocationDialog.saveRequestKey = createRequestKey()
   allocationDialog.releaseRequestKeys = {}
   allocationDialog.allocations = []
   Object.assign(allocationForm, { kind: 'next_step', qty: '', targetBatchId: '', targetStepId: '', expiresAt: '', notes: '' })
@@ -371,7 +372,7 @@ async function releaseAllocation(allocationId: string) {
   }
   allocationDialog.releasingId = allocationId
   allocationDialog.error = ''
-  const requestKey = allocationDialog.releaseRequestKeys[allocationId] ?? crypto.randomUUID()
+  const requestKey = allocationDialog.releaseRequestKeys[allocationId] ?? createRequestKey()
   allocationDialog.releaseRequestKeys[allocationId] = requestKey
   try {
     const { error } = await supabase.rpc('equipment_material_allocation_release', {
@@ -391,7 +392,7 @@ async function releaseAllocation(allocationId: string) {
 }
 
 watch(() => filters.siteId, () => { if (!filteredEquipmentOptions.value.some((option) => option.id === filters.equipmentId)) filters.equipmentId = '' })
-watch(allocationForm, () => { if (allocationDialog.open && !allocationDialog.saving) allocationDialog.saveRequestKey = crypto.randomUUID() }, { deep: true })
+watch(allocationForm, () => { if (allocationDialog.open && !allocationDialog.saving) allocationDialog.saveRequestKey = createRequestKey() }, { deep: true })
 watch(() => allocationDialog.releaseReason, () => { if (!allocationDialog.releasingId) allocationDialog.releaseRequestKeys = {} })
 watch(() => allocationForm.targetBatchId, async (batchId) => {
   allocationForm.targetStepId = ''

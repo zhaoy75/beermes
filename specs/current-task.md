@@ -8,6 +8,7 @@
 - Preserve the current production `移入出登録` workflows and their produced-beer movement, tax, lot-split, rollback, and fast-entry behavior.
 
 ## Scope
+- Support equipment-material command request keys in browsers or HTTP stage environments where `crypto.randomUUID` is unavailable, without weakening unchanged-submission retry stability.
 - Remediate the second source-review findings before promotion: canonical database lock order, retry-stable command keys, enforceable output storage policy, effective expiry handling, live allocation targets, and broader contract coverage.
 - Define ownership boundaries between physical inventory, immutable movements, lots/genealogy, and planned allocations.
 - Define `mes.equipment_material_allocation` as the only new table in the recommended first implementation.
@@ -54,6 +55,7 @@
 - `DB/function/100_public.batch_step_post_inventory_outputs.sql`
 - `beeradmin_tail/src/views/Pages/EquipmentMaterialInventory.vue`
 - `beeradmin_tail/src/views/Pages/EquipmentMaterialMovements.vue`
+- `beeradmin_tail/src/lib/requestKey.ts`
 - `beeradmin_tail/src/views/Pages/ProducedBeer.vue`
 - `beeradmin_tail/src/views/Pages/ProducedBeerMovementEdit.vue`
 - `beeradmin_tail/src/views/Pages/ProductMoveFast.vue`
@@ -78,6 +80,7 @@
 - Treat elapsed active allocations as logically expired for availability, UI, and batch-deletion blockers without rewriting historical rows during reads.
 
 ## Validation Plan
+- Verify request-key creation with `crypto.randomUUID`, with only `crypto.getRandomValues`, and with no Web Crypto implementation; confirm equipment pages contain no direct `crypto.randomUUID()` calls.
 - Cross-check the grand design against current equipment inventory columns, movement lines, output posting, material-actual consumption, inventory read models, tank capacity data, and existing UI routes.
 - Confirm all quantity and timestamp rules follow durable domain documents.
 - Confirm proposed function versioning and permissions follow stored-function rules.
@@ -94,6 +97,7 @@
 - Test configured equipment output rejection without a tank, non-tank/status/reservation destination blockers, capacity/content blockers, expired-allocation visibility, and archived-target rejection.
 
 ## Final Decisions
+- Generate client command keys through one compatibility helper. Prefer browser UUIDs, use random bytes when UUID convenience APIs are unavailable, and retain a non-cryptographic uniqueness fallback because request keys are idempotency identifiers rather than secrets.
 - Keep `inv_movements` / `inv_movement_lines` as the physical source of truth and `inv_inventory` as projection only.
 - Add only `mes.equipment_material_allocation` in the recommended first implementation; do not add columns to existing inventory, movement, lot, or MES execution tables.
 - Store typed source position and target batch/step/plan references on allocations; use versioned movement metadata for allocation and cross-batch execution context.
@@ -120,6 +124,7 @@
 - Reject allocation creation against archived batches and prevent a recipe output configured for equipment storage from being downgraded to site stock during execution.
 
 ## Validation Results
+- Replaced direct equipment-page `crypto.randomUUID()` calls with `createRequestKey()`. Runtime compatibility checks passed for native UUID, `getRandomValues`-only, and no-Web-Crypto environments; equipment pages contain no remaining direct calls.
 - Implemented one additive allocation table, internal position guards, allocation/transfer/reversal/read RPCs, process-output tank checks, process-step allocation consumption, dedicated inventory/movement pages, and development-gated navigation.
 - Added explicit `equipment_id is null` isolation to current `product_move` inventory mutations and current `移入出登録` candidate/history views; equipment movements are rejected by product rollback.
 - Added `DB/test/equipment_material_contract.sql`. It loaded every changed SQL file inside `BEGIN/ROLLBACK` and passed runtime checks for allocation create/retry/release, duplicate terminal-key rejection, archived-target rejection, logical-expiry visibility and batch-deletion behavior, same-site transfer preview/post/retry, capacity and exclusive-reservation rejection, stale-preview rejection, reversal preview/execute/retry, and final inventory restoration using local fixtures.

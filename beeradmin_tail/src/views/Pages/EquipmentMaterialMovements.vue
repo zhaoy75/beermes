@@ -72,6 +72,7 @@ import { ArrowRightLeft, Eye, RefreshCw, Undo2, Warehouse, X } from 'lucide-vue-
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { formatJstDateTime, jstNowDateTimeInput, parseJstDateTimeInputToIso } from '@/lib/jstDateTime'
+import { createRequestKey } from '@/lib/requestKey'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import { toast } from 'vue3-toastify'
@@ -100,8 +101,8 @@ const transferForm = reactive({ sourceKey: '', destinationEquipmentId: '', qty: 
 const transferPreview = ref<TransferPreview | null>(null)
 const transferError = ref('')
 const transferBusy = ref(false)
-const transferRequestKey = ref(crypto.randomUUID())
-const reverseDialog = reactive<{ open: boolean, saving: boolean, error: string, reason: string, requestKey: string, row: MovementRow | null, planHash: string }>({ open: false, saving: false, error: '', reason: '', requestKey: crypto.randomUUID(), row: null, planHash: '' })
+const transferRequestKey = ref(createRequestKey())
+const reverseDialog = reactive<{ open: boolean, saving: boolean, error: string, reason: string, requestKey: string, row: MovementRow | null, planHash: string }>({ open: false, saving: false, error: '', reason: '', requestKey: createRequestKey(), row: null, planHash: '' })
 
 const selectedPosition = computed(() => positions.value.find((position) => positionKey(position) === transferForm.sourceKey) ?? null)
 const destinationEquipmentOptions = computed(() => equipmentOptions.value.filter((equipment) => equipment.siteId === selectedPosition.value?.site_id && equipment.id !== selectedPosition.value?.equipment_id && tankEquipmentIds.value.has(equipment.id)))
@@ -147,15 +148,15 @@ function transferPayload() {
 }
 
 async function previewTransfer() { const payload = transferPayload(); if (!payload || !payload.movement_at || !payload.reason || !Number.isFinite(payload.qty) || payload.qty <= 0) { transferError.value = t('equipmentMaterialMovements.transfer.validation'); return } transferBusy.value = true; transferError.value = ''; try { const { data, error } = await supabase.rpc('equipment_material_transfer_preview', { p_doc: payload }); if (error) throw toRpcUserError(error); transferPreview.value = data as TransferPreview } catch (error) { transferError.value = formatRpcErrorMessage(error) } finally { transferBusy.value = false } }
-async function postTransfer() { const payload = transferPayload(); if (!payload || !transferPreview.value?.can_post) return; transferBusy.value = true; try { const { error } = await supabase.rpc('equipment_material_transfer_post', { p_doc: { ...payload, expected_plan_hash: transferPreview.value.plan_hash } }); if (error) throw toRpcUserError(error); toast.success(t('equipmentMaterialMovements.transfer.posted')); transferPreview.value = null; transferRequestKey.value = crypto.randomUUID(); await loadOptionsAndPositions(); await loadHistory(); activeTab.value = 'history' } catch (error) { transferError.value = formatRpcErrorMessage(error) } finally { transferBusy.value = false } }
+async function postTransfer() { const payload = transferPayload(); if (!payload || !transferPreview.value?.can_post) return; transferBusy.value = true; try { const { error } = await supabase.rpc('equipment_material_transfer_post', { p_doc: { ...payload, expected_plan_hash: transferPreview.value.plan_hash } }); if (error) throw toRpcUserError(error); toast.success(t('equipmentMaterialMovements.transfer.posted')); transferPreview.value = null; transferRequestKey.value = createRequestKey(); await loadOptionsAndPositions(); await loadHistory(); activeTab.value = 'history' } catch (error) { transferError.value = formatRpcErrorMessage(error) } finally { transferBusy.value = false } }
 
-async function openReverse(row: MovementRow) { reverseDialog.open = true; reverseDialog.row = row; reverseDialog.reason = ''; reverseDialog.requestKey = crypto.randomUUID(); reverseDialog.error = ''; reverseDialog.planHash = ''; try { const { data, error } = await supabase.rpc('equipment_material_movement_reverse', { p_movement_id: row.movement_id, p_doc: {} }); if (error) throw toRpcUserError(error); const plan = data as ReversePreview; if (!plan?.can_reverse) throw new Error(plan?.blockers?.[0]?.message || t('equipmentMaterialMovements.reverse.blocked')); reverseDialog.planHash = String(plan.plan_hash ?? '') } catch (error) { reverseDialog.error = formatRpcErrorMessage(error) } }
+async function openReverse(row: MovementRow) { reverseDialog.open = true; reverseDialog.row = row; reverseDialog.reason = ''; reverseDialog.requestKey = createRequestKey(); reverseDialog.error = ''; reverseDialog.planHash = ''; try { const { data, error } = await supabase.rpc('equipment_material_movement_reverse', { p_movement_id: row.movement_id, p_doc: {} }); if (error) throw toRpcUserError(error); const plan = data as ReversePreview; if (!plan?.can_reverse) throw new Error(plan?.blockers?.[0]?.message || t('equipmentMaterialMovements.reverse.blocked')); reverseDialog.planHash = String(plan.plan_hash ?? '') } catch (error) { reverseDialog.error = formatRpcErrorMessage(error) } }
 function closeReverse() { if (!reverseDialog.saving) reverseDialog.open = false }
 async function executeReverse() { if (!reverseDialog.row || !reverseDialog.planHash || !reverseDialog.reason) { reverseDialog.error = t('equipmentMaterialMovements.reverse.reasonRequired'); return } reverseDialog.saving = true; try { const { error } = await supabase.rpc('equipment_material_movement_reverse', { p_movement_id: reverseDialog.row.movement_id, p_doc: { request_key: reverseDialog.requestKey, expected_plan_hash: reverseDialog.planHash, reason: reverseDialog.reason } }); if (error) throw toRpcUserError(error); toast.success(t('equipmentMaterialMovements.reverse.done')); reverseDialog.open = false; await loadOptionsAndPositions(); await loadHistory() } catch (error) { reverseDialog.error = formatRpcErrorMessage(error) } finally { reverseDialog.saving = false } }
 
-watch(transferForm, () => { transferPreview.value = null; transferError.value = ''; transferRequestKey.value = crypto.randomUUID() }, { deep: true })
+watch(transferForm, () => { transferPreview.value = null; transferError.value = ''; transferRequestKey.value = createRequestKey() }, { deep: true })
 watch(() => transferForm.sourceKey, () => { if (!destinationEquipmentOptions.value.some((option) => option.id === transferForm.destinationEquipmentId)) transferForm.destinationEquipmentId = '' })
-watch(() => reverseDialog.reason, () => { if (reverseDialog.open && !reverseDialog.saving) reverseDialog.requestKey = crypto.randomUUID() })
+watch(() => reverseDialog.reason, () => { if (reverseDialog.open && !reverseDialog.saving) reverseDialog.requestKey = createRequestKey() })
 
 onMounted(async () => { try { await loadOptionsAndPositions(); await loadHistory(); const source = positions.value.find((position) => position.lot_id === route.query.lot && position.site_id === route.query.site && position.equipment_id === route.query.equipment && position.uom_id === route.query.uom); if (source) { transferForm.sourceKey = positionKey(source); activeTab.value = 'register' } } catch (error) { historyError.value = formatRpcErrorMessage(error) } })
 </script>

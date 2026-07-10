@@ -196,6 +196,7 @@
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <button
+                v-if="canCreateManualStep"
                 class="rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
                 type="button"
                 :disabled="executionLoading || !batchId"
@@ -604,42 +605,6 @@
       @close="closeLotDagDialog"
     />
 
-    <div v-if="stepDialog.open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" @click.self="closeAddStepDialog">
-      <div class="w-full max-w-xl rounded-lg border border-gray-200 bg-white shadow-xl">
-        <header class="border-b px-4 py-3">
-          <h3 class="font-semibold text-gray-900">{{ t('batch.edit.addProcessStep') }}</h3>
-          <p class="mt-1 text-xs text-gray-500">{{ t('batch.edit.processStepOrderHint') }}</p>
-        </header>
-        <section class="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
-          <div>
-            <label class="mb-1 block text-sm text-gray-600" for="batchStepCode">{{ t('batch.edit.stepCode') }}<span class="text-red-600">*</span></label>
-            <input id="batchStepCode" v-model.trim="stepDialog.form.step_code" class="h-[40px] w-full rounded border px-3" />
-            <p v-if="stepDialog.errors.step_code" class="mt-1 text-xs text-red-600">{{ stepDialog.errors.step_code }}</p>
-          </div>
-          <div>
-            <label class="mb-1 block text-sm text-gray-600" for="batchStepName">{{ t('batch.edit.stepName') }}<span class="text-red-600">*</span></label>
-            <input id="batchStepName" v-model.trim="stepDialog.form.step_name" class="h-[40px] w-full rounded border px-3" />
-            <p v-if="stepDialog.errors.step_name" class="mt-1 text-xs text-red-600">{{ stepDialog.errors.step_name }}</p>
-          </div>
-          <div>
-            <label class="mb-1 block text-sm text-gray-600" for="batchStepDuration">{{ t('batch.edit.stepDurationMinutes') }}</label>
-            <input id="batchStepDuration" v-model.trim="stepDialog.form.planned_duration_min" type="number" min="0" step="1" class="h-[40px] w-full rounded border px-3" />
-            <p v-if="stepDialog.errors.planned_duration_min" class="mt-1 text-xs text-red-600">{{ stepDialog.errors.planned_duration_min }}</p>
-          </div>
-          <div class="md:col-span-2">
-            <label class="mb-1 block text-sm text-gray-600" for="batchStepNotes">{{ t('batch.edit.notes') }}</label>
-            <textarea id="batchStepNotes" v-model.trim="stepDialog.form.notes" rows="3" class="w-full rounded border px-3 py-2"></textarea>
-          </div>
-          <p v-if="stepDialog.globalError" class="md:col-span-2 text-sm text-red-600">{{ stepDialog.globalError }}</p>
-        </section>
-        <footer class="flex items-center justify-end gap-2 border-t px-4 py-3">
-          <button class="rounded border px-3 py-2 hover:bg-gray-100" type="button" :disabled="stepDialog.loading" @click="closeAddStepDialog">{{ t('common.cancel') }}</button>
-          <button class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700 disabled:opacity-50" type="button" :disabled="stepDialog.loading" @click="saveProcessStep">
-            {{ stepDialog.loading ? t('common.saving') : t('common.save') }}
-          </button>
-        </footer>
-      </div>
-    </div>
   </AdminLayout>
 </template>
 
@@ -689,7 +654,7 @@ import { DEVELOPMENT_MODE_ENABLED } from '@/lib/devMode'
 import { formatProcessPath } from '@/lib/recipeProcessTree'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
-import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
+import { getCurrentTenantContext, isCurrentUserTenantAdmin } from '@/modules/tenant/services/tenantContext'
 import { formatVolume } from '@/lib/volumeFormat'
 
 const route = useRoute()
@@ -710,6 +675,7 @@ const tenantId = ref<string | null>(null)
 const batch = ref<any>(null)
 const loadingBatch = ref(false)
 const savingBatch = ref(false)
+const canCreateManualStep = ref(false)
 const taxLockedReportCount = ref(0)
 const lotDagDialog = reactive({
   open: false,
@@ -983,19 +949,6 @@ const executionDeviations = ref<BatchDeviationRow[]>([])
 const executionSummary = ref<Record<string, any> | null>(null)
 const executionLoading = ref(false)
 const executionError = ref('')
-const stepDialog = reactive({
-  open: false,
-  loading: false,
-  globalError: '',
-  errors: {} as Record<string, string>,
-  form: {
-    step_code: '',
-    step_name: '',
-    planned_duration_min: '',
-    notes: '',
-  },
-})
-
 const releasedRecipeReference = computed(() => asRecord(batch.value?.released_reference_json))
 const releasedRecipeBody = computed(() => asRecord(batch.value?.recipe_json))
 const brewingLedgerPreviewModel = computed(() => {
@@ -1277,6 +1230,7 @@ async function fetchBatch() {
   try {
     loadingBatch.value = true
     await ensureTenant()
+    canCreateManualStep.value = await isCurrentUserTenantAdmin()
     await Promise.all([loadBatchOptions(), loadBatchStatusOptions(), loadSites(), loadBeerCategories(), fetchPackageCategories(), loadVolumeUoms(), loadUoms()])
     const { data, error } = await supabase.rpc('batch_get_detail', {
       p_batch_id: batchId.value,
@@ -2403,85 +2357,12 @@ async function openExecutionSummary() {
   })
 }
 
-function openAddStepDialog() {
-  stepDialog.open = true
-  stepDialog.globalError = ''
-  stepDialog.errors = {}
-  stepDialog.form.step_code = ''
-  stepDialog.form.step_name = ''
-  stepDialog.form.planned_duration_min = ''
-  stepDialog.form.notes = ''
-}
-
-function closeAddStepDialog() {
-  if (stepDialog.loading) return
-  stepDialog.open = false
-}
-
-function validateStepDialog() {
-  const errors: Record<string, string> = {}
-  const stepCode = stepDialog.form.step_code.trim()
-  const stepName = stepDialog.form.step_name.trim()
-  if (!stepCode) errors.step_code = t('errors.required', { field: t('batch.edit.stepCode') })
-  if (!stepName) errors.step_name = t('errors.required', { field: t('batch.edit.stepName') })
-  const durationText = stepDialog.form.planned_duration_min.trim()
-  if (durationText) {
-    const duration = Number(durationText)
-    if (!Number.isFinite(duration) || duration < 0) {
-      errors.planned_duration_min = t('batch.edit.stepDurationInvalid')
-    }
-  }
-  stepDialog.errors = errors
-  return Object.keys(errors).length === 0
-}
-
-async function saveProcessStep() {
-  if (!batchId.value || !validateStepDialog()) return
-  try {
-    stepDialog.loading = true
-    stepDialog.globalError = ''
-    const tenant = await ensureTenant()
-    const maxStepNo = executionSteps.value.reduce((max, step) => Math.max(max, Number(step.step_no ?? 0)), 0)
-    const durationText = stepDialog.form.planned_duration_min.trim()
-    const plannedDurationSec = durationText ? Math.round(Number(durationText) * 60) : null
-    const stepNo = maxStepNo + 10
-    const stepCode = stepDialog.form.step_code.trim()
-    const stepName = stepDialog.form.step_name.trim()
-    const notes = stepDialog.form.notes.trim() || null
-
-    const { error } = await mesClient()
-      .from('batch_step')
-      .insert({
-        tenant_id: tenant,
-        batch_id: batchId.value,
-        step_no: stepNo,
-        step_code: stepCode,
-        step_name: stepName,
-        step_template_code: null,
-        planned_duration_sec: plannedDurationSec,
-        status: 'open',
-        planned_params: {},
-        actual_params: {},
-        quality_checks_json: [],
-        snapshot_json: {
-          source: 'batch_edit_manual_step',
-          order_policy: 'append_only',
-        },
-        notes,
-      })
-    if (error) throw error
-
-    stepDialog.open = false
-    await loadBatchExecution(batchId.value)
-    toast.success(t('batch.edit.processStepAdded'))
-  } catch (err) {
-    console.error(err)
-    stepDialog.globalError = formatRpcErrorMessage(err, {
-      fallbackKey: 'batch.edit.processStepAddFailed',
-    })
-  } finally {
-    stepDialog.loading = false
-  }
+async function openAddStepDialog() {
+  if (!batchId.value) return
+  await router.push({
+    name: 'batchStepDefinitionCreate',
+    params: { batchId: batchId.value },
+  })
 }
 
 async function deleteProcessStep(step: BatchExecutionStepRow) {

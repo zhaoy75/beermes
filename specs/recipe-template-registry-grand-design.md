@@ -296,8 +296,11 @@ Rules:
 - Avoid two authoritative values for the same process-control target. If a process-time parameter exists, `duration_sec` should either be derived from that parameter for scheduling or treated as a non-authoritative estimate.
 - Embedded step template definitions may use `default_duration_sec`; template copy maps that value into the recipe node's `duration_sec` only as the default schedule duration.
 - `step_template_code` resolves against `definitions.step_templates[]` in the same `recipe_template` record.
-- Trace/data-capture concrete definitions are execution concerns and should resolve from the selected `batch_template`, not from the recipe template.
-- Recipe nodes may keep lightweight `data_capture_template_codes[]` as authoring intent, but the concrete `data_capture_templates[]` copied to `mes.batch_step.snapshot_json` must come from the batch template during release.
+- Reusable trace/data-capture definitions are execution concerns and resolve from the selected `batch_template` through `data_capture_template_codes[]`.
+- A recipe node may also own complete `data_capture_templates[]` definitions for custom fields that apply only to that executable step.
+- Custom node definitions are first-class recipe-version content, not registry overrides. They are copied into `mes.batch_step.snapshot_json` during release.
+- A custom node template must not use a code also selected through `data_capture_template_codes[]`; reusable and custom ownership must remain unambiguous.
+- Actual captured trace rows never belong in the recipe version. They remain batch execution data.
 
 ### Embedded Step Template Definition Schema
 
@@ -367,7 +370,7 @@ Rules:
 
 ### Embedded Data-Capture Template Definition Schema
 
-Recommended shape for objects in `batch_template.spec.data_capture_templates[]`:
+Recommended shape for objects in reusable `batch_template.spec.data_capture_templates[]` and custom executable-node `data_capture_templates[]`:
 
 ```json
 {
@@ -386,6 +389,13 @@ Required fields:
 - `template_name`
 - `template_version`
 - `fields`
+
+Ownership rules:
+- Use `batch_template.spec.data_capture_templates[]` when the same definition is reusable across recipes or steps.
+- Use executable-node `data_capture_templates[]` when fields are specific to one recipe step.
+- Selecting a reusable definition stores only its code in node `data_capture_template_codes[]`.
+- Defining a custom template stores its complete object only in node `data_capture_templates[]`.
+- Inline custom definitions must survive process-tree normalization, flat-step compatibility generation, recipe copy, version-up, preview, and release.
 
 Supported initial `repeat_mode` values:
 - `ad_hoc`
@@ -528,7 +538,7 @@ Initial `execution.timing.mode` values:
 For `execution.timing.mode = "after_observation"`:
 - `source_template_code` is required
 - `source_field_code` is required when the condition reads a field value
-- in the first implementation, `source_template_code` must reference a `data_capture_templates[].template_code` on the same process node and released step
+- in the first implementation, `source_template_code` must reference either a code selected in `data_capture_template_codes[]` or a custom `data_capture_templates[].template_code` on the same process node; after release, it must resolve to a template on the same released step
 - `row_selector` defines which observation row is used:
   - `latest`
   - `first`
@@ -1037,8 +1047,10 @@ At batch release, the system should resolve local template codes and batch-templ
 Resolution rules:
 - `data_capture_template_codes[]` may exist while authoring.
 - `batch_template.spec.data_capture_templates[]` is the canonical reusable definition source.
+- executable-node `data_capture_templates[]` is the canonical source for recipe-specific custom definitions.
 - `mes.batch_step.snapshot_json.data_capture_templates[]` is the canonical released runtime definition array.
-- If recipe nodes also contain concrete `data_capture_templates[]` during migration, release must either prefer the selected batch template or reject conflicting duplicate `template_code` values.
+- Release resolves reusable codes from the selected batch template, appends custom node definitions in authoring order, and rejects conflicting duplicate `template_code` values.
+- A custom template does not need an entry in `data_capture_template_codes[]` and must not be validated as a registry reference.
 - After release, execution must read trace definitions from the batch-step snapshot, not from the active registry row.
 
 ### Trace Field Runtime Rules
@@ -1227,6 +1239,7 @@ Validation should be layered:
 - active `recipe_body_v2` schema accepts every field emitted by template copy
 - local `step_template_code` values exist in `definitions.step_templates[]`
 - local `data_capture_template_codes[]` values exist in the selected `batch_template.spec.data_capture_templates[]`
+- custom executable-node `data_capture_templates[]` satisfy the active recipe schema
 
 4. Semantic validation
 - process node IDs are unique within recipe version
@@ -1239,6 +1252,10 @@ Validation should be layered:
 - `definitions.step_templates[].template_code` values are unique within one `recipe_template` record
 - `batch_template.spec.data_capture_templates[].template_code` values are unique within one `batch_template` record
 - `data_capture_template_codes[]` and `data_capture_templates[]` do not contain unresolved conflicts for the same `template_code`
+- `data_capture_templates[].fields[].field_code` values are unique within each template
+- custom template and field codes are stable non-empty ASCII codes
+- `select` fields contain non-empty unique `allowed_values` entries
+- custom material/lot/consumption confirmation fields are rejected; those belong to material requirements and actual-material execution
 - executable nodes are leaves in the first implementation
 - group nodes do not create execution rows unless explicitly configured
 - required data-capture templates have required fields
@@ -1283,6 +1300,21 @@ The step editor should expose:
 - material requirement timing/condition behavior
 
 For `recipe_body_v2`, editing should target process tree nodes. `flow.steps[]` remains generated compatibility data.
+
+Trace authoring in the step editor has two modes:
+- reusable-template selection:
+  - options come from the recipe's effective `batch_template`, resolved from the recipe's batch-template key/default by the same rule used during release
+  - selected values persist as `data_capture_template_codes[]`
+- custom field authoring:
+  - template metadata and ordered field rows persist as full `data_capture_templates[]`
+  - new definitions receive system-managed `template_version = 1` and the recipe/business timezone
+  - `select` choices persist as `allowed_values[]`; numeric fields may define `min`, `max`, and `precision`
+  - initial field types are `text`, `number`, `date`, `time`, `timestamp`, `bool`, and `select`
+  - `json` remains hidden until the execution workspace has a dedicated JSON control
+
+The editor shows a read-only field preview for reusable templates and editable rows only for custom templates. It must not offer `MATERIAL_ACTION_CONFIRMATION` as a trace authoring option because material-action confirmation is canonical on actual-material rows.
+
+Batch Edit reuses the same full process-step definition page source rather than maintaining a reduced add-step form. In batch-manual-create mode, the page persists the complete definition atomically through `public.batch_step_manual_create`, then navigates to `工程実行` so definition entry and actual-result entry remain separate phases.
 
 ### Execution Workspace
 
@@ -1342,6 +1374,9 @@ This keeps repeated data queryable and avoids unbounded JSON mutation inside a s
 - Copy template content into `mst_recipe_version.recipe_body_json`.
 - Resolve local `step_template_code` into concrete recipe-node fields before or during approval.
 - Resolve local `data_capture_template_codes[]` into concrete batch-step snapshot fields during batch release from the selected batch template.
+- Add step-level custom trace-field authoring backed by executable-node `data_capture_templates[]`.
+- Preserve both trace arrays in `convertStepsToProcessTree()` and `buildCompatibilityStepsFromProcessTree()`.
+- Make the execution workspace consume `allowed_values[]` when rendering custom `select` trace fields.
 - Keep `flow.process_tree[]` canonical.
 - Generate `flow.steps[]` from executable leaves.
 - Do not enable template copy until the active `recipe_body_v2` schema accepts the new process-node fields.
@@ -1371,6 +1406,7 @@ First runtime slice should be conservative:
 - registry seeds only for craft beer template and a generic daily process observation template
 - recipe creation can copy from template
 - step editor can display and edit copied template fields
+- step editor can select reusable trace templates and edit recipe-step custom trace fields
 - release snapshots template definitions into batch steps
 - no general expression engine
 - only operator-confirmed material requirement execution can post inventory

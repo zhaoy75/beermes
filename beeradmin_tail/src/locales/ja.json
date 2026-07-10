@@ -52,6 +52,7 @@
     "families": {
       "BSEA": { "message": "設備割当の入力内容を確認してください。（{code}）" },
       "BSBC": { "message": "工程完了時の原材料消費を処理できません。入力内容と在庫を確認してください。（{code}）" },
+      "BSTC": { "message": "必須トレースの入力値が工程定義を満たすまで工程を完了できません。（{code}）" },
       "BSSMA": { "message": "工程原材料実績を保存できません。入力内容と在庫を確認してください。（{code}）" },
       "DRC": { "message": "国内課税移出を完了できません。対象ロットと移出先を確認してください。（{code}）" },
       "GTR": { "message": "酒税率を取得できません。税率マスタを確認してください。（{code}）" },
@@ -576,6 +577,9 @@
       "executionEmpty": "工程実行データはありません。",
       "executionSummaryButton": "実行サマリー",
       "addProcessStep": "工程を追加",
+      "processStepDefinitionHint": "先に工程ステップを定義し、次のページで実績を入力します。",
+      "saveDefinitionAndEnterActual": "保存して実績入力へ",
+      "stepDefinitionBatchNotFound": "工程定義の対象バッチが見つかりません。",
       "processStepOrderHint": "工程順は変更できません。順序を変える場合は工程を削除して追加し直してください。",
       "stepDurationMinutes": "予定時間（分）",
       "stepDurationInvalid": "予定時間は0以上の数値で入力してください。",
@@ -700,6 +704,10 @@
       "stepTraceNoTemplates": "この工程にトレーステンプレートは定義されていません。",
       "stepAddTraceRow": "トレース行を追加",
       "stepTraceNumberInvalid": "{field} は数値で入力してください。",
+      "stepTraceNumberMin": "{field} は {min} 以上で入力してください。",
+      "stepTraceNumberMax": "{field} は {max} 以下で入力してください。",
+      "stepTraceNumberPrecision": "{field} は小数点以下 {precision} 桁以内で入力してください。",
+      "stepTraceRequiredForCompletion": "工程を完了する前に必須トレース「{template}」を記録してください。",
       "stepConsumedAt": "投入日時",
       "stepMaterial": "原材料",
       "stepLot": "ロット",
@@ -4598,10 +4606,12 @@
       "sectionEquipments": "設備",
       "sectionParameters": "パラメータ",
       "sectionQa": "QA",
+      "sectionTraceDefinitions": "トレース定義",
       "stepMaterialsHint": "この工程ステップで消費する原材料と出力される中間品・製品を編集します。",
       "stepEquipmentHint": "この工程ステップで必要な設備要件を編集します。",
       "stepParametersHint": "このページでは工程ステップに紐づくパラメータを編集します。",
       "stepQualityHint": "このページでは工程ステップに紐づく品質チェックを編集します。",
+      "stepTraceHint": "工程実行で作業者が入力するトレース項目を定義します。",
       "inputMaterialsTitle": "入力原材料",
       "outputMaterialsTitle": "出力材料",
       "addInputMaterial": "入力原材料を追加",
@@ -4651,6 +4661,14 @@
       "materialSaved": "原材料を保存しました。",
       "outputSaved": "出力を保存しました。",
       "stepSaved": "工程ステップを保存しました。"
+    }
+  },
+  "traceEditor": {
+    "reusableTitle": "再利用テンプレート", "customTitle": "カスタムトレース", "noReusable": "利用できる再利用トレーステンプレートはありません。", "noCustom": "カスタムトレース定義はありません。", "addTemplate": "カスタムテンプレートを追加", "addField": "フィールドを追加", "templateCode": "テンプレートコード", "templateName": "テンプレート名", "requiredForCompletion": "完了時に必須", "fieldCode": "フィールドコード", "fieldLabel": "表示名", "dataType": "データ型", "uom": "単位", "required": "必須", "constraints": "制約 / 選択肢", "min": "最小", "max": "最大", "precision": "小数桁", "allowedValuesPlaceholder": "選択肢を1行ずつ入力",
+    "repeatModes": { "ad_hoc": "随時", "daily": "日次", "per_shift": "シフトごと", "hourly": "時間ごと", "per_sample": "サンプルごと", "per_equipment": "設備ごと" },
+    "dataTypes": { "text": "テキスト", "number": "数値", "date": "日付", "time": "時刻", "timestamp": "日時", "bool": "はい / いいえ", "select": "選択" },
+    "errors": {
+      "loadReusableFailed": "再利用トレーステンプレートの読込に失敗しました: {message}", "batchTemplateUnavailable": "バッチテンプレート {template} に利用可能なトレーステンプレートがありません。", "reusableUnknown": "再利用テンプレート {template} は利用できません。", "templateCodeRequired": "カスタムテンプレートコードは必須です。", "templateCodeInvalid": "テンプレートコード {template} は ASCII コードで入力してください。", "templateCodeDuplicate": "テンプレートコード {template} が重複しています。", "templateCodeConflict": "テンプレートコード {template} は再利用定義で使用されています。", "templateNameRequired": "テンプレート {template} の名称は必須です。", "templateFieldsRequired": "テンプレート {template} には1件以上のフィールドが必要です。", "fieldCodeRequired": "テンプレート {template} のフィールドコードは必須です。", "fieldCodeInvalid": "フィールドコード {field} は ASCII コードで入力してください。", "fieldCodeDuplicate": "フィールドコード {field} が重複しています。", "fieldLabelRequired": "フィールド {field} の表示名は必須です。", "fieldTypeInvalid": "フィールド {field} のデータ型は未対応です。", "fieldUomUnknown": "フィールド {field} の単位 {uom} は存在しません。", "fieldNumberRangeInvalid": "フィールド {field} の最小値は最大値以下にしてください。", "fieldPrecisionInvalid": "フィールド {field} の小数桁は0以上の整数で入力してください。", "fieldAllowedValuesRequired": "選択フィールド {field} には選択肢が必要です。", "fieldAllowedValuesDuplicate": "選択フィールド {field} の選択肢が重複しています。", "materialActionReserved": "テンプレート {template} は原材料実績用のためトレースとして定義できません。"
     }
   }
 }

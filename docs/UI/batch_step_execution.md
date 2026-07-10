@@ -233,8 +233,11 @@
   - fallback `mes.batch_step.planned_params.data_capture_templates` when available
 - trace rows are rendered from released template fields.
 - `DAILY_PROCESS_OBSERVATION` is rendered as a compact editable table, with one saved `data_capture[]` row per table row.
-- `MATERIAL_ACTION_CONFIRMATION` is rendered as a compact editable table, with one saved `data_capture[]` row per table row.
+- Material-action confirmation is edited only on the corresponding actual-material row and persisted in `mes.batch_material_actual.snapshot_json.material_action_confirmation`.
+- Legacy `MATERIAL_ACTION_CONFIRMATION` trace rows are hidden but preserved when other execution details are saved.
 - Other trace templates keep the generic card-style field layout.
+- A template marked `required_for_completion` must have a captured row before status can change to `completed`.
+- Required trace fields and numeric `min`, `max`, and `precision` constraints are enforced by the page and both server completion paths.
 - supported first-pass field editing:
   - number
   - integer

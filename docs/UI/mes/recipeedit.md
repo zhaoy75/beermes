@@ -281,6 +281,7 @@
     - material input/output count
     - parameter count
     - quality-check count
+    - reusable/custom trace-template count
   - metrics must render as separate compact columns, not as one combined `指標` cell
   - row actions:
     - limited to duplicate and delete icons inside each row
@@ -568,6 +569,13 @@
 - quality checks
   - stored in `flow.steps[].quality_checks` for v1
   - stored in executable `flow.process_tree[]` nodes for v2, then copied to generated flat steps
+- step trace definitions
+  - reusable trace intent is stored as executable-node `data_capture_template_codes[]`
+  - one-step custom trace fields are stored as executable-node `data_capture_templates[]`
+  - reusable options come from the recipe's effective batch template using the same key/default resolution as batch release
+  - both are edited on the dedicated `RecipeStepEditor` page
+  - actual captured rows remain execution data in `mes.batch_step.actual_params.data_capture`
+  - material-action confirmation is not a custom trace field; it remains tied to actual material rows
 
 ## Notes
 - This page is already aligned to the `mes` schema model rather than the deleted legacy recipe tables.

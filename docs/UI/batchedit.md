@@ -139,10 +139,19 @@
       when a step is completed or skipped on 工程実行 page, this page only reflects the updated step statuses
       show a compact link to the dedicated execution summary page only when development mode is on
       Batch Edit may add a new process step and delete an existing process step.
+      Adding a process step is a two-phase workflow:
+        - only tenant admins can see or open the manual-step definition action while the feature is development-gated
+        - `工程を追加` navigates to the same full process-step definition page source used by Recipe Edit's `工程ステップを編集`
+        - the definition page captures main information, input/output materials, equipment requirements, parameters, QA, and trace definitions
+        - save calls `public.batch_step_manual_create` so the step and material plans are created atomically
+        - successful creation navigates to `工程実行` for actual-result entry
+        - definition data is stored in the new step's planned/snapshot fields; actual data remains in execution tables and `actual_params`
+        - released recipe-generated step definitions are not edited by this flow
       Batch Edit must not allow changing process-step order:
         - no drag/drop
         - no editable `step_no`
         - new process steps append after the current maximum `step_no`
+        - the definition page displays the next number derived from current batch steps; the create RPC remains authoritative at save time
         - to change order, the user must delete the process step and add it again
 
     compatibility note

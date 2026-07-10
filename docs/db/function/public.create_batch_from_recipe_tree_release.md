@@ -107,6 +107,7 @@ public.create_batch_from_recipe_tree_release(
 - `CBTR024`: selected batch template was not found.
 - `CBTR025`: selected batch template has an invalid registry definition.
 - `CBTR026`: requested data capture template code was not found in the selected batch template.
+- `CBTR029`: reusable and custom data-capture template codes conflict on the same step.
 - `CBTR020`: material requirement/input is missing material type.
 - `CBTR021`: material requirement/input is missing UOM code.
 - `CBTR022`: material type was not found.

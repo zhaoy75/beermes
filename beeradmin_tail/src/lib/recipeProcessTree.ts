@@ -42,6 +42,8 @@ export interface RecipeFlowStep extends JsonObject {
   equipment_requirements?: JsonObject[]
   parameters?: JsonObject[]
   quality_checks?: JsonObject[]
+  data_capture_templates?: JsonObject[]
+  data_capture_template_codes?: string[]
   hold_constraints?: JsonObject[]
   hierarchy?: JsonObject
   notes?: string
@@ -164,6 +166,8 @@ export function convertStepsToProcessTree(steps: unknown): RecipeProcessNode[] {
         equipment_requirements: toObjectArray(step.equipment_requirements),
         parameters: toObjectArray(step.parameters),
         quality_checks: toObjectArray(step.quality_checks),
+        data_capture_templates: toObjectArray(step.data_capture_templates),
+        data_capture_template_codes: toStringArray(step.data_capture_template_codes),
         hold_constraints: toObjectArray(step.hold_constraints),
         notes: asTrimmedString(step.notes) || undefined,
       })
@@ -240,6 +244,8 @@ export function buildCompatibilityStepsFromProcessTree(tree: RecipeProcessNode[]
       equipment_requirements: toObjectArray(row.node.equipment_requirements),
       parameters: toObjectArray(row.node.parameters),
       quality_checks: toObjectArray(row.node.quality_checks),
+      data_capture_templates: toObjectArray(row.node.data_capture_templates),
+      data_capture_template_codes: toStringArray(row.node.data_capture_template_codes),
       hold_constraints: toObjectArray(row.node.hold_constraints),
       hierarchy: buildHierarchy(row),
       notes: asTrimmedString(row.node.notes) || undefined,
@@ -461,6 +467,10 @@ function asInteger(value: unknown) {
 
 function toObjectArray(value: unknown): JsonObject[] {
   return Array.isArray(value) ? value.filter(isJsonObject).map((item) => deepCloneJson(item)) : []
+}
+
+function toStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(asTrimmedString).filter((item, index, values) => Boolean(item) && values.indexOf(item) === index) : []
 }
 
 function compatibilityMaterialInputs(node: RecipeProcessNode): JsonObject[] {

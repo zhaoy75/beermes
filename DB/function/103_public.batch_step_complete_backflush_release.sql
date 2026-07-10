@@ -11,6 +11,9 @@ declare
   v_tenant uuid;
   v_patch jsonb;
   v_quality_checks_json jsonb;
+  v_snapshot_json jsonb;
+  v_planned_params jsonb;
+  v_actual_params jsonb;
 begin
   if p_batch_step_id is null then
     raise exception 'BSBCR001: p_batch_step_id is required';
@@ -23,11 +26,18 @@ begin
     raise exception 'BSBCR002: p_patch must be a JSON object';
   end if;
 
-  select case
-    when v_patch ? 'quality_checks_json' then coalesce(v_patch -> 'quality_checks_json', '[]'::jsonb)
-    else coalesce(s.quality_checks_json, '[]'::jsonb)
-  end
-    into v_quality_checks_json
+  select
+    case
+      when v_patch ? 'quality_checks_json' then coalesce(v_patch -> 'quality_checks_json', '[]'::jsonb)
+      else coalesce(s.quality_checks_json, '[]'::jsonb)
+    end,
+    s.snapshot_json,
+    s.planned_params,
+    case
+      when v_patch ? 'actual_params' then coalesce(v_patch -> 'actual_params', '{}'::jsonb)
+      else coalesce(s.actual_params, '{}'::jsonb)
+    end
+    into v_quality_checks_json, v_snapshot_json, v_planned_params, v_actual_params
   from mes.batch_step s
   where s.tenant_id = v_tenant
     and s.id = p_batch_step_id;
@@ -55,10 +65,12 @@ begin
     raise exception 'BSBCR005: required HACCP checks must be recorded before completion';
   end if;
 
+  perform public._assert_batch_step_trace_completion(v_snapshot_json, v_planned_params, v_actual_params);
+
   return public.batch_step_complete_backflush(p_batch_step_id, v_patch);
 end;
 $$;
+comment on function public.batch_step_complete_backflush_release(uuid, jsonb) is '{"version":3}';
 
 revoke execute on function public.batch_step_complete_backflush_release(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_complete_backflush_release(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_complete_backflush_release(uuid, jsonb) is '{"version":2}';

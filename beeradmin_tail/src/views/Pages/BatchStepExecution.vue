@@ -923,10 +923,11 @@
                               {{ option.label }}
                             </option>
                           </select>
-                          <label v-else-if="isBooleanTraceField(field)" class="flex h-[30px] items-center gap-1.5 text-sm text-gray-700">
-                            <input v-model="row.fields[field.field_code]" type="checkbox" class="rounded border-gray-300" />
-                            <span>{{ t('common.yes') }}</span>
-                          </label>
+                          <select v-else-if="isBooleanTraceField(field)" v-model="row.fields[field.field_code]" class="h-[30px] rounded border px-1.5 text-sm" :class="tableTraceFieldInputClass(field)">
+                            <option value="">{{ t('common.select') }}</option>
+                            <option :value="true">{{ t('common.yes') }}</option>
+                            <option :value="false">{{ t('common.no') }}</option>
+                          </select>
                           <AppDateTimePicker
                             v-else-if="isDateTimeTraceField(field)"
                             v-model="row.fields[field.field_code]"
@@ -937,7 +938,9 @@
                             v-else
                             v-model.trim="row.fields[field.field_code]"
                             :type="isNumericTraceField(field) ? 'number' : isDateTraceField(field) ? 'date' : isTimeTraceField(field) ? 'time' : 'text'"
-                            :step="isNumericTraceField(field) ? 'any' : undefined"
+                            :min="isNumericTraceField(field) ? field.min ?? undefined : undefined"
+                            :max="isNumericTraceField(field) ? field.max ?? undefined : undefined"
+                            :step="isNumericTraceField(field) ? traceNumberStep(field) : undefined"
                             class="h-[30px] rounded border px-1.5 text-sm"
                             :class="tableTraceFieldInputClass(field)"
                           />
@@ -985,10 +988,11 @@
                           {{ option.label }}
                         </option>
                       </select>
-                      <label v-else-if="isBooleanTraceField(field)" class="flex h-[36px] items-center gap-2 text-sm text-gray-700">
-                        <input v-model="row.fields[field.field_code]" type="checkbox" class="rounded border-gray-300" />
-                        <span>{{ t('common.yes') }}</span>
-                      </label>
+                      <select v-else-if="isBooleanTraceField(field)" v-model="row.fields[field.field_code]" class="h-[36px] w-full rounded border px-2 text-sm">
+                        <option value="">{{ t('common.select') }}</option>
+                        <option :value="true">{{ t('common.yes') }}</option>
+                        <option :value="false">{{ t('common.no') }}</option>
+                      </select>
                       <AppDateTimePicker
                         v-else-if="isDateTimeTraceField(field)"
                         v-model="row.fields[field.field_code]"
@@ -999,7 +1003,9 @@
                         v-else
                         v-model.trim="row.fields[field.field_code]"
                         :type="isNumericTraceField(field) ? 'number' : isDateTraceField(field) ? 'date' : isTimeTraceField(field) ? 'time' : 'text'"
-                        :step="isNumericTraceField(field) ? 'any' : undefined"
+                        :min="isNumericTraceField(field) ? field.min ?? undefined : undefined"
+                        :max="isNumericTraceField(field) ? field.max ?? undefined : undefined"
+                        :step="isNumericTraceField(field) ? traceNumberStep(field) : undefined"
                         class="h-[36px] w-full rounded border px-2 text-sm"
                       />
                     </div>
@@ -1376,6 +1382,9 @@ type TraceFieldTemplate = {
   data_type: string
   uom_code: string
   required: boolean
+  min: number | null
+  max: number | null
+  precision: number | null
   options: Array<{ value: string, label: string }>
 }
 
@@ -1675,8 +1684,9 @@ const traceTemplateByCode = computed(() => {
   return map
 })
 
+const LEGACY_MATERIAL_ACTION_TRACE_CODE = 'MATERIAL_ACTION_CONFIRMATION'
+
 const tableTraceTemplateCodes = new Set([
-  'MATERIAL_ACTION_CONFIRMATION',
   'DAILY_PROCESS_OBSERVATION',
 ])
 
@@ -2236,7 +2246,7 @@ async function saveStepInputs() {
   let usedBackflushCompletion = false
   try {
     await ensureCurrentUser()
-    const actualParams = buildActualParamsPayload(step.value)
+    const actualParams = buildActualParamsPayload(step.value, targetStatus)
     const qualityChecks = buildQualityChecksPayload()
     const shouldReadyNextStep = shouldMoveNextStepToReady(previousStatus, targetStatus)
 
@@ -3129,6 +3139,7 @@ function buildQualityCheckForms(stepRow: BatchExecutionStepRow) {
 function buildTraceCaptureForms(stepRow: BatchExecutionStepRow) {
   const templates = buildTraceTemplates(stepRow)
   const actualRows = asArray(stepRow.actual_params?.data_capture)
+    .filter((value) => safeText(asRecord(value)?.template_code) !== LEGACY_MATERIAL_ACTION_TRACE_CODE)
   if (actualRows.length > 0) {
     return actualRows.map((value: any) => {
       const row = asRecord(value) ?? {}
@@ -3146,6 +3157,9 @@ function buildTraceCaptureForms(stepRow: BatchExecutionStepRow) {
           data_type: 'text',
           uom_code: '',
           required: false,
+          min: null,
+          max: null,
+          precision: null,
           options: [],
         })),
       }, {
@@ -3180,11 +3194,17 @@ function buildTraceTemplates(stepRow: BatchExecutionStepRow): TraceTemplate[] {
           data_type: safeText(field.data_type) || 'text',
           uom_code: safeText(field.uom_code),
           required: Boolean(field.required),
-          options: normalizeTraceFieldOptions(field.options ?? field.enum ?? field.values),
+          min: parseNumber(field.min),
+          max: parseNumber(field.max),
+          precision: parseNumber(field.precision),
+          options: normalizeTraceFieldOptions(field.allowed_values ?? field.options ?? field.enum ?? field.values),
         }
       }).filter((field) => field.field_code),
     }
-  }).filter((row) => row.template_code || row.fields.length > 0)
+  }).filter((row) => (
+    row.template_code !== LEGACY_MATERIAL_ACTION_TRACE_CODE
+    && (row.template_code || row.fields.length > 0)
+  ))
 }
 
 function normalizeTraceFieldOptions(value: unknown): Array<{ value: string, label: string }> {
@@ -3210,7 +3230,7 @@ function createTraceCaptureRow(template: TraceTemplate, initial: {
   template.fields.forEach((field) => {
     const existing = initialFields[field.field_code]
     fields[field.field_code] = isBooleanTraceField(field)
-      ? Boolean(existing)
+      ? normalizeTraceBooleanValue(existing)
       : safeTraceFieldValue(existing)
   })
   Object.keys(initialFields).forEach((fieldCode) => {
@@ -3233,6 +3253,14 @@ function safeTraceFieldValue(value: unknown) {
   if (typeof value === 'boolean') return value ? 'true' : 'false'
   if (typeof value === 'number') return Number.isFinite(value) ? String(value) : ''
   return safeText(value)
+}
+
+function normalizeTraceBooleanValue(value: unknown): boolean | '' {
+  if (typeof value === 'boolean') return value
+  const normalized = safeText(value).toLowerCase()
+  if (normalized === 'true') return true
+  if (normalized === 'false') return false
+  return ''
 }
 
 function buildOutputMaterialForms(stepRow: BatchExecutionStepRow) {
@@ -3354,9 +3382,11 @@ function removeOutputMaterialRow(index: number) {
   outputMaterialForms.value.splice(index, 1)
 }
 
-function buildActualParamsPayload(stepRow: BatchExecutionStepRow) {
-  validateTraceCaptureRows()
+function buildActualParamsPayload(stepRow: BatchExecutionStepRow, targetStatus: string) {
+  validateTraceCaptureRows(targetStatus)
   const actualParamsBase = { ...(stepRow.actual_params ?? {}) }
+  const preservedLegacyMaterialActionTraces = asArray(stepRow.actual_params?.data_capture)
+    .filter((value) => safeText(asRecord(value)?.template_code) === LEGACY_MATERIAL_ACTION_TRACE_CODE)
   delete actualParamsBase.parameters
   delete actualParamsBase.material_outputs
   delete actualParamsBase.data_capture
@@ -3386,16 +3416,19 @@ function buildActualParamsPayload(stepRow: BatchExecutionStepRow) {
         dest_site_id: nullableText(row.dest_site_id),
         dest_equipment_id: nullableText(row.dest_equipment_id),
       })),
-    data_capture: traceCaptureForms.value
-      .filter((row) => !isTraceCaptureRowEmpty(row))
-      .map((row) => ({
-        template_code: row.template_code || null,
-        template_name: row.template_name || null,
-        captured_at: toIsoDateTime(row.captured_at),
-        captured_by: nullableText(row.captured_by),
-        fields: buildTraceFieldsPayload(row),
-        note: nullableText(row.note),
-      })),
+    data_capture: [
+      ...preservedLegacyMaterialActionTraces,
+      ...traceCaptureForms.value
+        .filter((row) => !isTraceCaptureRowEmpty(row))
+        .map((row) => ({
+          template_code: row.template_code || null,
+          template_name: row.template_name || null,
+          captured_at: toIsoDateTime(row.captured_at),
+          captured_by: nullableText(row.captured_by),
+          fields: buildTraceFieldsPayload(row),
+          note: nullableText(row.note),
+        })),
+    ],
   }
 }
 
@@ -3414,7 +3447,10 @@ function buildTraceFieldsPayload(row: TraceCaptureFormRow) {
 }
 
 function parseTraceFieldValue(value: unknown, field: TraceFieldTemplate | null) {
-  if (field && isBooleanTraceField(field)) return Boolean(value)
+  if (field && isBooleanTraceField(field)) {
+    const normalized = normalizeTraceBooleanValue(value)
+    return normalized === '' ? null : normalized
+  }
   const text = safeText(value)
   if (!text) return null
   if (field && isNumericTraceField(field)) {
@@ -3424,7 +3460,18 @@ function parseTraceFieldValue(value: unknown, field: TraceFieldTemplate | null) 
   return text
 }
 
-function validateTraceCaptureRows() {
+function validateTraceCaptureRows(targetStatus: string) {
+  if (targetStatus === 'completed') {
+    for (const template of traceTemplates.value.filter((row) => row.required_for_completion)) {
+      const hasCapture = traceCaptureForms.value.some((row) => (
+        row.template_code === template.template_code && !isTraceCaptureRowEmpty(row)
+      ))
+      if (!hasCapture) {
+        throw new Error(t('batch.edit.stepTraceRequiredForCompletion', { template: template.template_name || template.template_code }))
+      }
+    }
+  }
+
   for (const row of traceCaptureForms.value) {
     if (isTraceCaptureRowEmpty(row)) continue
     if (!row.captured_at) {
@@ -3433,12 +3480,27 @@ function validateTraceCaptureRows() {
     const template = traceTemplateByCode.value.get(row.template_code)
     for (const field of template?.fields ?? []) {
       const value = row.fields[field.field_code]
-      const isMissing = isBooleanTraceField(field) ? false : !safeText(value)
+      const isMissing = isBooleanTraceField(field)
+        ? typeof value !== 'boolean'
+        : !safeText(value)
       if (field.required && isMissing) {
         throw new Error(t('errors.required', { field: field.label || field.field_code }))
       }
-      if (safeText(value) && isNumericTraceField(field) && parseNumber(safeText(value)) == null) {
-        throw new Error(t('batch.edit.stepTraceNumberInvalid', { field: field.label || field.field_code }))
+      if (safeText(value) && isNumericTraceField(field)) {
+        const numericValue = parseNumber(safeText(value))
+        const fieldLabel = field.label || field.field_code
+        if (numericValue == null) {
+          throw new Error(t('batch.edit.stepTraceNumberInvalid', { field: fieldLabel }))
+        }
+        if (field.min != null && numericValue < field.min) {
+          throw new Error(t('batch.edit.stepTraceNumberMin', { field: fieldLabel, min: field.min }))
+        }
+        if (field.max != null && numericValue > field.max) {
+          throw new Error(t('batch.edit.stepTraceNumberMax', { field: fieldLabel, max: field.max }))
+        }
+        if (field.precision != null && decimalPlaces(safeText(value)) > field.precision) {
+          throw new Error(t('batch.edit.stepTraceNumberPrecision', { field: fieldLabel, precision: field.precision }))
+        }
       }
     }
   }
@@ -4046,13 +4108,26 @@ function isActualMaterialRowEmpty(row: ActualMaterialFormRow) {
 }
 
 function isTraceCaptureRowEmpty(row: TraceCaptureFormRow) {
-  const hasFieldValue = Object.values(row.fields).some((value) => typeof value === 'boolean' ? value : Boolean(safeText(value)))
+  const hasFieldValue = Object.values(row.fields).some((value) => typeof value === 'boolean' || Boolean(safeText(value)))
   return !safeText(row.note) && !hasFieldValue
 }
 
 function isNumericTraceField(field: TraceFieldTemplate | null | undefined) {
   const type = safeText(field?.data_type).toLowerCase()
   return type === 'number' || type === 'integer' || type === 'decimal'
+}
+
+function traceNumberStep(field: TraceFieldTemplate) {
+  if (field.precision == null) return 'any'
+  return field.precision === 0 ? '1' : `1e-${field.precision}`
+}
+
+function decimalPlaces(value: string) {
+  const match = value.trim().match(/^[+-]?(?:\d+(?:\.(\d*))?|\.(\d+))(?:e([+-]?\d+))?$/i)
+  if (!match) return 0
+  const fractionLength = (match[1] ?? match[2] ?? '').length
+  const exponent = Number(match[3] ?? 0)
+  return Math.max(0, fractionLength - exponent)
 }
 
 function isBooleanTraceField(field: TraceFieldTemplate | null | undefined) {

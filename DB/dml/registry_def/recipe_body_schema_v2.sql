@@ -427,6 +427,19 @@ VALUES (
         },
         "max": {
           "type": "number"
+        },
+        "precision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "allowed_values": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },

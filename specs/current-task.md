@@ -1,5 +1,112 @@
 # Current Task
 
+## Active Implementation Task: Shared Recipe And Batch Process-Step Definition
+
+## Goal
+- Reuse the full `工程ステップを編集` page source for process-step definition in both Recipe Edit and Batch Edit.
+- When adding a step from Batch Edit, collect the complete process-step definition first, create it atomically, and then navigate to `工程実行` for actual-result entry.
+
+## Scope
+- Reuse `RecipeStepEditor.vue` through recipe routes and a new batch-step-definition route.
+- Replace the reduced Batch Edit add-step modal with navigation to the shared definition page.
+- Support the shared page in recipe-node edit mode and batch-manual-step create mode.
+- Add `public.batch_step_manual_create(jsonb)` to create the step and material plans atomically.
+- After batch step creation, navigate directly to `BatchStepExecution` for actual-result entry.
+- Add reusable/custom trace-field authoring to the shared definition page.
+- Preserve both trace arrays through process-tree conversion and compatibility generation.
+- Keep material actuals under `原材料計画 / 実績` and captured trace values under `工程実行`.
+- Require tenant-admin access consistently in the Batch Edit action, route, and create RPC.
+- Derive the displayed manual-step number from current batch steps while keeping the create RPC authoritative.
+- Preserve and enforce trace `min`, `max`, `precision`, required fields, and `required_for_completion` during execution.
+- Enforce completion trace rules in both normal-save and backflush-completion RPC paths.
+- Reject malformed material requirements before filtering or inserting material plans.
+
+## Non-Goals
+- Do not add a new database table.
+- Do not edit released recipe-generated step definitions from Batch Edit; create new manual steps only.
+- Do not add process-step reordering or change the append-only Batch Edit policy.
+- Do not move actual result data into process-step definitions.
+- Do not expose custom `json` fields until execution has a dedicated JSON editor.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/recipe-template-registry-grand-design.md`
+- `docs/UI/mes/recipe_step_editor.md`
+- `docs/UI/mes/recipeedit.md`
+- `docs/UI/batchedit.md`
+- `docs/UI/batch_step_execution.md`
+- `docs/data/recipe_schema_v2.json`
+- `docs/db/function/public.create_batch_from_recipe_tree_release.md`
+- `docs/db/function/public.batch_step_manual_create.md`
+- `docs/db/function/public._assert_batch_step_trace_completion.md`
+- `docs/db/function/public.batch_step_save_execution.md`
+- `docs/db/function/public.batch_step_complete_backflush_release.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `DB/dml/registry_def/recipe_body_schema_v2.sql`
+- `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
+- `DB/function/108_public.batch_step_manual_create.sql`
+- `DB/function/06_public._assert_batch_step_trace_completion.sql`
+- `DB/function/97_public.batch_step_save_execution.sql`
+- `DB/function/103_public.batch_step_complete_backflush_release.sql`
+- `beeradmin_tail/src/components/mes/TraceDefinitionEditor.vue`
+- `beeradmin_tail/src/lib/traceDefinitions.ts`
+- `beeradmin_tail/src/lib/recipeProcessTree.ts`
+- `beeradmin_tail/src/views/Pages/RecipeStepEditor.vue`
+- `beeradmin_tail/src/views/Pages/BatchEdit.vue`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/router/tenant-routes.ts`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
+
+## Data Model / API Changes
+- No table changes.
+- Add `public.batch_step_manual_create(jsonb) returns jsonb` for atomic creation of a manual batch step and related `mes.batch_material_plan` rows.
+- Recipe nodes keep reusable trace references in `data_capture_template_codes[]` and custom definitions in `data_capture_templates[]`.
+- Manual batch steps store the complete definition in `planned_params` and `snapshot_json`, quality checks in `quality_checks_json`, and concrete trace definitions in both snapshots.
+- Actual values remain in execution tables and `mes.batch_step.actual_params`.
+- Add an internal JSON validator used by both completion RPCs to require completion-gated traces and enforce required/numeric trace-field constraints.
+- Increment stored-function versions for completion RPC behavior changes and manual-step validation changes.
+
+## Validation Plan
+- Run frontend type-check, targeted ESLint, and production build.
+- Validate locale and recipe-schema JSON with `jq`; confirm both recipe-schema copies remain equivalent.
+- Validate changed SQL definitions in rollback-only local PostgreSQL transactions.
+- Confirm stored-function version comments and error-catalog entries.
+- Confirm Batch Edit opens the shared definition route and successful creation targets `工程実行`.
+- Confirm conversion functions preserve both trace arrays.
+- Confirm material-action confirmation is unavailable in trace authoring.
+- Confirm standard tenant users cannot open or see the manual-step create action.
+- Confirm a second manual step displays the next number from the current batch rather than the released recipe snapshot.
+- Confirm completion rejects missing required traces and numeric values outside authored range/precision constraints in both completion paths.
+- Confirm malformed material requirements fail instead of being silently omitted.
+- Run `git diff --check` and review the scoped diff.
+
+## Final Decisions
+- Recipe Edit and Batch Edit use the same `RecipeStepEditor.vue` source for process-step definition.
+- Batch Edit's reduced add-step modal is removed.
+- The shared page captures main information, materials, equipment, parameters, QA, and trace definitions.
+- Recipe mode persists reusable references and custom definitions on the executable recipe node.
+- Batch mode resolves reusable trace definitions before invoking the atomic create RPC.
+- Successful manual-step creation routes to `工程実行`, separating definition entry from actual-result entry.
+- Released recipe-generated batch steps remain immutable in this flow.
+- Material actions remain canonical on actual-material rows and are not authored as trace fields.
+- Manual batch-step creation is tenant-admin-only in the Batch Edit action, route guard, and RPC.
+- The manual-step page reads the current batch maximum for display, while `public.batch_step_manual_create` remains authoritative for the inserted `step_no`.
+- Trace completion rules are shared by normal and backflush completion through `public._assert_batch_step_trace_completion`.
+- Trace execution preserves and validates numeric minimum, maximum, and decimal precision; boolean trace values use an explicit blank/yes/no control so required `false` values remain representable.
+- Material requirements are validated before the create RPC filters non-consumption rows.
+
+## Validation Results
+- Frontend production build and `vue-tsc` type-check: passed after the review fixes; the existing Vite large-chunk warning remains.
+- Targeted ESLint for changed Vue/TypeScript/router files: passed.
+- English/Japanese locale JSON and recipe schema JSON parsing: passed.
+- Embedded SQL recipe schema and `docs/data/recipe_schema_v2.json` equivalence: passed.
+- SQL deploy dry-run and stored-function version review: passed.
+- Runtime SQL validation for the new helper and changed completion/create functions was attempted but could not run because the sandbox could not access the local Docker daemon and escalation was unavailable.
+- The Playwright suite contains eight existing tests, but none target this new workflow; `npm run e2e:list` passed and the unrelated suite was not executed.
+- `git diff --check`: passed.
+- Browser verification was unavailable because no in-app browser instance was connected.
+
 ## Active Implementation Task: Server Backup And Restore Scripts
 
 ## Goal
@@ -1597,7 +1704,7 @@
 - Process tree material badges count `material_requirements[]` when present and use legacy material arrays only as fallback.
 - Step editing treats `material_type` and `material_type_code` as equivalent display inputs, and saves both values together for input material requirements.
 - Target metric JSON rows must be valid objects with `metric_code`; invalid rows block apply/save.
-- The first craft-beer template seed stores default process hierarchy and embedded step/data-capture definitions in one `registry_def` record.
+- The first craft-beer recipe template seed stores default process hierarchy and embedded step definitions; reusable data-capture definitions are owned by the linked batch template.
 - Recipe creation copies `craft_beer_process_v1.spec.process_tree[]` into new craft-beer `recipe_body_v2` recipe bodies and regenerates `flow.steps[]`.
 - Recipe creation resolves `step_template_code` from embedded recipe template definitions into concrete node fields and preserves `data_capture_template_codes[]` as trace intent for batch release.
 - The craft-beer template includes generic editable material-action placeholders using `material_requirements[].execution`, with zero quantities that recipe authors replace per recipe.
@@ -1633,15 +1740,15 @@
 - `MATERIAL_ACTION_CONFIRMATION` keeps the same `actual_params.data_capture[]` persistence shape, but the Batch Step Execution UI renders its repeated rows in one table with template fields as columns.
 - The first `仕込簿` export is generated client-side from Batch Edit by loading the supplied `仕込み帳簿.xlsx` blank workbook template, populating known cells, and downloading the filled copy.
 - The first craft-beer batch template seed is `registry_def(kind = 'batch_template', def_key = 'craft_beer_batch_execution_v1')`.
-- Concrete trace/data-capture definitions move from `craft_beer_process_v1.spec.definitions.data_capture_templates[]` to `craft_beer_batch_execution_v1.spec.data_capture_templates[]`.
+- Reusable trace/data-capture definitions move from `craft_beer_process_v1.spec.definitions.data_capture_templates[]` to `craft_beer_batch_execution_v1.spec.data_capture_templates[]`.
 - The craft-beer recipe template links to the batch template through `default_batch_template_key` and `batch_template_ref`.
-- `public.create_batch_from_recipe_tree_release` resolves the selected batch template and snapshots concrete `data_capture_templates[]` onto each matching released batch step.
+- `public.create_batch_from_recipe_tree_release` resolves reusable definitions from the selected batch template and snapshots them together with recipe-node custom `data_capture_templates[]` onto each matching released batch step.
 - Batch-template resolution order for tree release is `p_doc.batch_template_key`, recipe body `batch_template_key`, recipe body `default_batch_template_key`, recipe body `batch_template_ref.def_key`, recipe body `execution.batch_template_key`, recipe body `recipe_info.batch_template_key`, then craft-beer industry fallback `craft_beer_batch_execution_v1`.
 - Tree release snapshots resolved batch-template trace definitions into both `mes.batch_step.planned_params.data_capture_templates[]` and `mes.batch_step.snapshot_json.data_capture_templates[]`.
 - Tree release validates `batch_template.spec.step_capture_rules[]`, `batch_template.spec.data_capture_templates[]`, and each rule `data_capture_template_codes[]` shape before per-step resolution; invalid shape raises `CBTR025`.
 - Tree release raises `CBTR026` when any requested step `data_capture_template_codes[]` value cannot be resolved from the selected batch template.
 - Batch-template `has_material_actions` rules match material requirements only when they have an `execution` object, are not `produce` actions, have a material type, and will produce a planned material row.
-- Recipe creation keeps concrete trace definitions out of process nodes; `data_capture_template_codes[]` is preserved as authoring intent for batch release.
+- Recipe creation keeps reusable registry trace definitions out of process nodes and preserves their `data_capture_template_codes[]` references for batch release; recipe-step-specific custom definitions may be stored inline in node `data_capture_templates[]`.
 - `仕込簿` template population must not write values into non-anchor cells inside merged ranges; Excel treats those as repairable workbook damage. The exporter should preserve the template's existing cell style attributes when replacing cell values.
 - `仕込簿` cell replacement must match self-closing `<c .../>` cells before normal `<c ...>...</c>` cells. Otherwise the regex can consume adjacent cells through the next closing `</c>`, causing Excel to delete worksheet cell records during repair.
 - Material master cleanup is tenant-scoped and operator-only. By default it refuses to delete if material master rows are referenced by batch actuals, lots, or inventory movement lines. With explicit `allow_reference_cleanup=true`, it clears nullable references that can be cleared without deleting transaction rows, but still refuses inventory movement lines that would violate `inv_mov_line_has_item`.

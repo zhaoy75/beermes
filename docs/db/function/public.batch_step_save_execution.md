@@ -32,6 +32,7 @@ public.batch_step_save_execution(
 - Reject invalid state transitions.
 - Reject transitions out of terminal statuses.
 - Reject missing required HACCP / CCP result statuses when completing.
+- Reject missing completion-gated trace captures, missing required trace fields, and numeric trace constraint violations when completing.
 
 ## Side Effects
 - Updates `mes.batch_step`.

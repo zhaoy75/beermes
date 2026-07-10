@@ -20,6 +20,8 @@ declare
   v_notes text;
   v_actual_params jsonb;
   v_quality_checks_json jsonb;
+  v_snapshot_json jsonb;
+  v_planned_params jsonb;
   v_auto_ready_next_step boolean;
   v_next_step_id uuid;
   v_next_step_status text;
@@ -58,7 +60,9 @@ begin
     s.ended_at,
     s.notes,
     s.actual_params,
-    s.quality_checks_json
+    s.quality_checks_json,
+    s.snapshot_json,
+    s.planned_params
     into
       v_batch_id,
       v_step_no,
@@ -67,7 +71,9 @@ begin
       v_ended_at,
       v_notes,
       v_actual_params,
-      v_quality_checks_json
+      v_quality_checks_json,
+      v_snapshot_json,
+      v_planned_params
   from mes.batch_step s
   where s.tenant_id = v_tenant
     and s.id = p_batch_step_id
@@ -163,6 +169,10 @@ begin
       and nullif(btrim(coalesce(check_row.value ->> 'result_status', '')), '') is null
   ) then
     raise exception 'BSSE010: required HACCP checks must be recorded before completion';
+  end if;
+
+  if v_target_status = 'completed' then
+    perform public._assert_batch_step_trace_completion(v_snapshot_json, v_planned_params, v_actual_params);
   end if;
 
   v_auto_ready_next_step := coalesce((v_patch ->> 'auto_ready_next_step')::boolean, true);
@@ -276,6 +286,6 @@ begin
   );
 end;
 $$;
+comment on function public.batch_step_save_execution(uuid, jsonb) is '{"version":3}';
 revoke execute on function public.batch_step_save_execution(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_execution(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_save_execution(uuid, jsonb) is '{"version":2}';

@@ -52,6 +52,7 @@
     "families": {
       "BSEA": { "message": "Check the equipment assignment values. ({code})" },
       "BSBC": { "message": "The material backflush could not be completed. Check the input values and inventory. ({code})" },
+      "BSTC": { "message": "The step cannot be completed until its required trace values satisfy the definition. ({code})" },
       "BSSMA": { "message": "The material actuals could not be saved. Check the input values and inventory. ({code})" },
       "DRC": { "message": "The domestic taxable removal could not be completed. Check the target lot and destination. ({code})" },
       "GTR": { "message": "The alcohol tax rate could not be resolved. Check the tax master data. ({code})" },
@@ -573,6 +574,9 @@
       "executionEmpty": "No execution data found.",
       "executionSummaryButton": "Execution summary",
       "addProcessStep": "Add step",
+      "processStepDefinitionHint": "Define the process step first. Actual results are entered on the next page.",
+      "saveDefinitionAndEnterActual": "Save and enter actuals",
+      "stepDefinitionBatchNotFound": "The batch for this step definition was not found.",
       "processStepOrderHint": "Step order cannot be changed. To change order, delete the step and add it again.",
       "stepDurationMinutes": "Planned duration (min)",
       "stepDurationInvalid": "Planned duration must be a number greater than or equal to 0.",
@@ -697,6 +701,10 @@
       "stepTraceNoTemplates": "No trace templates are defined for this step.",
       "stepAddTraceRow": "Add trace row",
       "stepTraceNumberInvalid": "{field} must be a number.",
+      "stepTraceNumberMin": "{field} must be at least {min}.",
+      "stepTraceNumberMax": "{field} must be at most {max}.",
+      "stepTraceNumberPrecision": "{field} must have no more than {precision} decimal places.",
+      "stepTraceRequiredForCompletion": "Record the required trace {template} before completing this step.",
       "stepConsumedAt": "Consumed at",
       "stepMaterial": "Material",
       "stepLot": "Lot",
@@ -4603,10 +4611,12 @@
       "sectionEquipments": "Equipments",
       "sectionParameters": "Parameters",
       "sectionQa": "QA",
+      "sectionTraceDefinitions": "Trace definitions",
       "stepMaterialsHint": "Edit the materials consumed and the outputs produced by this flow step.",
       "stepEquipmentHint": "Edit the equipment requirements attached to this flow step.",
       "stepParametersHint": "Edit the parameter targets attached to this flow step.",
       "stepQualityHint": "Edit the quality checks attached to this flow step.",
+      "stepTraceHint": "Define the values operators can capture during step execution.",
       "inputMaterialsTitle": "Input materials",
       "outputMaterialsTitle": "Output materials",
       "addInputMaterial": "Add input material",
@@ -4656,6 +4666,14 @@
       "materialSaved": "Raw material saved.",
       "outputSaved": "Output saved.",
       "stepSaved": "Flow step saved."
+    }
+  },
+  "traceEditor": {
+    "reusableTitle": "Reusable templates", "customTitle": "Custom trace fields", "noReusable": "No reusable trace templates are available.", "noCustom": "No custom trace definitions.", "addTemplate": "Add custom template", "addField": "Add field", "templateCode": "Template code", "templateName": "Template name", "requiredForCompletion": "Required for completion", "fieldCode": "Field code", "fieldLabel": "Label", "dataType": "Data type", "uom": "UOM", "required": "Required", "constraints": "Constraints / choices", "min": "Min", "max": "Max", "precision": "Precision", "allowedValuesPlaceholder": "One choice per line",
+    "repeatModes": { "ad_hoc": "Ad hoc", "daily": "Daily", "per_shift": "Per shift", "hourly": "Hourly", "per_sample": "Per sample", "per_equipment": "Per equipment" },
+    "dataTypes": { "text": "Text", "number": "Number", "date": "Date", "time": "Time", "timestamp": "Date and time", "bool": "Yes / No", "select": "Select" },
+    "errors": {
+      "loadReusableFailed": "Failed to load reusable trace templates: {message}", "batchTemplateUnavailable": "Batch template {template} has no available trace templates.", "reusableUnknown": "Reusable template {template} is unavailable.", "templateCodeRequired": "Custom template code is required.", "templateCodeInvalid": "Template code {template} must be a stable ASCII code.", "templateCodeDuplicate": "Template code {template} is duplicated.", "templateCodeConflict": "Template code {template} is reserved by a reusable template.", "templateNameRequired": "Template {template} requires a name.", "templateFieldsRequired": "Template {template} requires at least one field.", "fieldCodeRequired": "A field in template {template} requires a code.", "fieldCodeInvalid": "Field code {field} must be a stable ASCII code.", "fieldCodeDuplicate": "Field code {field} is duplicated.", "fieldLabelRequired": "Field {field} requires a label.", "fieldTypeInvalid": "Field {field} has an unsupported type.", "fieldUomUnknown": "Field {field} uses unknown UOM {uom}.", "fieldNumberRangeInvalid": "Field {field} minimum must not exceed maximum.", "fieldPrecisionInvalid": "Field {field} precision must be a non-negative integer.", "fieldAllowedValuesRequired": "Select field {field} requires at least one choice.", "fieldAllowedValuesDuplicate": "Select field {field} contains duplicate choices.", "materialActionReserved": "Template {template} belongs to material actuals and cannot be authored as trace data."
     }
   }
 }

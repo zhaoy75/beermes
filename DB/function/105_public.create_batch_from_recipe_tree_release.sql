@@ -45,6 +45,7 @@ declare
   v_step_data_capture_template_codes jsonb;
   v_step_data_capture_templates jsonb;
   v_unresolved_data_capture_template_codes jsonb;
+  v_conflicting_data_capture_template_codes jsonb;
   v_step_material_inputs_scaled jsonb;
   v_step_material_requirements_scaled jsonb;
   v_step_material_outputs_scaled jsonb;
@@ -464,6 +465,28 @@ begin
           'step_code', v_step_code,
           'node_code', nullif(btrim(coalesce(v_node ->> 'node_code', '')), ''),
           'unresolved_data_capture_template_codes', v_unresolved_data_capture_template_codes
+        )::text;
+    end if;
+
+    select coalesce(jsonb_agg(to_jsonb(custom_code.code) order by custom_code.ord), '[]'::jsonb)
+      into v_conflicting_data_capture_template_codes
+    from (
+      select nullif(btrim(coalesce(template_row.value ->> 'template_code', '')), '') as code, template_row.ord
+      from jsonb_array_elements(
+        case when jsonb_typeof(v_node -> 'data_capture_templates') = 'array' then v_node -> 'data_capture_templates' else '[]'::jsonb end
+      ) with ordinality as template_row(value, ord)
+    ) custom_code
+    where exists (
+      select 1
+      from jsonb_array_elements_text(coalesce(v_step_data_capture_template_codes, '[]'::jsonb)) as requested(code)
+      where requested.code = custom_code.code
+    );
+
+    if jsonb_array_length(v_conflicting_data_capture_template_codes) > 0 then
+      raise exception 'CBTR029: reusable and custom data capture template codes conflict'
+        using detail = jsonb_build_object(
+          'step_code', v_step_code,
+          'conflicting_data_capture_template_codes', v_conflicting_data_capture_template_codes
         )::text;
     end if;
 
@@ -1064,4 +1087,4 @@ end;
 $$;
 revoke execute on function public.create_batch_from_recipe_tree_release(jsonb) from public, anon;
 grant execute on function public.create_batch_from_recipe_tree_release(jsonb) to authenticated, service_role;
-comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":7}';
+comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":8}';

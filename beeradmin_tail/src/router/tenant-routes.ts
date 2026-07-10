@@ -99,6 +99,17 @@ export const tenantRoutes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/batches/:batchId/step-definition/new',
+    name: 'batchStepDefinitionCreate',
+    component: () => import('@/views/Pages/RecipeStepEditor.vue'),
+    meta: {
+      title: 'Batch Step Definition',
+      requiresAuth: true,
+      requiresAdmin: true,
+      requiresDevelopmentMode: true,
+    },
+  },
+  {
     path: '/batches/:batchId/execution-summary',
     name: 'batchExecutionSummary',
     component: () => import('@/views/Pages/BatchExecutionSummary.vue'),

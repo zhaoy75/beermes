@@ -85,9 +85,11 @@ These codes have one clear user meaning. They can receive locale entries now. Co
 |---|---|---:|---|
 | `BAD001`-`BAD006` | `85_public.batch_archive_or_delete.sql` / `87_public.batch_delete_rollback_preview.sql` / `88_public.batch_delete_rollback_execute.sql` | Ready | Batch delete/cancellation validation. `BAD004` is tenant-admin-required, `BAD005` redirects history-bearing delete to cancellation, and `BAD006` requires a fresh preview hash. |
 | `BLB001`-`BLB003` | `05_public._assert_live_batch_for_write.sql` | Ready | Live-batch write guard. `BLB003` blocks new history on archived/cancelled batches. |
+| `BSMC001`-`BSMC014` | `108_public.batch_step_manual_create.sql` | Ready / Ready + details | Manual batch process-step definition and material-plan creation. Material type/UOM lookup errors carry JSON `DETAIL`. |
+| `BSTC001`-`BSTC008` | `06_public._assert_batch_step_trace_completion.sql` | Ready / Ready + details | Shared completion validation for required trace captures/fields and numeric constraints. Field/template codes and limits are carried in JSON `DETAIL`. |
 | `BSEA001`-`BSEA015` | `73_public.batch_step_save_equipment_assignments.sql` | Ready / Ready + details | Equipment assignment validation. `BSEA010`, `BSEA014`, `BSEA015` should eventually include equipment/time detail. |
 | `BSBC001`-`BSBC027` | `72_public.batch_step_complete_backflush.sql` | Ready / Ready + details | Backflush validation. Codes with lot/material placeholders should move values to JSON detail. |
-| `CBTR001`-`CBTR008`, `CBTR020`-`CBTR026` | `105_public.create_batch_from_recipe_tree_release.sql` | Ready / Ready + details | Nested process-tree release validation. `CBTR006` carries preview detail; material/UOM and batch-template errors carry JSON `DETAIL`. |
+| `CBTR001`-`CBTR008`, `CBTR020`-`CBTR026`, `CBTR029` | `105_public.create_batch_from_recipe_tree_release.sql` | Ready / Ready + details | Nested process-tree release validation. `CBTR006` carries preview detail; material/UOM, batch-template, and trace-template errors carry JSON `DETAIL`. |
 | `DRC001`, `DRC002`, `DRC004`-`DRC008` | `70_public.domestic_removal_complete.sql` | Ready / Ready + details | Domestic removal checks. `DRC006`, `DRC008` need details for status/tax type. |
 | `EDCS001` | `69_public.ensure_dummy_domestic_customer_site.sql` | Ready + details | Tenant id should be detail, not shown by default. |
 | `GTR001`-`GTR005` | `66_public.get_current_tax_rate.sql` | Ready | Tax-rate lookup/master-data errors. `GTR005` repeats with the same meaning. |
@@ -349,6 +351,7 @@ These exceptions need stable codes before they can participate in the translatio
 | `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR024` | batch template not found | Ready + details |
 | `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR025` | invalid batch template definition | Ready + details |
 | `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR026` | unresolved data capture template code | Ready + details |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR029` | reusable/custom data capture template code conflict | Ready + details |
 
 ## Recommended Cleanup Order
 

@@ -206,16 +206,6 @@ values (
         "DAILY_PROCESS_OBSERVATION"
       ],
       "required_for_completion": false
-    },
-    {
-      "rule_code": "MATERIAL_ACTION_CONFIRMATION",
-      "match": {
-        "has_material_actions": true
-      },
-      "data_capture_template_codes": [
-        "MATERIAL_ACTION_CONFIRMATION"
-      ],
-      "required_for_completion": false
     }
   ],
   "material_action_confirmation": {

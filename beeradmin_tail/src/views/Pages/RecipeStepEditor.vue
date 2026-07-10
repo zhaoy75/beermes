@@ -11,7 +11,7 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button class="rounded border border-gray-300 px-3 py-2 hover:bg-gray-100" type="button" @click="goBack">
-              {{ t('recipe.itemEditor.back') }}
+              {{ backLabel }}
             </button>
             <button
               class="rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700 disabled:opacity-60"
@@ -19,24 +19,29 @@
               :disabled="saving"
               @click="saveEditor"
             >
-              {{ saving ? t('common.saving') : t('recipe.itemEditor.saveAndReturn') }}
+              {{ saving ? t('common.saving') : saveLabel }}
             </button>
           </div>
         </header>
 
         <div class="grid grid-cols-1 gap-4 p-4 md:grid-cols-3">
           <div class="rounded-lg border border-gray-200 bg-gray-50 p-4">
-            <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{ t('recipe.itemEditor.recipeSummary') }}</p>
+            <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{ isBatchStepCreateMode ? t('batch.edit.title') : t('recipe.itemEditor.recipeSummary') }}</p>
             <dl class="mt-2 space-y-1 text-sm text-gray-700">
-              <div class="flex justify-between gap-3">
+              <template v-if="isBatchStepCreateMode">
+                <div class="flex justify-between gap-3"><dt>{{ t('batch.edit.batchCode') }}</dt><dd class="font-mono">{{ batchHeader?.batch_code || '-' }}</dd></div>
+                <div class="flex justify-between gap-3"><dt>{{ t('batch.edit.productName') }}</dt><dd>{{ batchHeader?.product_name || '-' }}</dd></div>
+                <div class="flex justify-between gap-3"><dt>{{ t('batch.edit.status') }}</dt><dd>{{ batchHeader?.status || '-' }}</dd></div>
+              </template>
+              <div v-else class="flex justify-between gap-3">
                 <dt>{{ t('recipe.edit.recipeCode') }}</dt>
                 <dd class="font-mono">{{ recipeHeader?.recipe_code || '-' }}</dd>
               </div>
-              <div class="flex justify-between gap-3">
+              <div v-if="!isBatchStepCreateMode" class="flex justify-between gap-3">
                 <dt>{{ t('recipe.edit.recipeName') }}</dt>
                 <dd>{{ recipeHeader?.recipe_name || '-' }}</dd>
               </div>
-              <div class="flex justify-between gap-3">
+              <div v-if="!isBatchStepCreateMode" class="flex justify-between gap-3">
                 <dt>{{ t('recipe.edit.version') }}</dt>
                 <dd>{{ activeVersion ? `v${activeVersion.version_no}` : '-' }}</dd>
               </div>
@@ -59,9 +64,9 @@
               </div>
               <div>
                 <dt class="text-xs text-gray-500">{{ t('recipe.edit.schemaCode') }}</dt>
-                <dd class="font-mono">{{ activeVersion?.schema_code || DEFAULT_SCHEMA_KEY }}</dd>
+                <dd class="font-mono">{{ activeSchemaKey }}</dd>
               </div>
-              <div v-if="isProcessTreeMode">
+              <div v-if="isProcessTreeMode && !isBatchStepCreateMode">
                 <dt class="text-xs text-gray-500">{{ t('recipe.edit.hierarchyPath') }}</dt>
                 <dd>{{ currentProcessPathText }}</dd>
               </div>
@@ -427,6 +432,13 @@
           <p v-if="stepErrors.quality_checks" class="px-4 pb-4 text-xs text-red-600">{{ stepErrors.quality_checks }}</p>
         </div>
 
+        <div v-if="isProcessTreeMode" class="rounded-lg border border-gray-200 bg-white shadow">
+          <div class="border-b px-4 py-3"><h3 class="text-sm font-semibold text-gray-900">{{ t('recipe.itemEditor.sectionTraceDefinitions') }}</h3><p class="mt-1 text-xs text-gray-500">{{ t('recipe.itemEditor.stepTraceHint') }}</p></div>
+          <div class="p-4">
+            <TraceDefinitionEditor v-model:selected-template-codes="selectedTraceTemplateCodes" v-model:custom-templates="customTraceTemplates" :reusable-templates="reusableTraceTemplates" :uom-options="uoms" :batch-template-key="effectiveBatchTemplateKey" :loading="traceTemplatesLoading" :reusable-error="traceTemplatesError" :error="stepErrors.data_capture_templates" :disabled="saving" />
+          </div>
+        </div>
+
         <div class="flex items-center justify-end gap-2">
           <button class="rounded border px-3 py-2 hover:bg-gray-100" type="button" @click="goBack">{{ t('common.cancel') }}</button>
           <button
@@ -435,7 +447,7 @@
             :disabled="saving"
             @click="saveEditor"
           >
-            {{ saving ? t('common.saving') : t('recipe.itemEditor.saveAndReturn') }}
+            {{ saving ? t('common.saving') : saveLabel }}
           </button>
         </div>
       </section>
@@ -449,6 +461,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
+import TraceDefinitionEditor from '@/components/mes/TraceDefinitionEditor.vue'
 import { openTypeDefGraph, type TypeDefGraphSelection } from '@/composables/useTypeDefGraphModal'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
@@ -462,6 +475,7 @@ import {
   replaceProcessNode,
   type RecipeProcessNode,
 } from '@/lib/recipeProcessTree'
+import { loadEffectiveBatchTraceTemplates, normalizeTraceTemplateCodes, normalizeTraceTemplateDefinitions, resolveConcreteTraceTemplates, validateTraceDefinitions, type TraceTemplateDefinition } from '@/lib/traceDefinitions'
 import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 
@@ -479,6 +493,15 @@ interface RecipeHeaderRow {
   recipe_code: string
   recipe_name: string
   industry_type: string | null
+}
+
+interface BatchHeaderRow {
+  id: string
+  batch_code: string
+  product_name: string | null
+  status: string
+  recipe_json: unknown
+  released_reference_json: unknown
 }
 
 interface RecipeVersionRow {
@@ -582,6 +605,8 @@ interface RecipeFlowStep {
   equipment_requirements?: RecipeEquipmentRequirement[]
   parameters?: RecipeParameterTarget[]
   quality_checks?: RecipeQualityCheck[]
+  data_capture_templates?: TraceTemplateDefinition[]
+  data_capture_template_codes?: string[]
   hold_constraints?: JsonObject[]
   notes?: string
 }
@@ -674,6 +699,7 @@ const router = useRouter()
 const { t } = useI18n()
 
 const recipeHeader = ref<RecipeHeaderRow | null>(null)
+const batchHeader = ref<BatchHeaderRow | null>(null)
 const activeVersion = ref<RecipeVersionRow | null>(null)
 const recipeBody = ref<RecipeBody>(createDefaultRecipeBody(DEFAULT_SCHEMA_KEY, ''))
 const recipeSchema = ref<JsonObject | null>(null)
@@ -682,6 +708,13 @@ const loadingPage = ref(false)
 const saving = ref(false)
 const loadError = ref('')
 const schemaError = ref('')
+const traceTemplatesLoading = ref(false)
+const traceTemplatesError = ref('')
+const effectiveBatchTemplateKey = ref<string | null>(null)
+const reusableTraceTemplates = ref<TraceTemplateDefinition[]>([])
+const selectedTraceTemplateCodes = ref<string[]>([])
+const customTraceTemplates = ref<TraceTemplateDefinition[]>([])
+const batchNextStepNo = ref(10)
 
 const stepSource = ref<RecipeFlowStep | null>(null)
 const processNodeSource = ref<RecipeProcessNode | null>(null)
@@ -714,6 +747,8 @@ const equipmentTypeInputRefs = new Map<string, HTMLInputElement>()
 
 const recipeId = computed(() => (typeof route.params.recipeId === 'string' ? route.params.recipeId : ''))
 const versionId = computed(() => (typeof route.params.versionId === 'string' ? route.params.versionId : ''))
+const batchId = computed(() => (typeof route.params.batchId === 'string' ? route.params.batchId : ''))
+const isBatchStepCreateMode = computed(() => route.name === 'batchStepDefinitionCreate')
 const routeNodeId = computed(() => (typeof route.params.nodeId === 'string' ? route.params.nodeId : ''))
 const routeIndex = computed<number | null>(() => {
   if (typeof route.params.index !== 'string') return null
@@ -722,17 +757,17 @@ const routeIndex = computed<number | null>(() => {
 })
 const isProcessNodeRoute = computed(() => route.name === 'recipeStepNodeEditor' || Boolean(routeNodeId.value))
 
-const pageTitle = computed(() => (
-  routeIndex.value === null && !routeNodeId.value ? t('recipe.itemEditor.stepCreateTitle') : t('recipe.itemEditor.stepEditTitle')
-))
-const pageSubtitle = computed(() => t('recipe.itemEditor.stepPageHint'))
+const pageTitle = computed(() => isBatchStepCreateMode.value ? t('batch.edit.addProcessStep') : (routeIndex.value === null && !routeNodeId.value ? t('recipe.itemEditor.stepCreateTitle') : t('recipe.itemEditor.stepEditTitle')))
+const pageSubtitle = computed(() => isBatchStepCreateMode.value ? t('batch.edit.processStepDefinitionHint') : t('recipe.itemEditor.stepPageHint'))
+const backLabel = computed(() => isBatchStepCreateMode.value ? t('batch.edit.backToBatch') : t('recipe.itemEditor.back'))
+const saveLabel = computed(() => isBatchStepCreateMode.value ? t('batch.edit.saveDefinitionAndEnterActual') : t('recipe.itemEditor.saveAndReturn'))
 const editorModeLabel = computed(() => t('recipe.itemEditor.modeStep'))
 const editModeLabel = computed(() => (
   routeIndex.value === null ? t('recipe.itemEditor.modeCreate') : t('recipe.itemEditor.modeEdit')
 ))
 const sectionLabel = computed(() => t('recipe.schemaSections.flow'))
-const activeSchemaKey = computed(() => activeVersion.value?.schema_code || DEFAULT_SCHEMA_KEY)
-const isProcessTreeMode = computed(() => isProcessTreeRecipeBody(recipeBody.value, activeSchemaKey.value) || isProcessNodeRoute.value)
+const activeSchemaKey = computed(() => isBatchStepCreateMode.value ? PROCESS_TREE_SCHEMA_KEY : activeVersion.value?.schema_code || DEFAULT_SCHEMA_KEY)
+const isProcessTreeMode = computed(() => isBatchStepCreateMode.value || isProcessTreeRecipeBody(recipeBody.value, activeSchemaKey.value) || isProcessNodeRoute.value)
 const processTreeRows = computed(() => flattenProcessTree(recipeBody.value.flow.process_tree ?? []))
 const currentProcessTreeRow = computed(() => processTreeRows.value.find((row) => row.node.node_id === routeNodeId.value) ?? null)
 const currentProcessPathText = computed(() => currentProcessTreeRow.value ? formatProcessPath(currentProcessTreeRow.value) : '—')
@@ -1020,6 +1055,8 @@ function normalizeFlowStep(value: unknown): RecipeFlowStep | null {
     quality_checks: Array.isArray(value.quality_checks)
       ? value.quality_checks.map(normalizeQualityCheck).filter((item): item is RecipeQualityCheck => Boolean(item))
       : [],
+    data_capture_templates: normalizeTraceTemplateDefinitions(value.data_capture_templates),
+    data_capture_template_codes: normalizeTraceTemplateCodes(value.data_capture_template_codes),
     hold_constraints: Array.isArray(value.hold_constraints) ? value.hold_constraints.filter(isJsonObject) : [],
     notes: asTrimmedString(value.notes) || undefined,
   }
@@ -1292,6 +1329,23 @@ async function loadReferenceData() {
   uoms.value = (data ?? []) as UomRow[]
 }
 
+async function loadTraceTemplateReferenceData() {
+  traceTemplatesLoading.value = true
+  traceTemplatesError.value = ''
+  try {
+    const result = await loadEffectiveBatchTraceTemplates(recipeBody.value)
+    effectiveBatchTemplateKey.value = result.key
+    reusableTraceTemplates.value = result.templates
+    if (result.key && !result.templates.length) traceTemplatesError.value = t('traceEditor.errors.batchTemplateUnavailable', { template: result.key })
+  } catch (error: unknown) {
+    effectiveBatchTemplateKey.value = null
+    reusableTraceTemplates.value = []
+    traceTemplatesError.value = t('traceEditor.errors.loadReusableFailed', { message: formatRpcErrorMessage(error) })
+  } finally {
+    traceTemplatesLoading.value = false
+  }
+}
+
 function resetStepErrors() {
   Object.keys(stepErrors).forEach((key) => delete stepErrors[key])
 }
@@ -1299,7 +1353,11 @@ function resetStepErrors() {
 function resetStepForm() {
   stepSource.value = null
   processNodeSource.value = null
-  stepForm.step_no = recipeBody.value.flow.steps.length > 0 ? Math.max(...recipeBody.value.flow.steps.map((item) => item.step_no)) + 10 : 10
+  stepForm.step_no = isBatchStepCreateMode.value
+    ? batchNextStepNo.value
+    : recipeBody.value.flow.steps.length > 0
+      ? Math.max(...recipeBody.value.flow.steps.map((item) => item.step_no)) + 10
+      : 10
   stepForm.step_code = ''
   stepForm.step_name = ''
   stepForm.step_type = stepTypeOptions.value[0] ?? FALLBACK_STEP_TYPES[0]
@@ -1312,6 +1370,8 @@ function resetStepForm() {
   equipmentRows.value = []
   parameterRows.value = []
   qualityRows.value = []
+  selectedTraceTemplateCodes.value = []
+  customTraceTemplates.value = []
   inputMaterialTypeInputRefs.clear()
   outputMaterialTypeInputRefs.clear()
   equipmentTypeInputRefs.clear()
@@ -1365,6 +1425,8 @@ function initializeStepEditor() {
       acceptance_criteria: row.acceptance_criteria ? JSON.stringify(row.acceptance_criteria, null, 2) : '',
       notes: row.notes || '',
     }))
+    selectedTraceTemplateCodes.value = normalizeTraceTemplateCodes(node.data_capture_template_codes)
+    customTraceTemplates.value = normalizeTraceTemplateDefinitions(node.data_capture_templates)
     return
   }
   if (routeIndex.value === null) return
@@ -1411,6 +1473,8 @@ function initializeStepEditor() {
     acceptance_criteria: row.acceptance_criteria ? JSON.stringify(row.acceptance_criteria, null, 2) : '',
     notes: row.notes || '',
   }))
+  selectedTraceTemplateCodes.value = normalizeTraceTemplateCodes(step.data_capture_template_codes)
+  customTraceTemplates.value = normalizeTraceTemplateDefinitions(step.data_capture_templates)
 }
 
 async function addInputMaterialRow() {
@@ -1794,8 +1858,42 @@ async function loadRecipeContext() {
   recipeBody.value = normalizeRecipeBody(versionData.recipe_body_json, headerData.industry_type ?? '', versionData.schema_code || DEFAULT_SCHEMA_KEY)
 }
 
+async function loadBatchContext() {
+  const [detailResult, latestStepResult] = await Promise.all([
+    supabase.rpc('batch_get_detail', { p_batch_id: batchId.value }),
+    supabase.schema('mes').from('batch_step')
+      .select('step_no')
+      .eq('batch_id', batchId.value)
+      .order('step_no', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ])
+  const { data, error } = detailResult
+  if (error) throw error
+  if (latestStepResult.error) throw latestStepResult.error
+  const detail = isJsonObject(data) ? data : {}
+  const header = isJsonObject(detail.batch) ? detail.batch : null
+  if (!header) throw new Error(t('batch.edit.stepDefinitionBatchNotFound'))
+  batchHeader.value = {
+    id: String(header.id ?? ''),
+    batch_code: String(header.batch_code ?? ''),
+    product_name: typeof header.product_name === 'string' ? header.product_name : null,
+    status: String(header.status ?? ''),
+    recipe_json: header.recipe_json,
+    released_reference_json: header.released_reference_json,
+  }
+  const sourceBody = isJsonObject(header.recipe_json) ? deepCloneJson(header.recipe_json) : createDefaultRecipeBody(PROCESS_TREE_SCHEMA_KEY, '')
+  const released = isJsonObject(header.released_reference_json) ? header.released_reference_json : {}
+  if (!sourceBody.batch_template_key && released.batch_template_key) sourceBody.batch_template_key = released.batch_template_key
+  recipeBody.value = normalizeRecipeBody(sourceBody, asTrimmedString(isJsonObject(sourceBody.recipe_info) ? sourceBody.recipe_info.industry_type : ''), PROCESS_TREE_SCHEMA_KEY)
+  const latestStepNo = Number(latestStepResult.data?.step_no)
+  batchNextStepNo.value = Number.isInteger(latestStepNo) && latestStepNo > 0 ? latestStepNo + 10 : 10
+  recipeHeader.value = null
+  activeVersion.value = null
+}
+
 async function initializePage() {
-  if (!recipeId.value || !versionId.value) {
+  if (isBatchStepCreateMode.value ? !batchId.value : (!recipeId.value || !versionId.value)) {
     loadError.value = t('recipe.itemEditor.invalidRoute')
     return
   }
@@ -1805,11 +1903,18 @@ async function initializePage() {
 
   try {
     await Promise.all([
-      loadRecipeContext(),
+      isBatchStepCreateMode.value ? loadBatchContext() : loadRecipeContext(),
       loadReferenceData(),
     ])
     await loadSchema()
-    initializeStepEditor()
+    if (isProcessTreeMode.value) await loadTraceTemplateReferenceData()
+    else {
+      effectiveBatchTemplateKey.value = null
+      reusableTraceTemplates.value = []
+      traceTemplatesError.value = ''
+    }
+    if (isBatchStepCreateMode.value) resetStepForm()
+    else initializeStepEditor()
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error)
     loadError.value = message
@@ -1838,7 +1943,7 @@ async function persistRecipeBody() {
 }
 
 async function saveEditor() {
-  if (!activeVersion.value) return
+  if (isBatchStepCreateMode.value ? !batchHeader.value : !activeVersion.value) return
   if (!validateStepForm()) return
 
   const materialInputs = buildMaterialInputs()
@@ -1846,6 +1951,17 @@ async function saveEditor() {
   const equipmentRequirements = buildEquipmentRequirements()
   const parameters = buildParameters()
   const qualityChecks = buildQualityChecks()
+
+  const traceIssue = validateTraceDefinitions({
+    selectedTemplateCodes: selectedTraceTemplateCodes.value,
+    customTemplates: customTraceTemplates.value,
+    reusableTemplates: reusableTraceTemplates.value,
+    uomCodes: uoms.value.map((row) => row.code),
+  })[0]
+  if (traceIssue) {
+    stepErrors.data_capture_templates = t(`traceEditor.errors.${traceIssue.code}`, traceIssue.params ?? {})
+    return
+  }
 
   if (!materialInputs || !materialOutputs || !equipmentRequirements || !parameters || !qualityChecks) return
   const materialRequirements = isProcessTreeMode.value ? buildMaterialRequirements(materialInputs, materialOutputs) : undefined
@@ -1870,8 +1986,37 @@ async function saveEditor() {
     equipment_requirements: equipmentRequirements,
     parameters,
     quality_checks: qualityChecks,
+    data_capture_template_codes: isProcessTreeMode.value ? normalizeTraceTemplateCodes(selectedTraceTemplateCodes.value) : undefined,
+    data_capture_templates: isProcessTreeMode.value ? normalizeTraceTemplateDefinitions(customTraceTemplates.value) : undefined,
     hold_constraints: stepSource.value?.hold_constraints ?? [],
     notes: stepForm.notes.trim() || undefined,
+  }
+
+  if (isBatchStepCreateMode.value) {
+    const concreteTraceTemplates = resolveConcreteTraceTemplates(step.data_capture_template_codes, step.data_capture_templates, reusableTraceTemplates.value)
+    try {
+      saving.value = true
+      const { data, error } = await supabase.rpc('batch_step_manual_create', {
+        p_doc: {
+          batch_id: batchId.value,
+          step: {
+            ...step,
+            data_capture_templates: concreteTraceTemplates,
+          },
+        },
+      })
+      if (error) throw error
+      const result = isJsonObject(data) ? data : {}
+      const stepId = asTrimmedString(result.batch_step_id)
+      if (!stepId) throw new Error(t('batch.edit.processStepAddFailed'))
+      toast.success(t('batch.edit.processStepAdded'))
+      await router.push({ name: 'batchStepExecution', params: { batchId: batchId.value, stepId }, query: { from: 'definition' } })
+    } catch (error: unknown) {
+      toast.error(t('recipe.itemEditor.saveFailedWithMessage', { message: formatRpcErrorMessage(error) }))
+    } finally {
+      saving.value = false
+    }
+    return
   }
 
   if (isProcessTreeMode.value) {
@@ -1895,6 +2040,8 @@ async function saveEditor() {
       equipment_requirements: step.equipment_requirements as unknown as JsonObject[],
       parameters: step.parameters as unknown as JsonObject[],
       quality_checks: step.quality_checks as unknown as JsonObject[],
+      data_capture_template_codes: step.data_capture_template_codes,
+      data_capture_templates: step.data_capture_templates as unknown as JsonObject[],
       hold_constraints: step.hold_constraints,
       notes: step.notes,
     }
@@ -1922,6 +2069,10 @@ async function saveEditor() {
 }
 
 async function goBack() {
+  if (isBatchStepCreateMode.value) {
+    await router.push({ name: 'batchEdit', params: { batchId: batchId.value } })
+    return
+  }
   await router.push({
     path: `/recipeEdit/${recipeId.value}/${versionId.value}`,
     query: activeVersion.value?.schema_code ? { schemaKey: activeVersion.value.schema_code } : undefined,
@@ -1933,7 +2084,7 @@ onMounted(async () => {
 })
 
 watch(
-  () => [route.params.recipeId, route.params.versionId, route.params.index, route.params.nodeId],
+  () => [route.params.recipeId, route.params.versionId, route.params.index, route.params.nodeId, route.params.batchId],
   async (next, previous) => {
     if (JSON.stringify(next) === JSON.stringify(previous)) return
     await initializePage()

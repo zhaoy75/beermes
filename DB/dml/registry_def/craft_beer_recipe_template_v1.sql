@@ -165,9 +165,7 @@ values (
         "equipment_requirements": [],
         "parameters": [],
         "quality_checks": [],
-        "data_capture_template_codes": [
-          "MATERIAL_ACTION_CONFIRMATION"
-        ],
+        "data_capture_template_codes": [],
         "completion_rules": {}
       },
       {
@@ -253,9 +251,7 @@ values (
           }
         ],
         "quality_checks": [],
-        "data_capture_template_codes": [
-          "MATERIAL_ACTION_CONFIRMATION"
-        ],
+        "data_capture_template_codes": [],
         "completion_rules": {}
       },
       {
@@ -359,9 +355,7 @@ values (
         "equipment_requirements": [],
         "parameters": [],
         "quality_checks": [],
-        "data_capture_template_codes": [
-          "MATERIAL_ACTION_CONFIRMATION"
-        ],
+        "data_capture_template_codes": [],
         "completion_rules": {}
       },
       {
@@ -533,9 +527,7 @@ values (
             }
           }
         ],
-        "data_capture_template_codes": [
-          "MATERIAL_ACTION_CONFIRMATION"
-        ],
+        "data_capture_template_codes": [],
         "completion_rules": {}
       },
       {
@@ -630,9 +622,7 @@ values (
           }
         ],
         "quality_checks": [],
-        "data_capture_template_codes": [
-          "MATERIAL_ACTION_CONFIRMATION"
-        ],
+        "data_capture_template_codes": [],
         "completion_rules": {}
       },
       {
@@ -706,9 +696,7 @@ values (
           }
         ],
         "quality_checks": [],
-        "data_capture_template_codes": [
-          "MATERIAL_ACTION_CONFIRMATION"
-        ],
+        "data_capture_template_codes": [],
         "completion_rules": {}
       },
       {
@@ -861,7 +849,6 @@ values (
         ],
         "quality_checks": [],
         "data_capture_template_codes": [
-          "MATERIAL_ACTION_CONFIRMATION",
           "DAILY_PROCESS_OBSERVATION"
         ],
         "completion_rules": {}

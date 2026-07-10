@@ -17,6 +17,7 @@ public.batch_step_complete_backflush_release(
 - Rejects normal authenticated tenant users before release-flow validation or backflush delegation.
 - Reads the current step and validates the patch payload.
 - Blocks completion when a required HACCP / CCP row has no result status.
+- Blocks completion when required trace captures or fields are missing, or numeric trace constraints are violated.
 - Delegates inventory posting and completion to existing `public.batch_step_complete_backflush`.
 
 ## Non-Goals

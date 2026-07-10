@@ -132,6 +132,17 @@ begin
     raise exception 'PMR003: target movement is not a product_move movement';
   end if;
 
+  if v_target_meta ->> 'schema_code' = 'equipment_material_movement_v1'
+     or exists (
+       select 1
+       from public.inv_movement_lines target_line
+       where target_line.tenant_id = v_tenant
+         and target_line.movement_id = v_target_movement_id
+         and (target_line.src_equipment_id is not null or target_line.dst_equipment_id is not null)
+     ) then
+    raise exception 'PMR003: equipment movement must use equipment_material_movement_reverse';
+  end if;
+
   select count(*)
     into v_edge_count
   from public.lot_edge e
@@ -291,6 +302,7 @@ begin
         from public.inv_inventory i
         where i.tenant_id = v_tenant
           and i.site_id = v_dest_lot_site_id
+          and i.equipment_id is null
           and i.lot_id = v_edge.to_lot_id
           and i.uom_id = v_edge.uom_id
         order by i.created_at, i.id
@@ -431,6 +443,7 @@ begin
         from public.inv_inventory i
         where i.tenant_id = v_tenant
           and i.site_id = v_dest_lot_site_id
+          and i.equipment_id is null
           and i.lot_id = v_edge.to_lot_id
           and i.uom_id = v_edge.uom_id
         order by i.created_at, i.id
@@ -483,15 +496,16 @@ begin
          set qty = i.qty + v_edge.qty
        where i.tenant_id = v_tenant
          and i.site_id = v_source_lot_site_id
+         and i.equipment_id is null
          and i.lot_id = v_edge.from_lot_id
          and i.uom_id = v_edge.uom_id
       returning i.qty into v_source_inv_remaining;
 
       if not found then
         insert into public.inv_inventory (
-          tenant_id, site_id, lot_id, qty, uom_id
+          tenant_id, site_id, equipment_id, lot_id, qty, uom_id
         ) values (
-          v_tenant, v_source_lot_site_id, v_edge.from_lot_id, v_edge.qty, v_edge.uom_id
+          v_tenant, v_source_lot_site_id, null, v_edge.from_lot_id, v_edge.qty, v_edge.uom_id
         );
       end if;
     end if;
@@ -545,4 +559,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_move_rollback(jsonb) is '{"version":3}';
+comment on function public.product_move_rollback(jsonb) is '{"version":4}';

@@ -18,6 +18,7 @@ declare
   v_step_no integer;
   v_step_code text;
   v_step_actual_params jsonb;
+  v_step_snapshot_json jsonb;
   v_existing_movement_id uuid;
   v_existing_lot_ids uuid[];
   v_dest_site_id uuid;
@@ -31,11 +32,20 @@ declare
   v_output_type text;
   v_output_material_type text;
   v_output_name text;
+  v_storage_target_kind text;
+  v_configured_storage_target_kind text;
+  v_planned_output_index integer;
   v_material_id uuid;
   v_material_candidates uuid[];
   v_material_type_id uuid;
   v_uom_id uuid;
   v_qty numeric;
+  v_equipment_existing_ml numeric;
+  v_requested_ml numeric;
+  v_capacity_value numeric;
+  v_capacity_uom text;
+  v_capacity_factor numeric;
+  v_capacity_ml numeric;
   v_lot_id uuid;
   v_line_id uuid;
   v_lot_ids uuid[] := '{}'::uuid[];
@@ -59,6 +69,7 @@ begin
     s.step_no,
     s.step_code,
     s.actual_params,
+    s.snapshot_json,
     b.batch_code,
     coalesce(b.meta, '{}'::jsonb)
     into
@@ -66,6 +77,7 @@ begin
       v_step_no,
       v_step_code,
       v_step_actual_params,
+      v_step_snapshot_json,
       v_batch_code,
       v_batch_meta
   from mes.batch_step s
@@ -127,12 +139,44 @@ begin
 
   for v_row in select value from jsonb_array_elements(v_rows)
   loop
+    v_row_index := v_row_index + 1;
     v_output_type := lower(nullif(btrim(coalesce(v_row ->> 'output_type', '')), ''));
     v_qty := coalesce(nullif(v_row ->> 'actual_qty', '')::numeric, 0);
     continue when v_output_type <> 'intermediate' or v_qty <= 0;
 
     v_row_dest_site_id := nullif(btrim(coalesce(v_row ->> 'dest_site_id', '')), '')::uuid;
     v_row_dest_equipment_id := nullif(btrim(coalesce(v_row ->> 'dest_equipment_id', '')), '')::uuid;
+    v_planned_output_index := coalesce(
+      nullif(btrim(coalesce(v_row ->> 'planned_output_index', '')), '')::integer,
+      v_row_index - 1
+    );
+    v_configured_storage_target_kind := lower(nullif(btrim(coalesce(
+      v_step_snapshot_json -> 'material_outputs' -> v_planned_output_index ->> 'storage_target_kind',
+      ''
+    )), ''));
+    if v_configured_storage_target_kind = 'equipment_required' then
+      v_configured_storage_target_kind := 'equipment';
+    end if;
+    v_storage_target_kind := lower(coalesce(
+      nullif(btrim(coalesce(v_row ->> 'storage_target_kind', '')), ''),
+      case when v_row_dest_equipment_id is null then 'site' else 'equipment' end
+    ));
+    if v_storage_target_kind = 'equipment_required' then
+      v_storage_target_kind := 'equipment';
+    end if;
+
+    if v_storage_target_kind not in ('site', 'equipment') then
+      raise exception 'BSIO018: storage_target_kind must be site or equipment';
+    end if;
+    if v_configured_storage_target_kind = 'equipment' and v_storage_target_kind <> 'equipment' then
+      raise exception 'BSIO019: configured equipment output cannot be posted to site stock';
+    end if;
+    if v_storage_target_kind = 'equipment' and v_row_dest_equipment_id is null then
+      raise exception 'BSIO020: equipment output requires a destination tank';
+    end if;
+    if v_storage_target_kind = 'site' and v_row_dest_equipment_id is not null then
+      raise exception 'BSIO021: site output cannot include destination equipment';
+    end if;
 
     if v_row_dest_equipment_id is not null then
       select e.site_id
@@ -141,6 +185,7 @@ begin
       where e.tenant_id = v_tenant
         and e.id = v_row_dest_equipment_id
         and coalesce(e.is_active, true) = true
+        and e.equipment_status in ('available', 'in_use')
       limit 1;
 
       if v_row_dest_site_id is null then
@@ -160,6 +205,8 @@ begin
       v_dest_site_id := v_row_dest_site_id;
     end if;
   end loop;
+
+  v_row_index := 0;
 
   if v_dest_site_id is null then
     raise exception 'BSIO006: destination site could not be resolved';
@@ -215,6 +262,13 @@ begin
     v_material_id := nullif(btrim(coalesce(v_row ->> 'material_id', '')), '')::uuid;
     v_uom_id := nullif(btrim(coalesce(v_row ->> 'uom_id', '')), '')::uuid;
     v_row_dest_equipment_id := nullif(btrim(coalesce(v_row ->> 'dest_equipment_id', '')), '')::uuid;
+    v_storage_target_kind := lower(coalesce(
+      nullif(btrim(coalesce(v_row ->> 'storage_target_kind', '')), ''),
+      case when v_row_dest_equipment_id is null then 'site' else 'equipment' end
+    ));
+    if v_storage_target_kind = 'equipment_required' then
+      v_storage_target_kind := 'equipment';
+    end if;
 
     if v_row_dest_equipment_id is not null then
       perform 1
@@ -222,7 +276,8 @@ begin
       where e.tenant_id = v_tenant
         and e.id = v_row_dest_equipment_id
         and e.site_id = v_dest_site_id
-        and coalesce(e.is_active, true) = true;
+        and coalesce(e.is_active, true) = true
+        and e.equipment_status in ('available', 'in_use');
       if not found then
         raise exception 'BSIO013: destination equipment site does not match output destination site';
       end if;
@@ -299,6 +354,72 @@ begin
       raise exception 'BSIO010: output uom could not be resolved';
     end if;
 
+    if v_row_dest_equipment_id is not null then
+      perform pg_advisory_xact_lock(
+        hashtext(v_tenant::text),
+        hashtext('equipment-capacity:' || v_row_dest_equipment_id::text)
+      );
+
+      if exists (
+        select 1
+        from public.inv_inventory inventory
+        where inventory.tenant_id = v_tenant
+          and inventory.site_id = v_dest_site_id
+          and inventory.equipment_id = v_row_dest_equipment_id
+          and inventory.qty > 0
+      ) then
+        raise exception 'BSIO014: destination equipment already contains material';
+      end if;
+
+      if exists (
+        select 1
+        from mes.equipment_reservation reservation
+        where reservation.tenant_id = v_tenant
+          and reservation.equipment_id = v_row_dest_equipment_id
+          and reservation.exclusive_use = true
+          and reservation.status in ('reserved', 'confirmed', 'in_progress')
+          and reservation.start_at <= now()
+          and reservation.end_at > now()
+          and reservation.batch_id is distinct from v_batch_id
+      ) then
+        raise exception 'BSIO022: destination tank has a conflicting exclusive reservation';
+      end if;
+
+      v_equipment_existing_ml := 0;
+      v_requested_ml := v_qty * public._equipment_material_uom_to_ml(v_uom_id);
+      v_capacity_value := null;
+      v_capacity_uom := null;
+      v_capacity_factor := null;
+      v_capacity_ml := null;
+
+      select
+        coalesce(tank.max_work_volume, tank.capacity_volume),
+        coalesce(tank.max_work_uom, tank.volume_uom)
+        into v_capacity_value, v_capacity_uom
+      from public.mst_equipment_tank tank
+      where tank.equipment_id = v_row_dest_equipment_id;
+
+      if not found then
+        raise exception 'BSIO015: destination equipment must be configured as a tank';
+      end if;
+
+      select public._equipment_material_uom_to_ml(uom.id)
+        into v_capacity_factor
+      from public.mst_uom uom
+      where uom.id::text = v_capacity_uom
+         or lower(uom.code) = lower(v_capacity_uom)
+      order by case when uom.tenant_id = v_tenant then 0 else 1 end
+      limit 1;
+
+      v_capacity_ml := v_capacity_value * v_capacity_factor;
+      if v_requested_ml is null or v_capacity_ml is null then
+        raise exception 'BSIO016: output or tank capacity UOM is not convertible to mL';
+      end if;
+      if v_equipment_existing_ml + v_requested_ml > v_capacity_ml then
+        raise exception 'BSIO017: output quantity exceeds destination tank working capacity';
+      end if;
+    end if;
+
     insert into public.lot (
       tenant_id,
       lot_no,
@@ -329,6 +450,7 @@ begin
         'output_index', v_row_index,
         'output_material_type', v_output_material_type,
         'output_name', v_output_name,
+        'storage_target_kind', v_storage_target_kind,
         'dest_equipment_id', v_row_dest_equipment_id
       ))
     )
@@ -361,6 +483,7 @@ begin
         'batch_step_id', p_batch_step_id,
         'lot_id', v_lot_id,
         'output_index', v_row_index,
+        'storage_target_kind', v_storage_target_kind,
         'dest_equipment_id', v_row_dest_equipment_id
       ))
     )
@@ -413,4 +536,4 @@ $$;
 
 revoke execute on function public.batch_step_post_inventory_outputs(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_post_inventory_outputs(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_post_inventory_outputs(uuid, jsonb) is '{"version":3}';
+comment on function public.batch_step_post_inventory_outputs(uuid, jsonb) is '{"version":5}';

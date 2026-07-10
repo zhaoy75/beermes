@@ -222,6 +222,7 @@
                       <th class="px-3 py-2">{{ t('recipe.edit.outputCode') }}</th>
                       <th class="px-3 py-2">{{ t('recipe.edit.outputName') }}</th>
                       <th class="px-3 py-2">{{ t('recipe.edit.outputType') }}</th>
+                      <th class="px-3 py-2">{{ t('recipe.edit.outputStorageTarget') }}</th>
                       <th class="px-3 py-2">{{ t('recipe.edit.quantity') }}</th>
                       <th class="px-3 py-2">{{ t('recipe.edit.unit') }}</th>
                       <th class="px-3 py-2">{{ t('recipe.edit.notes') }}</th>
@@ -245,6 +246,12 @@
                           <option v-for="option in outputTypeOptions" :key="option" :value="option">{{ formatOutputType(option) }}</option>
                         </select>
                       </td>
+                      <td class="px-3 py-2">
+                        <select v-model="row.storage_target_kind" class="w-full rounded border bg-white px-2 py-1">
+                          <option value="site">{{ t('recipe.edit.outputStorageSite') }}</option>
+                          <option value="equipment">{{ t('recipe.edit.outputStorageEquipment') }}</option>
+                        </select>
+                      </td>
                       <td class="px-3 py-2"><input v-model.trim="row.qty" class="w-full rounded border px-2 py-1" /></td>
                       <td class="px-3 py-2">
                         <select v-model="row.uom_code" class="w-full rounded border bg-white px-2 py-1">
@@ -262,7 +269,7 @@
                       </td>
                     </tr>
                     <tr v-if="outputMaterialRows.length === 0">
-                      <td colspan="7" class="px-3 py-4 text-center text-sm text-gray-500">{{ t('recipe.itemEditor.noOutputMaterials') }}</td>
+                      <td colspan="8" class="px-3 py-4 text-center text-sm text-gray-500">{{ t('recipe.itemEditor.noOutputMaterials') }}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -540,6 +547,7 @@ interface RecipeStepMaterialOutput {
   output_type: string
   qty: number
   uom_code: string
+  storage_target_kind: 'site' | 'equipment'
   notes?: string
 }
 
@@ -656,6 +664,7 @@ interface OutputMaterialRowState {
   output_type: string
   qty: string
   uom_code: string
+  storage_target_kind: 'site' | 'equipment'
   notes: string
   source_requirement?: JsonObject
 }
@@ -940,6 +949,7 @@ function normalizeStepMaterialOutput(value: unknown): RecipeStepMaterialOutput |
   const outputType = asTrimmedString(value.output_type)
   const qty = asNumber(value.qty)
   const uomCode = asTrimmedString(value.uom_code)
+  const storageTargetKind = asTrimmedString(value.storage_target_kind) === 'equipment' ? 'equipment' : 'site'
   if (!outputMaterialType || !outputName || !outputType || qty === null || qty < 0 || !uomCode) return null
   return {
     output_material_type: outputMaterialType,
@@ -947,6 +957,7 @@ function normalizeStepMaterialOutput(value: unknown): RecipeStepMaterialOutput |
     output_type: outputType,
     qty,
     uom_code: uomCode,
+    storage_target_kind: storageTargetKind,
     notes: asTrimmedString(value.notes) || undefined,
   }
 }
@@ -1218,6 +1229,7 @@ function createOutputMaterialRow(initial?: Partial<OutputMaterialRowState>): Out
     output_type: initial?.output_type ?? '',
     qty: initial?.qty ?? '',
     uom_code: initial?.uom_code ?? '',
+    storage_target_kind: initial?.storage_target_kind === 'equipment' ? 'equipment' : 'site',
     notes: initial?.notes ?? '',
     source_requirement: initial?.source_requirement,
   }
@@ -1305,6 +1317,7 @@ function materialRequirementOutputRows(source: { material_requirements?: RecipeM
         output_type: asTrimmedString(row.output_type) || 'intermediate',
         qty: String(row.qty),
         uom_code: row.uom_code,
+        storage_target_kind: asTrimmedString(row.storage_target_kind) === 'equipment' ? 'equipment' : 'site',
         notes: asTrimmedString(row.notes) || '',
         source_requirement: deepCloneJson(row),
       }))
@@ -1315,6 +1328,7 @@ function materialRequirementOutputRows(source: { material_requirements?: RecipeM
     output_type: row.output_type,
     qty: String(row.qty),
     uom_code: row.uom_code,
+    storage_target_kind: row.storage_target_kind,
     notes: row.notes || '',
   }))
 }
@@ -1627,6 +1641,7 @@ function buildMaterialOutputs() {
       output_type: row.output_type,
       qty,
       uom_code: uomCode,
+      storage_target_kind: row.storage_target_kind,
       notes: row.notes.trim() || undefined,
     })
   }
@@ -1691,6 +1706,7 @@ function buildMaterialRequirements(inputs: RecipeStepMaterialInput[], outputs: R
       material_role: asTrimmedString(source.material_role) || 'intermediate_output',
       qty: output.qty,
       uom_code: output.uom_code,
+      storage_target_kind: output.storage_target_kind,
       basis: asTrimmedString(source.basis) || 'target',
       planning: isJsonObject(source.planning) ? deepCloneJson(source.planning) : {
         required: true,

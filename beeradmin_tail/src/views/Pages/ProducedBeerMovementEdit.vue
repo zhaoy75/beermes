@@ -1938,9 +1938,10 @@ async function loadLotsForSite(siteId: string) {
   if (!useTenantWideReturnLotLookup) {
     const { data: inventoryRows, error } = await supabase
       .from('inv_inventory')
-      .select('id, site_id, lot_id, qty, uom_id, lot:lot_id ( id, lot_no, batch_id, package_id, lot_tax_type, status, produced_at, qty, unit, uom_id, meta )')
+      .select('id, site_id, equipment_id, lot_id, qty, uom_id, lot:lot_id ( id, lot_no, batch_id, package_id, lot_tax_type, status, produced_at, qty, unit, uom_id, meta )')
       .eq('tenant_id', tenant)
       .eq('site_id', siteId)
+      .is('equipment_id', null)
       .gt('qty', 0)
     if (error) throw error
 

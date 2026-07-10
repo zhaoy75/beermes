@@ -530,6 +530,7 @@ begin
     from public.inv_inventory i
     where i.tenant_id = v_tenant
       and i.site_id = v_src_site_id
+      and i.equipment_id is null
       and i.lot_id = v_src_lot_id
       and i.uom_id = v_uom_id
     order by i.created_at, i.id
@@ -843,6 +844,7 @@ begin
     from public.inv_inventory i
     where i.tenant_id = v_tenant
       and i.site_id = v_dst_site_id
+      and i.equipment_id is null
       and i.lot_id = v_to_lot_id
       and i.uom_id = v_uom_id
     order by i.created_at, i.id
@@ -851,9 +853,9 @@ begin
 
     if v_dest_inv_id is null then
       insert into public.inv_inventory (
-        tenant_id, site_id, lot_id, qty, uom_id
+        tenant_id, site_id, equipment_id, lot_id, qty, uom_id
       ) values (
-        v_tenant, v_dst_site_id, v_to_lot_id, v_qty, v_uom_id
+        v_tenant, v_dst_site_id, null, v_to_lot_id, v_qty, v_uom_id
       );
     else
       update public.inv_inventory i
@@ -867,6 +869,7 @@ begin
          from public.inv_inventory i
          where i.tenant_id = v_tenant
            and i.site_id = v_dst_site_id
+           and i.equipment_id is null
            and i.lot_id = v_to_lot_id
            and i.uom_id = v_uom_id
        ) then
@@ -952,4 +955,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_move(jsonb) is '{"version":8}';
+comment on function public.product_move(jsonb) is '{"version":9}';

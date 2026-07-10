@@ -1,5 +1,9 @@
 # Process Step Material Inventory Grand Design
 
+## Related Design
+- Equipment stock allocation, tank transfer, cross-batch reservation, moveout, dedicated equipment inventory/movement pages, and the balanced one-table extension are defined in `specs/equipment-material-storage-and-movement-grand-design.md`.
+- This document continues to own batch scaling, process-step material actuals, inventory checks, and process-step input/output integration.
+
 ## Goal
 - Scale recipe material plans when creating a batch.
 - Let operators adjust step material input quantities while validating against recipe rules and inventory.

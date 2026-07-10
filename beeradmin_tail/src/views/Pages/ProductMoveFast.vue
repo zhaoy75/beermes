@@ -1015,10 +1015,11 @@ async function loadBeerOptionsForSite(siteId: string) {
     const { data: inventoryRows, error } = await supabase
       .from('inv_inventory')
       .select(
-        'lot_id, qty, uom_id, lot:lot_id ( id, lot_no, batch_id, package_id, produced_at, expires_at, lot_tax_type, status, qty, unit, uom_id, meta )',
+        'lot_id, equipment_id, qty, uom_id, lot:lot_id ( id, lot_no, batch_id, package_id, produced_at, expires_at, lot_tax_type, status, qty, unit, uom_id, meta )',
       )
       .eq('tenant_id', auth.tenantId)
       .eq('site_id', siteId)
+      .is('equipment_id', null)
       .gt('qty', 0)
     if (error) throw error
 

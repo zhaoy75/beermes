@@ -572,6 +572,17 @@ begin
     raise exception 'RMINVA005: uom_id must match the lot uom_id';
   end if;
 
+  if v_delta < 0 and exists (
+    select 1
+    from public.inv_inventory inventory
+    where inventory.tenant_id = v_tenant
+      and inventory.lot_id = p_lot_id
+      and inventory.equipment_id is not null
+      and inventory.qty > 0
+  ) then
+    raise exception 'RMINVA007: lot-wide negative adjustment cannot reduce equipment-held stock';
+  end if;
+
   update public.lot
      set qty = v_next_qty,
          uom_id = v_uom_id,
@@ -650,7 +661,7 @@ begin
 end;
 $$;
 
-comment on function public.raw_material_inventory_adjust(uuid, jsonb) is '{"version":3}';
+comment on function public.raw_material_inventory_adjust(uuid, jsonb) is '{"version":4}';
 
 create or replace function public.raw_material_inventory_move(p_lot_id uuid, p_doc jsonb)
 returns jsonb
@@ -705,6 +716,17 @@ begin
   end if;
   if v_uom_id is distinct from v_lot.uom_id then
     raise exception 'RMINVM006: uom_id must match the lot uom_id';
+  end if;
+
+  if exists (
+    select 1
+    from public.inv_inventory inventory
+    where inventory.tenant_id = v_tenant
+      and inventory.lot_id = p_lot_id
+      and inventory.equipment_id is not null
+      and inventory.qty > 0
+  ) then
+    raise exception 'RMINVM008: lot-wide move cannot move equipment-held stock';
   end if;
 
   perform public._raw_material_save_lot_attrs(
@@ -784,7 +806,7 @@ begin
 end;
 $$;
 
-comment on function public.raw_material_inventory_move(uuid, jsonb) is '{"version":3}';
+comment on function public.raw_material_inventory_move(uuid, jsonb) is '{"version":4}';
 
 create or replace function public.raw_material_inventory_dispose(p_lot_id uuid, p_doc jsonb default '{}'::jsonb)
 returns jsonb
@@ -848,6 +870,17 @@ begin
   end if;
   if v_qty > v_current_qty then
     raise exception 'RMINVD007: dispose quantity % exceeds current quantity %', v_qty, v_current_qty;
+  end if;
+
+  if exists (
+    select 1
+    from public.inv_inventory inventory
+    where inventory.tenant_id = v_tenant
+      and inventory.lot_id = p_lot_id
+      and inventory.equipment_id is not null
+      and inventory.qty > 0
+  ) then
+    raise exception 'RMINVD009: lot-wide disposal cannot consume equipment-held stock';
   end if;
 
   v_remaining_qty := round(v_current_qty - v_qty, 6);
@@ -1289,7 +1322,7 @@ grant execute on function public.raw_material_receipt_save_and_post(jsonb) to au
 grant execute on function public.raw_material_receipt_delete(uuid) to authenticated, service_role;
 grant execute on function public.inv_inventory_refresh_projection(uuid[]) to service_role;
 
-comment on function public.raw_material_inventory_dispose(uuid, jsonb) is '{"version":3}';
+comment on function public.raw_material_inventory_dispose(uuid, jsonb) is '{"version":4}';
 comment on function public.raw_material_receipt_save(jsonb) is '{"version":1}';
 comment on function public.raw_material_receipt_post(uuid) is '{"version":1}';
 comment on function public.raw_material_receipt_save_and_post(jsonb) is '{"version":1}';

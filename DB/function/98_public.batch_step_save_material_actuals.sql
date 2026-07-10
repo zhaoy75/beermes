@@ -83,6 +83,7 @@ begin
     consumed_at timestamptz null,
     source_site_id uuid null,
     source_equipment_id uuid null,
+    allocation_id uuid null,
     planned_plan_id uuid null,
     snapshot_json jsonb not null default '{}'::jsonb,
     note text null
@@ -98,6 +99,7 @@ begin
     consumed_at,
     source_site_id,
     source_equipment_id,
+    allocation_id,
     planned_plan_id,
     snapshot_json,
     note
@@ -115,6 +117,7 @@ begin
     ),
     nullif(btrim(coalesce(elem.value ->> 'source_site_id', elem.value -> 'snapshot_json' ->> 'source_site_id', '')), '')::uuid,
     nullif(btrim(coalesce(elem.value ->> 'source_equipment_id', elem.value -> 'snapshot_json' ->> 'source_equipment_id', '')), '')::uuid,
+    nullif(btrim(coalesce(elem.value ->> 'allocation_id', elem.value -> 'snapshot_json' ->> 'allocation_id', '')), '')::uuid,
     nullif(btrim(coalesce(elem.value ->> 'planned_plan_id', elem.value -> 'snapshot_json' ->> 'plan_id', '')), '')::uuid,
     case
       when elem.value ? 'snapshot_json' then elem.value -> 'snapshot_json'
@@ -325,6 +328,27 @@ begin
   if exists (
     select 1
     from batch_step_material_actual_input i
+    left join mes.equipment_material_allocation allocation
+      on allocation.tenant_id = v_tenant
+     and allocation.id = i.allocation_id
+     and allocation.status = 'active'
+     and (allocation.expires_at is null or allocation.expires_at > now())
+     and allocation.source_lot_id = i.lot_id
+     and allocation.source_site_id = v_source_site_id
+     and allocation.source_equipment_id = i.source_equipment_id
+     and allocation.uom_id = i.uom_id
+     and allocation.target_batch_id = v_batch_id
+     and (allocation.target_batch_step_id is null or allocation.target_batch_step_id = p_batch_step_id)
+     and (allocation.target_material_plan_id is null or allocation.target_material_plan_id = i.planned_plan_id)
+    where i.allocation_id is not null
+      and allocation.id is null
+  ) then
+    raise exception 'BSSMA029: allocation does not match the selected material actual source and target';
+  end if;
+
+  if exists (
+    select 1
+    from batch_step_material_actual_input i
     join mes.batch_material_plan p
       on p.tenant_id = v_tenant
      and p.batch_step_id = p_batch_step_id
@@ -508,7 +532,8 @@ begin
          consumed_at = input_row.consumed_at,
          snapshot_json = jsonb_strip_nulls(input_row.snapshot_json || jsonb_build_object(
            'source_site_id', v_source_site_id,
-           'source_equipment_id', input_row.source_equipment_id
+           'source_equipment_id', input_row.source_equipment_id,
+           'allocation_id', input_row.allocation_id
          )),
          note = input_row.note
     from batch_step_material_actual_input input_row
@@ -543,7 +568,8 @@ begin
     input_row.consumed_at,
     jsonb_strip_nulls(input_row.snapshot_json || jsonb_build_object(
       'source_site_id', v_source_site_id,
-      'source_equipment_id', input_row.source_equipment_id
+      'source_equipment_id', input_row.source_equipment_id,
+      'allocation_id', input_row.allocation_id
     )),
     input_row.note,
     v_actor_user_id
@@ -567,4 +593,4 @@ end;
 $$;
 revoke execute on function public.batch_step_save_material_actuals(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_material_actuals(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":6}';
+comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":7}';

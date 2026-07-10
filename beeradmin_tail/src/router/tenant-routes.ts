@@ -370,6 +370,26 @@ export const tenantRoutes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/equipment-material-inventory',
+    name: 'EquipmentMaterialInventory',
+    component: () => import('@/views/Pages/EquipmentMaterialInventory.vue'),
+    meta: {
+      title: 'Equipment Material Inventory',
+      requiresAuth: true,
+      requiresDevelopmentMode: true,
+    },
+  },
+  {
+    path: '/equipment-material-movements',
+    name: 'EquipmentMaterialMovements',
+    component: () => import('@/views/Pages/EquipmentMaterialMovements.vue'),
+    meta: {
+      title: 'Equipment Material Movements',
+      requiresAuth: true,
+      requiresDevelopmentMode: true,
+    },
+  },
+  {
     path: '/shuboInventory',
     name: 'ShuboInventory',
     component: () => import('@/views/Pages/ShuboInventory.vue'),

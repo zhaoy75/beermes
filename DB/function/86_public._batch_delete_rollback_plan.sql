@@ -14,6 +14,9 @@ declare
   v_tax_ref_count int := 0;
   v_correction_count int := 0;
   v_mes_history_count int := 0;
+  v_allocation_count int := 0;
+  v_active_allocation_count int := 0;
+  v_active_allocation_ids jsonb := '[]'::jsonb;
   v_count int := 0;
   v_rollback_plan jsonb := '[]'::jsonb;
   v_already_reversed jsonb := '[]'::jsonb;
@@ -486,6 +489,38 @@ begin
     v_mes_history_count := v_mes_history_count + coalesce(v_count, 0);
   end if;
 
+  if to_regclass('mes.equipment_material_allocation') is not null then
+    execute $sql$
+      select
+        count(*)::int,
+        count(*) filter (
+          where status = 'active'
+            and (expires_at is null or expires_at > now())
+        )::int,
+        coalesce(
+          jsonb_agg(id order by created_at) filter (
+            where status = 'active'
+              and (expires_at is null or expires_at > now())
+          ),
+          '[]'::jsonb
+        )
+      from mes.equipment_material_allocation
+      where tenant_id = $1
+        and target_batch_id = $2
+    $sql$
+    into v_allocation_count, v_active_allocation_count, v_active_allocation_ids
+    using v_tenant, p_batch_id;
+
+    v_mes_history_count := v_mes_history_count + coalesce(v_allocation_count, 0);
+    if v_active_allocation_count > 0 then
+      v_blockers := v_blockers || jsonb_build_array(jsonb_build_object(
+        'reason', 'active_equipment_material_allocations',
+        'count', v_active_allocation_count,
+        'allocation_ids', v_active_allocation_ids
+      ));
+    end if;
+  end if;
+
   if v_batch.archived_at is not null then
     v_action := 'already_archived';
     v_blockers := v_blockers || jsonb_build_array(jsonb_build_object(
@@ -534,4 +569,4 @@ begin
   );
 end;
 $$;
-comment on function public._batch_delete_rollback_plan(uuid) is '{"version":4}';
+comment on function public._batch_delete_rollback_plan(uuid) is '{"version":6}';

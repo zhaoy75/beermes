@@ -76,7 +76,7 @@ check_sql_file_safety() {
 
 is_deployable_sql_file() {
   local sql_file=$1
-  [[ $sql_file != scripts/* ]]
+  [[ $sql_file != scripts/* && $sql_file != DB/test/* ]]
 }
 
 sql_deploy_sort_key() {

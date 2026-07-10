@@ -258,7 +258,14 @@
                     </tr>
                     <tr v-if="isActualMaterialDetailsOpen(displayRow.row.local_key)" class="bg-gray-50/70">
                       <td colspan="9" class="px-3 py-3">
-                        <div class="grid grid-cols-1 gap-3 md:grid-cols-4">
+                        <div class="grid grid-cols-1 gap-3 md:grid-cols-5">
+                          <div>
+                            <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepAllocation') }}</label>
+                            <select v-model="displayRow.row.allocation_id" class="h-[36px] w-full rounded border px-2 text-sm" @change="handleActualAllocationChange(displayRow.row)">
+                              <option value="">{{ t('batch.edit.stepAllocationNone') }}</option>
+                              <option v-for="option in allocationOptionsForActualRow(displayRow.row)" :key="option.id" :value="option.id">{{ option.label }}</option>
+                            </select>
+                          </div>
                           <div>
                             <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepLot') }}</label>
                             <select v-model="displayRow.row.lot_id" class="h-[36px] w-full rounded border px-2 text-sm" @change="handleActualLotChange(displayRow.row)">
@@ -272,7 +279,7 @@
                           </div>
                           <div>
                             <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepSourceEquipment') }}</label>
-                            <select v-model="displayRow.row.source_equipment_id" class="h-[36px] w-full rounded border px-2 text-sm">
+                            <select v-model="displayRow.row.source_equipment_id" class="h-[36px] w-full rounded border px-2 text-sm" @change="clearMismatchedActualAllocation(displayRow.row)">
                               <option value="">{{ t('batch.edit.stepSourceSiteStock') }}</option>
                               <option v-for="option in sourceEquipmentOptionsForActualRow(displayRow.row)" :key="option.id" :value="option.id">{{ option.label }}</option>
                             </select>
@@ -407,14 +414,18 @@
                     </td>
                     <td class="px-3 py-2">
                       <div class="grid min-w-[220px] grid-cols-1 gap-2">
+                        <select v-model="row.storage_target_kind" class="h-[36px] w-full rounded border px-2 text-sm" :disabled="row.storage_target_locked" @change="handleOutputStorageTargetChange(row)">
+                          <option value="site">{{ t('recipe.edit.outputStorageSite') }}</option>
+                          <option value="equipment">{{ t('recipe.edit.outputStorageEquipment') }}</option>
+                        </select>
                         <select v-model="row.dest_site_id" class="h-[36px] w-full rounded border px-2 text-sm" @change="handleOutputDestinationSiteChange(row)">
                           <option value="">{{ t('batch.edit.stepOutputDefaultSite') }}</option>
                           <option v-for="option in backflushSiteOptions" :key="option.value" :value="option.value">
                             {{ option.label }}
                           </option>
                         </select>
-                        <select v-model="row.dest_equipment_id" class="h-[36px] w-full rounded border px-2 text-sm">
-                          <option value="">{{ t('batch.edit.stepOutputNoEquipment') }}</option>
+                        <select v-model="row.dest_equipment_id" class="h-[36px] w-full rounded border px-2 text-sm" :disabled="row.storage_target_kind !== 'equipment'">
+                          <option value="">{{ row.storage_target_kind === 'equipment' ? t('common.select') : t('batch.edit.stepOutputNoEquipment') }}</option>
                           <option v-for="option in outputDestinationEquipmentOptions(row)" :key="option.id" :value="option.id">
                             {{ option.label }}
                           </option>
@@ -1316,6 +1327,7 @@ type ActualMaterialFormRow = {
   uom_id: string
   consumed_at: string
   source_equipment_id: string
+  allocation_id: string
   equipment_assignment_id: string
   note: string
   action_confirmed: boolean
@@ -1324,6 +1336,19 @@ type ActualMaterialFormRow = {
   action_reason: string
   action_note: string
   snapshot_json: Record<string, any>
+}
+
+type EquipmentMaterialAllocationOption = {
+  id: string
+  allocation_code: string
+  source_lot_id: string
+  source_site_id: string
+  source_equipment_id: string
+  material_id: string
+  uom_id: string
+  remaining_qty: number
+  target_material_plan_id: string
+  label: string
 }
 
 type OutputMaterialFormRow = {
@@ -1337,6 +1362,8 @@ type OutputMaterialFormRow = {
   planned_qty: unknown
   uom_id: string
   uom_code: string
+  storage_target_kind: 'site' | 'equipment'
+  storage_target_locked: boolean
   actual_qty: string
   dest_site_id: string
   dest_equipment_id: string
@@ -1496,8 +1523,10 @@ const materialOptions = ref<MaterialOption[]>([])
 const lotOptions = ref<LotOption[]>([])
 const backflushSiteOptions = ref<SiteOption[]>([])
 const equipmentOptions = ref<EquipmentOption[]>([])
+const tankEquipmentIds = ref<Set<string>>(new Set())
 const equipmentTypeOptions = ref<EquipmentTypeOption[]>([])
 const equipmentReservations = ref<EquipmentReservationRow[]>([])
+const equipmentMaterialAllocations = ref<EquipmentMaterialAllocationOption[]>([])
 
 const stepSaveState = reactive<SectionState>({ saving: false, error: '', success: '' })
 const actualMaterialsState = reactive<SectionState>({ saving: false, error: '', success: '' })
@@ -1893,7 +1922,7 @@ async function loadPage() {
   try {
     await ensureCurrentUser()
     const mes = mesClient()
-    const [batchResult, stepResult, uomResult, materialResult, equipmentResult, equipmentTypeResult, lotResult, siteResult] = await Promise.all([
+    const [batchResult, stepResult, uomResult, materialResult, equipmentResult, tankResult, equipmentTypeResult, lotResult, siteResult] = await Promise.all([
       supabase.rpc('batch_get_detail', { p_batch_id: batchId.value }),
       mes
         .from('batch_step')
@@ -1915,6 +1944,9 @@ async function loadPage() {
         .select('id, equipment_code, name_i18n, equipment_type_id, site_id, equipment_status, is_active')
         .eq('is_active', true)
         .order('equipment_code'),
+      supabase
+        .from('mst_equipment_tank')
+        .select('equipment_id'),
       supabase
         .from('type_def')
         .select('type_id, code, name, name_i18n, sort_order')
@@ -1938,6 +1970,7 @@ async function loadPage() {
     if (uomResult.error) throw uomResult.error
     if (materialResult.error) throw materialResult.error
     if (equipmentResult.error) throw equipmentResult.error
+    if (tankResult.error) throw tankResult.error
     if (equipmentTypeResult.error) throw equipmentTypeResult.error
     if (lotResult.error) throw lotResult.error
     if (siteResult.error) throw siteResult.error
@@ -1997,6 +2030,7 @@ async function loadPage() {
         equipment_status: safeNullableText(row.equipment_status),
       }
     })
+    tankEquipmentIds.value = new Set((tankResult.data ?? []).map((row: any) => safeText(row.equipment_id)).filter(Boolean))
 
     equipmentTypeOptions.value = (equipmentTypeResult.data ?? []).map((row: any) => {
       const name = resolveNameI18n(row.name_i18n ?? null) || safeText(row.name) || safeText(row.code)
@@ -2073,7 +2107,7 @@ function initializeStepForms() {
 async function loadStepCollections(currentStepId: string) {
   const mes = mesClient()
   const currentBatchId = batch.value?.id ?? ''
-  const [plannedResult, fallbackPlanResult, actualResult, equipmentResult, reservationResult, logResult, deviationResult] = await Promise.all([
+  const [plannedResult, fallbackPlanResult, actualResult, equipmentResult, reservationResult, logResult, deviationResult, allocationResult] = await Promise.all([
     mes
       .from('batch_material_plan')
       .select('id, material_role, material_type_id, planned_qty, uom_id, requirement_json, snapshot_json')
@@ -2114,6 +2148,13 @@ async function loadStepCollections(currentStepId: string) {
       .select('id, batch_step_id, deviation_code, summary, severity, status, opened_at, closed_at, detail_json')
       .eq('batch_step_id', currentStepId)
       .order('opened_at', { ascending: false }),
+    supabase.rpc('equipment_material_allocation_get', {
+      p_filter: {
+        target_batch_id: currentBatchId,
+        target_batch_step_id: currentStepId,
+        status: 'active',
+      },
+    }),
   ])
 
   if (plannedResult.error) throw plannedResult.error
@@ -2123,6 +2164,7 @@ async function loadStepCollections(currentStepId: string) {
   if (reservationResult.error) throw reservationResult.error
   if (logResult.error) throw logResult.error
   if (deviationResult.error) throw deviationResult.error
+  if (allocationResult.error) throw toRpcUserError(allocationResult.error)
 
   plannedMaterials.value = (plannedResult.data ?? []).map((row: any) => ({
     id: String(row.id ?? ''),
@@ -2152,6 +2194,7 @@ async function loadStepCollections(currentStepId: string) {
       uom_id: safeText(row.uom_id),
       consumed_at: toDateTimeInputValue(row.consumed_at),
       source_equipment_id: safeText(snapshot.source_equipment_id),
+      allocation_id: safeText(snapshot.allocation_id),
       equipment_assignment_id: safeText(snapshot.equipment_assignment_id),
       note: safeText(row.note),
       action_confirmed: Boolean(confirmation.confirmed),
@@ -2163,6 +2206,27 @@ async function loadStepCollections(currentStepId: string) {
     }
   })
   synchronizeActualMaterialRows()
+
+  equipmentMaterialAllocations.value = asArray(asRecord(allocationResult.data)?.rows)
+    .map((value) => {
+      const allocation = asRecord(value) ?? {}
+      const remainingQty = Number(allocation.remaining_qty ?? 0)
+      const code = safeText(allocation.allocation_code)
+      const uomCode = safeText(allocation.uom_code)
+      return {
+        id: safeText(allocation.id),
+        allocation_code: code,
+        source_lot_id: safeText(allocation.source_lot_id),
+        source_site_id: safeText(allocation.source_site_id),
+        source_equipment_id: safeText(allocation.source_equipment_id),
+        material_id: safeText(allocation.material_id),
+        uom_id: safeText(allocation.uom_id),
+        remaining_qty: Number.isFinite(remainingQty) ? remainingQty : 0,
+        target_material_plan_id: safeText(allocation.target_material_plan_id),
+        label: `${code} / ${safeText(allocation.source_equipment_code)} / ${safeText(allocation.source_lot_no)} / ${formatNumber(remainingQty)} ${uomCode}`,
+      }
+    })
+    .filter((allocation) => allocation.id && allocation.remaining_qty > 0)
 
   equipmentAssignmentForms.value = (equipmentResult.data ?? []).map((row: any) => ({
     local_key: nextLocalKey('equipment'),
@@ -2357,6 +2421,10 @@ function handleActualMaterialChange(index: number) {
 }
 
 function handleActualLotChange(row: ActualMaterialFormRow) {
+  if (row.allocation_id) {
+    const allocation = equipmentMaterialAllocations.value.find((option) => option.id === row.allocation_id)
+    if (!allocation || allocation.source_lot_id !== row.lot_id) row.allocation_id = ''
+  }
   if (!row.lot_id) {
     const material = materialOptions.value.find((option) => option.id === row.material_id)
     if (material?.base_uom_id) row.uom_id = material.base_uom_id
@@ -2387,6 +2455,10 @@ function handleOutputDestinationSiteChange(row: OutputMaterialFormRow) {
   if (equipment?.site_id && equipment.site_id !== row.dest_site_id) {
     row.dest_equipment_id = ''
   }
+}
+
+function handleOutputStorageTargetChange(row: OutputMaterialFormRow) {
+  if (row.storage_target_kind === 'site') row.dest_equipment_id = ''
 }
 
 function openOutputMaterialPicker(row: OutputMaterialFormRow) {
@@ -2490,7 +2562,11 @@ function outputUomLabel(row: OutputMaterialFormRow) {
 function outputDestinationEquipmentOptions(row: OutputMaterialFormRow) {
   const siteId = safeText(row.dest_site_id) || resolveProduceSiteId(batch.value)
   return equipmentOptions.value
-    .filter((option) => !siteId || option.site_id === siteId)
+    .filter((option) =>
+      tankEquipmentIds.value.has(option.id)
+      && (!siteId || option.site_id === siteId)
+      && ['available', 'in_use'].includes(option.equipment_status ?? ''),
+    )
     .sort((left, right) => left.label.localeCompare(right.label))
 }
 
@@ -2514,6 +2590,33 @@ function sourceEquipmentOptionsForActualRow(row: ActualMaterialFormRow) {
   return equipmentOptions.value
     .filter((option) => option.id === currentEquipmentId || !sourceSiteId || option.site_id === sourceSiteId)
     .sort((left, right) => left.label.localeCompare(right.label))
+}
+
+function allocationOptionsForActualRow(row: ActualMaterialFormRow) {
+  return equipmentMaterialAllocations.value
+    .filter((allocation) =>
+      allocation.id === row.allocation_id
+      || !allocation.target_material_plan_id
+      || allocation.target_material_plan_id === row.planned_plan_id,
+    )
+    .sort((left, right) => left.label.localeCompare(right.label))
+}
+
+function handleActualAllocationChange(row: ActualMaterialFormRow) {
+  const allocation = equipmentMaterialAllocations.value.find((option) => option.id === row.allocation_id)
+  if (!allocation) return
+  row.lot_id = allocation.source_lot_id
+  row.source_equipment_id = allocation.source_equipment_id
+  row.uom_id = allocation.uom_id
+  if (allocation.material_id) row.material_id = allocation.material_id
+  if (!row.actual_qty) row.actual_qty = String(allocation.remaining_qty)
+  stepForm.backflush_source_site_id = allocation.source_site_id
+}
+
+function clearMismatchedActualAllocation(row: ActualMaterialFormRow) {
+  if (!row.allocation_id) return
+  const allocation = equipmentMaterialAllocations.value.find((option) => option.id === row.allocation_id)
+  if (!allocation || allocation.source_equipment_id !== row.source_equipment_id) row.allocation_id = ''
 }
 
 async function checkActualMaterialInventory(row: ActualMaterialFormRow) {
@@ -2678,6 +2781,7 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
         consumed_at: toIsoDateTime(row.consumed_at) ?? new Date().toISOString(),
         source_site_id: sourceSiteId,
         source_equipment_id: nullableText(row.source_equipment_id),
+        allocation_id: nullableText(row.allocation_id),
         snapshot_json: {
           ...(row.snapshot_json ?? {}),
           plan_id: row.planned_plan_id || null,
@@ -2689,6 +2793,7 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
           lot_no: lot?.lot_no ?? null,
           source_site_id: sourceSiteId,
           source_equipment_id: nullableText(row.source_equipment_id),
+          allocation_id: nullableText(row.allocation_id),
           equipment_assignment_id: nullableText(row.equipment_assignment_id),
           equipment_id: equipmentIdForAssignment(row.equipment_assignment_id),
           material_action_confirmation: buildMaterialActionConfirmationPayload(row),
@@ -2856,8 +2961,13 @@ function removeExecutionLogRow(index: number) {
 async function postIntermediateOutputs() {
   if (!step.value) return
   clearSectionState(inventoryOutputState)
-  const rows = outputMaterialForms.value
+  const outputRows = outputMaterialForms.value
     .filter((row) => row.output_type === 'intermediate' && parseNumber(row.actual_qty) != null && Number(parseNumber(row.actual_qty)) > 0)
+  if (outputRows.some((row) => row.storage_target_kind === 'equipment' && !row.dest_equipment_id)) {
+    inventoryOutputState.error = t('batch.edit.stepOutputTankRequired')
+    return
+  }
+  const rows = outputRows
     .map((row) => ({
       planned_output_index: row.planned_output_index,
       material_type_id: row.material_type_id || null,
@@ -2868,6 +2978,7 @@ async function postIntermediateOutputs() {
       uom_id: row.uom_id || null,
       uom_code: row.uom_code || null,
       actual_qty: parseNumber(row.actual_qty),
+      storage_target_kind: row.storage_target_kind,
       dest_site_id: nullableText(row.dest_site_id),
       dest_equipment_id: nullableText(row.dest_equipment_id),
     }))
@@ -3275,6 +3386,13 @@ function buildOutputMaterialForms(stepRow: BatchExecutionStepRow) {
     const materialId = safeText(actualRecord.material_id) || safeText(row.material_id)
     const material = materialId ? materialOptionById.value.get(materialId) ?? null : null
     const uomCode = safeText(actualRecord.uom_code) || safeText(row.uom_code)
+    const configuredStorageTarget = safeText(row.storage_target_kind) === 'equipment' ? 'equipment' : ''
+    const storageTarget: 'site' | 'equipment' = safeText(actualRecord.storage_target_kind) === 'equipment'
+      || configuredStorageTarget === 'equipment'
+      || safeText(actualRecord.dest_equipment_id)
+      || safeText(row.dest_equipment_id)
+      ? 'equipment'
+      : 'site'
     return {
       local_key: nextLocalKey('output-material'),
       planned_output_index: index,
@@ -3286,6 +3404,8 @@ function buildOutputMaterialForms(stepRow: BatchExecutionStepRow) {
       planned_qty: row.planned_qty ?? row.qty,
       uom_id: safeText(actualRecord.uom_id) || safeText(row.uom_id) || material?.base_uom_id || uomIdForCode(uomCode),
       uom_code: uomCode || uomCodeForId(material?.base_uom_id) || '',
+      storage_target_kind: storageTarget,
+      storage_target_locked: configuredStorageTarget === 'equipment',
       actual_qty: safeText(actualRecord.actual_qty),
       dest_site_id: safeText(actualRecord.dest_site_id) || safeText(row.dest_site_id) || resolveProduceSiteId(batch.value) || '',
       dest_equipment_id: safeText(actualRecord.dest_equipment_id) || safeText(row.dest_equipment_id),
@@ -3316,6 +3436,7 @@ function buildOutputMaterialForms(stepRow: BatchExecutionStepRow) {
         outputType: safeText(row.output_type),
         uomId: safeText(row.uom_id),
         uomCode: safeText(row.uom_code),
+        storageTargetKind: safeText(row.storage_target_kind) === 'equipment' ? 'equipment' : 'site',
         actualQty: safeText(row.actual_qty),
         destSiteId: safeText(row.dest_site_id) || resolveProduceSiteId(batch.value) || '',
         destEquipmentId: safeText(row.dest_equipment_id),
@@ -3335,6 +3456,8 @@ function createOutputMaterialRow(initial: {
   plannedQty?: unknown
   uomId?: string
   uomCode?: string
+  storageTargetKind?: 'site' | 'equipment'
+  storageTargetLocked?: boolean
   actualQty?: string
   destSiteId?: string
   destEquipmentId?: string
@@ -3350,6 +3473,8 @@ function createOutputMaterialRow(initial: {
     planned_qty: initial.plannedQty ?? null,
     uom_id: initial.uomId ?? '',
     uom_code: initial.uomCode ?? '',
+    storage_target_kind: initial.storageTargetKind === 'equipment' ? 'equipment' : 'site',
+    storage_target_locked: initial.storageTargetLocked ?? false,
     actual_qty: initial.actualQty ?? '',
     dest_site_id: initial.destSiteId ?? resolveProduceSiteId(batch.value) ?? '',
     dest_equipment_id: initial.destEquipmentId ?? '',
@@ -3366,16 +3491,18 @@ function removeOutputMaterialRow(index: number) {
   if (row.planned_output_index !== null) {
     outputMaterialForms.value.splice(index, 1, createOutputMaterialRow({
       plannedOutputIndex: row.planned_output_index,
-    outputMaterialType: row.output_material_type,
-    outputName: row.output_name,
-    outputType: row.output_type,
-    plannedQty: row.planned_qty,
-    materialTypeId: row.material_type_id,
-    materialId: row.material_id,
-    uomId: row.uom_id,
-    uomCode: row.uom_code,
-    destSiteId: row.dest_site_id,
-    destEquipmentId: row.dest_equipment_id,
+      outputMaterialType: row.output_material_type,
+      outputName: row.output_name,
+      outputType: row.output_type,
+      plannedQty: row.planned_qty,
+      materialTypeId: row.material_type_id,
+      materialId: row.material_id,
+      uomId: row.uom_id,
+      uomCode: row.uom_code,
+      storageTargetKind: row.storage_target_kind,
+      storageTargetLocked: row.storage_target_locked,
+      destSiteId: row.dest_site_id,
+      destEquipmentId: row.dest_equipment_id,
     }))
     return
   }
@@ -3413,6 +3540,7 @@ function buildActualParamsPayload(stepRow: BatchExecutionStepRow, targetStatus: 
         uom_id: row.uom_id || null,
         uom_code: row.uom_code || null,
         actual_qty: parseNumber(row.actual_qty),
+        storage_target_kind: row.storage_target_kind,
         dest_site_id: nullableText(row.dest_site_id),
         dest_equipment_id: nullableText(row.dest_equipment_id),
       })),
@@ -3536,6 +3664,7 @@ function createActualMaterialRow(initial: {
   lotId?: string
   consumedAt?: string
   sourceEquipmentId?: string
+  allocationId?: string
   equipmentAssignmentId?: string
   note?: string
   actionConfirmed?: boolean
@@ -3556,6 +3685,7 @@ function createActualMaterialRow(initial: {
     uom_id: initial.uomId ?? '',
     consumed_at: initial.consumedAt ?? toDateTimeInputValue(new Date().toISOString()),
     source_equipment_id: initial.sourceEquipmentId ?? '',
+    allocation_id: initial.allocationId ?? '',
     equipment_assignment_id: initial.equipmentAssignmentId ?? '',
     note: initial.note ?? '',
     action_confirmed: initial.actionConfirmed ?? false,
@@ -4025,6 +4155,9 @@ function validateActualMaterialRows(rows: ActualMaterialFormRow[]) {
     if (!row.material_id && !row.lot_id) {
       throw new Error(t('batch.edit.stepMaterialOrLotRequired'))
     }
+    if (row.allocation_id && (!row.lot_id || !row.source_equipment_id)) {
+      throw new Error(t('batch.edit.stepAllocationSourceRequired'))
+    }
     if (!row.planned_plan_id && plannedMaterialTypeIds.value.size > 0) {
       const materialTypeId = materialTypeIdForActualRow(row)
       if (!materialTypeId || !plannedMaterialTypeIds.value.has(materialTypeId)) {
@@ -4093,6 +4226,7 @@ function resetCollections() {
   outputMaterialForms.value = []
   equipmentAssignmentForms.value = []
   equipmentReservations.value = []
+  equipmentMaterialAllocations.value = []
   backflushSiteOptions.value = []
   executionLogForms.value = []
   deviationForms.value = []

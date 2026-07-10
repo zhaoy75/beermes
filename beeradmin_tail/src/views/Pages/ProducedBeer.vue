@@ -627,6 +627,8 @@ interface MovementLineRow {
   unit: number | null
   tax_rate: number | null
   uom_id: string | null
+  src_equipment_id: string | null
+  dst_equipment_id: string | null
   meta?: Record<string, unknown> | null
 }
 
@@ -1456,7 +1458,9 @@ async function fetchMovements() {
     if (headerError) throw headerError
 
     const headerList = (headers ?? []) as MovementHeader[]
-    const filteredHeaders = headerList.filter((row) => matchesMovementType(row))
+    const filteredHeaders = headerList.filter((row) =>
+      matchesMovementType(row) && row.meta?.schema_code !== 'equipment_material_movement_v1',
+    )
     const headerMap = new Map(filteredHeaders.map((row) => [row.id, row]))
     const movementIds = filteredHeaders.map((row) => row.id)
 
@@ -1467,13 +1471,20 @@ async function fetchMovements() {
 
     const { data: lines, error: lineError } = await supabase
       .from('inv_movement_lines')
-      .select('id, movement_id, package_id, batch_id, qty, unit, tax_rate, uom_id, meta')
+      .select('id, movement_id, package_id, batch_id, qty, unit, tax_rate, uom_id, src_equipment_id, dst_equipment_id, meta')
       .in('movement_id', movementIds)
       .order('line_no', { ascending: true })
 
     if (lineError) throw lineError
 
-    const lineList = (lines ?? []).filter((row) => row.package_id || row.batch_id) as MovementLineRow[]
+    const equipmentMovementIds = new Set(
+      (lines ?? [])
+        .filter((row) => row.src_equipment_id || row.dst_equipment_id)
+        .map((row) => row.movement_id),
+    )
+    const lineList = (lines ?? []).filter((row) =>
+      !equipmentMovementIds.has(row.movement_id) && (row.package_id || row.batch_id),
+    ) as MovementLineRow[]
     const packageIds = lineList.map((row) => row.package_id).filter(Boolean) as string[]
     const batchIds = lineList.map((row) => row.batch_id).filter(Boolean) as string[]
 
@@ -1740,6 +1751,7 @@ function movementCardFromHeader(header: MovementRollbackHeaderRow): MovementCard
 
 function isRollbackSupportedProductMoveHeader(header: MovementRollbackHeaderRow) {
   if (isAlreadyReversedMovementHeader(header) || header.status !== 'posted') return false
+  if (header.meta?.schema_code === 'equipment_material_movement_v1') return false
   const intent = typeof header.meta?.movement_intent === 'string' ? header.meta.movement_intent : ''
   return !ROLLBACK_UNSUPPORTED_INTENTS.has(intent)
 }

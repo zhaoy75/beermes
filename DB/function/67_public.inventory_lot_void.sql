@@ -87,11 +87,34 @@ begin
     raise exception 'ILV008: inventory_lot_void is only allowed for TAX_STORAGE';
   end if;
 
+  if exists (
+    select 1
+    from public.inv_inventory equipment_inventory
+    where equipment_inventory.tenant_id = v_tenant
+      and equipment_inventory.lot_id = p_lot_id
+      and equipment_inventory.equipment_id is not null
+      and equipment_inventory.qty > 0
+  ) then
+    raise exception 'ILV009: equipment-held stock must be moved through the equipment workflow before lot void';
+  end if;
+
+  if exists (
+    select 1
+    from mes.equipment_material_allocation allocation
+    where allocation.tenant_id = v_tenant
+      and allocation.source_lot_id = p_lot_id
+      and allocation.status = 'active'
+      and (allocation.expires_at is null or allocation.expires_at > now())
+  ) then
+    raise exception 'ILV010: active equipment material allocation blocks lot void';
+  end if;
+
   select i.id, i.qty
     into v_inventory_id, v_qty
   from public.inv_inventory i
   where i.tenant_id = v_tenant
     and i.site_id = v_site_id
+    and i.equipment_id is null
     and i.lot_id = p_lot_id
     and i.uom_id = v_uom_id
   order by i.created_at, i.id
@@ -219,4 +242,4 @@ begin
   return v_movement_id;
 end;
 $$;
-comment on function public.inventory_lot_void(uuid, text, uuid) is '{"version":2}';
+comment on function public.inventory_lot_void(uuid, text, uuid) is '{"version":3}';

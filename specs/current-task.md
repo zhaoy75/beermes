@@ -1,5 +1,135 @@
 # Current Task
 
+## Active Implementation Task: Equipment Material Storage And Movement
+
+## Goal
+- Implement the reviewed first release for storing process-step outputs in tanks/equipment, allocating equipment stock to downstream steps, transferring material between same-site equipment or site stock, and viewing equipment inventory and movement history.
+- Reuse the existing movement-led inventory model and limit schema expansion to one additive allocation table.
+- Preserve the current production `移入出登録` workflows and their produced-beer movement, tax, lot-split, rollback, and fast-entry behavior.
+
+## Scope
+- Remediate the second source-review findings before promotion: canonical database lock order, retry-stable command keys, enforceable output storage policy, effective expiry handling, live allocation targets, and broader contract coverage.
+- Define ownership boundaries between physical inventory, immutable movements, lots/genealogy, and planned allocations.
+- Define `mes.equipment_material_allocation` as the only new table in the recommended first implementation.
+- Keep existing inventory and movement table columns unchanged; use a versioned JSON metadata contract for new movement context.
+- Define transactional allocation, transfer, moveout, reversal, and read-model RPC contracts.
+- Define UI/UX changes for Process Step Execution, Equipment Material Inventory, Equipment Material Movements, Batch Edit, and equipment detail context.
+- Define permissions, concurrency, capacity/UOM, lot chronology, audit, observability, migration, rollout, testing, and acceptance criteria.
+- Correct the high-severity review finding that existing equipment-stock consumption paths could bypass active allocations.
+- Require one shared allocation-aware lock/availability guard across every RPC that decreases an equipment inventory position before allocation writes are enabled.
+- Define an explicit compatibility boundary between equipment-held inventory and the current site-level `移入出登録` routes and `product_move` RPC family.
+- Implement the allocation table, shared position guard, versioned metadata, idempotent preview/post commands, read models, dedicated UI routes, and process-step allocation linkage.
+- Resolve the final review findings by using deterministic request-key idempotency, requiring preview hashes for transfer posting, and limiting v1 transfer to one site.
+
+## Non-Goals
+- Do not create a second inventory ledger or tank-balance table.
+- Do not make `inv_inventory` authoritative; posted movements remain the physical inventory source of truth.
+- Do not introduce implicit blending, automatic lot identity changes, or liquor-tax behavior without an explicit movement intent and later implementation review.
+- Do not redesign, replace, or reuse the current `移入出登録` UI or its `product_move`, `product_move_fast_post`, and `product_move_rollback` contracts for equipment movement in the first implementation.
+- Do not support cross-site partial transfer, cross-site same-lot splitting, different-lot blending, generic waste/tax moveout, or direct equipment-to-`product_move` integration in v1.
+- Do not automatically migrate historical stock or create allocations for existing inventory.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/equipment-material-storage-and-movement-grand-design.md`
+- `specs/process-step-material-inventory-grand-design.md`
+- `docs/UI/equipment-material-inventory-and-movements.md`
+- `docs/db/function/public.equipment-material-management.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `DB/ddl/mes_equipment_material_allocation.sql`
+- `DB/function/109_public.equipment_material_position.sql`
+- `DB/function/110_public.equipment_material_commands.sql`
+- `DB/function/111_public.equipment_material_read_models.sql`
+- `DB/test/equipment_material_contract.sql`
+- `scripts/deploy_remote.sh`
+- `scripts/sql_deploy_local.sh`
+- `scripts/export_sql_deploy_commands.sh`
+- `DB/function/44_public.product_move.sql`
+- `DB/function/48_public.product_move_rollback.sql`
+- `DB/function/67_public.inventory_lot_void.sql`
+- `DB/function/86_public._batch_delete_rollback_plan.sql`
+- `DB/function/72_public.batch_step_complete_backflush.sql`
+- `DB/function/94_public.raw_material_transactional_commands.sql`
+- `DB/function/98_public.batch_step_save_material_actuals.sql`
+- `DB/function/100_public.batch_step_post_inventory_outputs.sql`
+- `beeradmin_tail/src/views/Pages/EquipmentMaterialInventory.vue`
+- `beeradmin_tail/src/views/Pages/EquipmentMaterialMovements.vue`
+- `beeradmin_tail/src/views/Pages/ProducedBeer.vue`
+- `beeradmin_tail/src/views/Pages/ProducedBeerMovementEdit.vue`
+- `beeradmin_tail/src/views/Pages/ProductMoveFast.vue`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/views/Pages/RecipeStepEditor.vue`
+- `beeradmin_tail/src/components/layout/AppSidebar.vue`
+- `beeradmin_tail/src/router/tenant-routes.ts`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
+
+## Data Model / API Changes
+- Add one `mes.equipment_material_allocation` table for planned reservations against a lot/site/equipment/UOM balance.
+- Add no columns to `inv_movements`, `inv_movement_lines`, `inv_inventory`, `lot`, or existing MES execution tables.
+- Add versioned movement metadata and additive security-definer RPCs without changing existing public function signatures.
+- Add shared internal availability/lock/decrease helpers and integrate them into equipment-sourced process-step consumption.
+- Add allocation save/release/get, inventory/movement reads, transfer preview/post, and transfer reversal commands.
+- Require a request key and normalized payload hash for idempotency; transfer post also requires the current preview plan hash.
+- Restrict v1 transfer to the source equipment's site. Destination may be another equipment item or site-level stock at that same site.
+- Keep the current `移入出登録` payloads, results, movement rules, tax behavior, grants, and route names unchanged. Before equipment writes are enabled, isolate its inventory candidate/history reads, create/rollback mutations, and reversal eligibility from equipment-held positions; this is a compatibility hardening change, not equipment support in `product_move`.
+- Add an explicit `storage_target_kind` (`site` or `equipment`) to new recipe/process-step output definitions. A released output configured for equipment cannot be downgraded to site stock during execution.
+- Make allocation release request keys tenant-unique and preserve command keys across frontend retries.
+- Treat elapsed active allocations as logically expired for availability, UI, and batch-deletion blockers without rewriting historical rows during reads.
+
+## Validation Plan
+- Cross-check the grand design against current equipment inventory columns, movement lines, output posting, material-actual consumption, inventory read models, tank capacity data, and existing UI routes.
+- Confirm all quantity and timestamp rules follow durable domain documents.
+- Confirm proposed function versioning and permissions follow stored-function rules.
+- Confirm every user requirement maps to a table/API/UI workflow and acceptance criterion.
+- Confirm unallocated requests can use only unreserved stock, allocation-linked requests can use only their own remaining allocation, and every equipment-stock decrease uses the same deterministic lock key.
+- Confirm allocation rollout is blocked until the complete stock-decrease coverage matrix passes concurrency and bypass tests.
+- Capture and compare the current `移入出登録` function signatures, ACLs, movement-rule hash, representative results, lot genealogy, and inventory deltas before and after the migration on production-like data.
+- Confirm existing `移入出登録` UI and RPC inventory access uses only site-level projection rows where `equipment_id is null`, while new equipment rows and equipment movements are invisible, unselectable, and not reversible there.
+- Validate DDL and changed functions in rollback-only PostgreSQL transactions when the local database is available.
+- Run focused SQL contract checks for allocation lifecycle, over-allocation, same-site transfer, stale preview, idempotent retry, reserved-stock protection, projection reconciliation, and product-movement isolation.
+- Run frontend type-check, targeted lint, production build, and route/page smoke checks.
+- Run `git diff --check` and review documentation links and terminology.
+- Assert canonical `lot -> equipment position -> allocation row` lock order in every changed command and add explicit retry/conflict coverage for allocation save, release, transfer, and reversal.
+- Test configured equipment output rejection without a tank, non-tank/status/reservation destination blockers, capacity/content blockers, expired-allocation visibility, and archived-target rejection.
+
+## Final Decisions
+- Keep `inv_movements` / `inv_movement_lines` as the physical source of truth and `inv_inventory` as projection only.
+- Add only `mes.equipment_material_allocation` in the recommended first implementation; do not add columns to existing inventory, movement, lot, or MES execution tables.
+- Store typed source position and target batch/step/plan references on allocations; use versioned movement metadata for allocation and cross-batch execution context.
+- Calculate available quantity from posted on-hand minus effective remaining allocations; do not persist a second authoritative available/consumed balance.
+- Preserve the producing batch on `lot.batch_id`; a receiving batch is allocation/movement context and does not rewrite lot origin.
+- Default tanks to one active lot; different-lot combination requires a future explicit merge/blend workflow.
+- Block implicit transfer of reserved material in v1; release and recreate the allocation at the destination.
+- Route external/tax/disposal moveout through approved domain commands instead of a generic transfer implementation.
+- Add dedicated Equipment Material Inventory and Equipment Material Movements pages plus focused Process Step Execution integration.
+- Use additive, gated, security-definer RPCs with idempotency, deterministic locks, preview/reversal, audit, and stored-function versioning.
+- Treat allocation enforcement as a database-wide equipment-position invariant: every existing and new path that decreases equipment stock must use the same position lock and allocation-aware availability guard.
+- Unallocated requests may consume only unreserved quantity; allocation-linked requests may consume only their matching remaining allocation and may not borrow free stock.
+- A guarded wrapper is insufficient while an older unguarded RPC remains application-callable; modify the existing function or revoke its application grant.
+- Keep authoritative availability unclamped so deficits remain visible; clamp only `available_for_new_request` used by input controls.
+- Do not enable allocation writes until the complete stock-decrease coverage and function-ACL matrices pass bypass and concurrency tests.
+- Treat `移入出登録` as a protected site-level product-movement surface. Equipment transfer uses separate routes and RPCs; the existing UI and `product_move` family must neither display nor mutate equipment-held rows or equipment movements.
+- Require production-like regression tests and an explicit deployment gate for `product_move`, fast post, rollback, all current movement intents, tax outcomes, partial/full-lot behavior, and destination-lot reuse before equipment write features can be enabled.
+- Keep the new routes development-gated for initial rollout and exclude `DB/test/*` from normal remote/local/export SQL deployment discovery.
+- Require transfer movement time and reason, and validate tank content/UOM/capacity both when receiving process output and when reversing a transfer into its original tank.
+- Use the canonical `lot -> equipment position -> allocation row` lock order for allocation, transfer, and reversal commands; lock multiple equipment positions by stable equipment ID order.
+- Keep allocation/release/transfer/reversal request keys stable for an unchanged frontend submission so network retries reuse the same database command.
+- Restrict equipment destinations to active tanks in `available` or `in_use` status, and reject conflicting exclusive reservations at the effective movement/output time.
+- Preserve expired allocation rows as history while treating elapsed active rows as logically expired for availability, open-allocation UI, and batch-deletion blockers.
+- Reject allocation creation against archived batches and prevent a recipe output configured for equipment storage from being downgraded to site stock during execution.
+
+## Validation Results
+- Implemented one additive allocation table, internal position guards, allocation/transfer/reversal/read RPCs, process-output tank checks, process-step allocation consumption, dedicated inventory/movement pages, and development-gated navigation.
+- Added explicit `equipment_id is null` isolation to current `product_move` inventory mutations and current `移入出登録` candidate/history views; equipment movements are rejected by product rollback.
+- Added `DB/test/equipment_material_contract.sql`. It loaded every changed SQL file inside `BEGIN/ROLLBACK` and passed runtime checks for allocation create/retry/release, duplicate terminal-key rejection, archived-target rejection, logical-expiry visibility and batch-deletion behavior, same-site transfer preview/post/retry, capacity and exclusive-reservation rejection, stale-preview rejection, reversal preview/execute/retry, and final inventory restoration using local fixtures.
+- The SQL contract also asserts canonical lock ordering, tank/reservation policy guards, product-move compatibility predicates, terminal request-key uniqueness, and stored-function versions. Normal SQL deployment discovery now excludes `DB/test/*`.
+- Frontend `vue-tsc` type-check, targeted ESLint for all changed Vue/TypeScript files, locale JSON parsing, `bash -n` for changed deploy scripts, `git diff --check`, and `vite build --mode localtest`: passed.
+- Repository-wide `npx eslint .` remains red with 2,982 pre-existing errors, primarily generated `playwright-report` assets and legacy template components; changed-file lint is clean.
+- The Vite build retains the existing large-chunk warning.
+- The dev server started successfully and returned HTTP 200 at `http://127.0.0.1:5177/`. Screenshot-based desktop/mobile verification could not run because the in-app browser was unavailable in this session.
+- Production promotion still requires the documented production-like before/after regression gate for current `移入出登録`; the new UI remains development-gated until that gate passes.
+
 ## Active Implementation Task: Shared Recipe And Batch Process-Step Definition
 
 ## Goal

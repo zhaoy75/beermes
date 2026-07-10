@@ -49,6 +49,8 @@ declare
   v_current_lot_id uuid;
   v_current_actual_id uuid;
   v_current_source_equipment_id uuid;
+  v_current_allocation_id uuid;
+  v_current_plan_id uuid;
   v_remaining_qty numeric;
   v_explicit_lot_no text;
   v_explicit_lot_site_id uuid;
@@ -226,7 +228,8 @@ begin
           'qty', l.qty,
           'uom_id', l.uom_id,
           'batch_material_actual_id', nullif(l.meta ->> 'batch_material_actual_id', '')::uuid,
-          'allocation_mode', l.meta ->> 'allocation_mode'
+          'allocation_mode', l.meta ->> 'allocation_mode',
+          'equipment_material_allocation_id', nullif(l.meta ->> 'allocation_id', '')::uuid
         )
         order by l.line_no
       ) filter (where l.id is not null),
@@ -366,7 +369,9 @@ begin
       v_current_lot_id,
       v_current_actual_qty,
       v_current_uom_id,
-      v_current_source_equipment_id
+      v_current_source_equipment_id,
+      v_current_allocation_id,
+      v_current_plan_id
     in
       select
         a.id,
@@ -374,7 +379,9 @@ begin
         a.lot_id,
         a.actual_qty,
         a.uom_id,
-        nullif(btrim(coalesce(a.snapshot_json ->> 'source_equipment_id', '')), '')::uuid
+        nullif(btrim(coalesce(a.snapshot_json ->> 'source_equipment_id', '')), '')::uuid,
+        nullif(btrim(coalesce(a.snapshot_json ->> 'allocation_id', '')), '')::uuid,
+        nullif(btrim(coalesce(a.snapshot_json ->> 'plan_id', '')), '')::uuid
       from mes.batch_material_actual a
       where a.tenant_id = v_tenant
         and a.batch_step_id = p_batch_step_id
@@ -385,6 +392,10 @@ begin
 
       if v_current_uom_id is null then
         raise exception 'BSBC012: actual material row % is missing uom_id', v_current_actual_id;
+      end if;
+
+      if v_current_allocation_id is not null and v_current_lot_id is null then
+        raise exception 'BSBC030: allocation-linked material actual requires an explicit lot';
       end if;
 
       if v_current_source_equipment_id is not null then
@@ -474,6 +485,21 @@ begin
           raise exception 'BSBC019: explicit lot % does not have enough stock', v_explicit_lot_no;
         end if;
 
+        if v_current_source_equipment_id is not null then
+          perform public._assert_equipment_material_decrease(
+            v_tenant,
+            v_current_lot_id,
+            v_source_site_id,
+            v_current_source_equipment_id,
+            v_current_uom_id,
+            v_current_actual_qty,
+            v_current_allocation_id,
+            v_batch_id,
+            p_batch_step_id,
+            v_current_plan_id
+          );
+        end if;
+
         v_line_no := v_line_no + 1;
         insert into public.inv_movement_lines (
           tenant_id,
@@ -501,9 +527,16 @@ begin
             'lot_id', v_current_lot_id,
             'source_equipment_id', v_current_source_equipment_id,
             'batch_material_actual_id', v_current_actual_id,
-            'allocation_mode', 'explicit_lot'
+            'allocation_mode', 'explicit_lot',
+            'allocation_id', v_current_allocation_id,
+            'allocation_effect', case when v_current_allocation_id is null then 'none' else 'consume' end,
+            'target_batch_id', v_batch_id,
+            'target_batch_step_id', p_batch_step_id,
+            'target_material_plan_id', v_current_plan_id
           )
         );
+
+        perform public._equipment_material_allocation_refresh_status(v_tenant, v_current_allocation_id);
 
         update public.inv_inventory i
            set qty = i.qty - v_current_actual_qty
@@ -535,7 +568,8 @@ begin
           'uom_id', v_current_uom_id,
           'source_equipment_id', v_current_source_equipment_id,
           'batch_material_actual_id', v_current_actual_id,
-          'allocation_mode', 'explicit_lot'
+          'allocation_mode', 'explicit_lot',
+          'equipment_material_allocation_id', v_current_allocation_id
         ));
       else
         if v_current_material_id is null then
@@ -594,6 +628,21 @@ begin
           v_candidate_take_qty := least(v_remaining_qty, least(v_candidate_inventory_qty, v_candidate_lot_qty));
           continue when v_candidate_take_qty <= 0;
 
+          if v_current_source_equipment_id is not null then
+            perform public._assert_equipment_material_decrease(
+              v_tenant,
+              v_candidate_lot_id,
+              v_source_site_id,
+              v_current_source_equipment_id,
+              v_current_uom_id,
+              v_candidate_take_qty,
+              null,
+              v_batch_id,
+              p_batch_step_id,
+              v_current_plan_id
+            );
+          end if;
+
           v_line_no := v_line_no + 1;
           insert into public.inv_movement_lines (
             tenant_id,
@@ -621,7 +670,11 @@ begin
               'lot_id', v_candidate_lot_id,
               'source_equipment_id', v_current_source_equipment_id,
               'batch_material_actual_id', v_current_actual_id,
-              'allocation_mode', 'fifo_auto'
+              'allocation_mode', 'fifo_auto',
+              'allocation_effect', 'none',
+              'target_batch_id', v_batch_id,
+              'target_batch_step_id', p_batch_step_id,
+              'target_material_plan_id', v_current_plan_id
             )
           );
 
@@ -725,4 +778,4 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":7}';
+comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":8}';

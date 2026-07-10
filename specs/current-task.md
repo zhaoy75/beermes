@@ -1,5 +1,117 @@
 # Current Task
 
+## Active Implementation Task: Server Backup And Restore Scripts
+
+## Goal
+- Implement server-side backup and restore commands from the accepted grand design.
+- Back up PostgreSQL, the deployed Vue tree, Supabase Edge Functions, deployment history, and local Supabase Storage into one verified `.tar.zst` archive.
+- Optionally upload the archive and checksum sidecar to a private S3 prefix using normal SSE-S3 encryption.
+- Restore one exact local or S3 archive only after path, environment, compatibility, archive, checksum, role, and database-stream validation.
+
+## Scope
+- Add shared non-secret settings for `stage`, `localtest`, and `prod`, with environment-variable overrides.
+- Add shared helpers for CLI validation, dry-run output, dependency checks, atomic operation locking, safe archive inspection/extraction, checksums, filesystem inventory, PostgreSQL catalog capture, and S3 transfer.
+- Add `scripts/backup_server.sh` with `local`, `s3`, and `both` destinations and `online` or `quiesced` consistency.
+- Preserve PostgreSQL ownership and ACLs, capture globals without role passwords, inventory required roles and catalog objects, and validate the complete custom dump stream with container-matched tools.
+- Capture Vue, Edge Functions, deployment history, and local Storage bytes without following unsafe links.
+- Add `scripts/restore_server.sh` with `in-place` and `disaster` modes, explicit data-loss acknowledgement, pre-mutation safety backup, staged filesystem replacement, complete database restore, catalog comparison, and health checks.
+- Support local archive paths and confined S3 URIs; verify the external and internal SHA-256 checksums before mutation.
+- Add focused shell tests for help, argument rejection, dry-run plans, archive path validation, and syntax.
+- Keep the accepted architecture and future production gates in `specs/server-backup-restore-grand-design.md`.
+
+## Non-Goals
+- Do not run a real backup, restore, or S3 upload against a shared server during implementation validation.
+- Do not create or change a server image, S3 bucket, IAM role, systemd unit, Docker service, or production database.
+- Do not implement external S3-backed Supabase Storage capture in this pass; reject `STORAGE_BACKEND=s3` so an incomplete bundle cannot report success.
+- Do not implement automated retention, isolated full-stack restore drills, WAL archiving/PITR, or deployment-script lock integration in this pass.
+- Do not include plaintext secrets, role passwords, SSH keys, or AWS credentials in an archive.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/server-backup-restore-grand-design.md`
+- `scripts/backup_restore_settings.sh`
+- `scripts/backup_restore_common.sh`
+- `scripts/backup_server.sh`
+- `scripts/restore_server.sh`
+- `scripts/tests/backup_restore_scripts_test.sh`
+
+## Data Model / API Changes
+- No application database schema or HTTP API changes.
+- `backup_server.sh` accepts environment, consistency, destination, output directory, confirmation, and dry-run options.
+- `restore_server.sh` accepts one archive, environment, restore mode, explicit data-loss acknowledgement, confirmation, and dry-run options.
+- Backup metadata uses bundle schema version 1, canonical JSON where practical, internal `SHA256SUMS`, and an external archive checksum sidecar.
+
+## Validation Plan
+- Run `bash -n` for every new shell script.
+- Run the focused shell test suite without Docker or network access.
+- Run help and dry-run commands for `stage`, `localtest`, and `prod` policy branches.
+- Confirm restore rejects missing acknowledgement, cross-environment filenames/manifests, unsafe archive entries, unsupported Storage backends, and unconfined S3 URIs.
+- Confirm scripts never pass `--no-owner` or `--no-privileges` to `pg_dump`/`pg_restore`.
+- Confirm restore validates the full dump stream before mutation and uses `--clean --if-exists --single-transaction --exit-on-error` for the real database restore.
+- Run `shellcheck` when installed; otherwise report it unavailable.
+- There are no project application unit/lint/type-check targets affected by these standalone shell scripts; run the shell test suite as the unit check and syntax/static scans as lint/type-check equivalents.
+- Run `git diff --check` and review the final diff for accidental changes.
+
+## Final Decisions
+- Added `scripts/backup_server.sh`, `scripts/restore_server.sh`, shared settings/helpers, and `scripts/tests/backup_restore_scripts_test.sh`.
+- Backup captures one custom PostgreSQL dump with owners/ACLs, password-free globals, exact role attributes/memberships, a canonical catalog including constraints and security state, Vue, Edge Functions, deployment history, and local Storage bytes/object inventory.
+- PostgreSQL dump, catalog, and role inventory use one exported repeatable-read snapshot. The container-matched `pg_restore` validates both the archive TOC and the complete SQL stream from a private container-side temporary file.
+- Restore verifies external/internal SHA-256 checksums, archive paths/types, manifest/environment/image compatibility, PostgreSQL major version, exact required-role attributes, Storage inventory, and the complete DB stream before mutation.
+- Real restore requires root, `--accept-data-loss`, staging, an operation lock, writer quiescence/session termination, and a verified safety backup. Production safety backup uses both local and verified S3 destinations.
+- DB restore uses `--clean --if-exists --single-transaction --exit-on-error`, preserves owners/ACLs, and must reproduce the source catalog SHA-256 before filesystem components are committed.
+- Local Storage, Edge Functions, and Vue use staged whole-tree replacement. In-place restore preserves current deployment history; disaster restore uses bundled history.
+- S3 backup requires a private bucket with all Block Public Access flags, versioning, SSE-S3 `AES256`, provider SHA-256, object metadata binding, and an independent production download/hash check. No KMS dependency was added.
+- Production restore requires a checksummed successful external full-component restore-verification report. The isolated verifier that creates this report remains a later phase, so production restore is intentionally gated.
+- External S3-backed Supabase Storage remains unsupported and fails closed; the script never marks a reference-only or partial Storage backup complete.
+- Deployment/rollback do not yet acquire this new lock, scheduling/retention/alerts are not implemented, and real server path/owner/health configuration still requires Phase 0 inventory.
+- The complete accepted design remains in `specs/server-backup-restore-grand-design.md` and now records implemented versus pending phases.
+- The requested zip is standardized as a `.tar.zst` backup bundle because it preserves Unix permissions and executable bits; this implementation rejects all links and special files to keep extraction fail-closed.
+- Production requires a successfully verified off-host S3 copy; stage/localtest may retain local-only bundles by configuration.
+- The server image contains runtime tools and immutable configuration templates, but not mutable data or plaintext secrets.
+- Backup bundles contain PostgreSQL data with ACLs, a role/global-object inventory without role passwords, Vue, Edge Functions, deployment history, and exact local/S3-backed Supabase Storage bytes plus an object manifest.
+- Backup and restore share an environment operation lock with each other. The design requires deploy/rollback to adopt it too, but that integration is not implemented yet.
+- Production-consistent backup quiesces non-database services before capturing database and local/S3-backed Storage state; online backup is allowed only when its weaker consistency is explicitly accepted.
+- In-place restore creates and verifies a safety bundle after quiescing writers and before modifying any component; production requires its off-host S3 copy before restore continues.
+- Database restore preserves privileges and exact object ownership, requires all owner/ACL roles to exist, and does not use `--no-owner` or `--no-privileges`.
+- Every bundle contains a canonical database catalog inventory and fingerprint for object owners, constraints and their state, indexes, triggers, RLS/policies, functions/security mode, extensions, ACLs, and default privileges.
+- Database compatibility also records database owner/encoding/locale/ACL/settings plus required non-secret role attributes and memberships; role passwords remain outside the bundle.
+- Backup validation uses the version-matched PostgreSQL container for `pg_restore --list` and a full archive-to-SQL stream check; the manifest records exact dump/restore tool versions.
+- Production disaster-recovery readiness requires isolated restoration of every included component. A bundle is not `full_restore_verified` merely because its checksums, table of contents, or database catalog are readable.
+- Verification is component-specific; `full_restore_verified` requires database, Vue, Edge Functions, and Storage restore verification for every included component.
+- The design requires S3-backed Supabase Storage to be bundled by exact key/version/checksum/bytes. The current implementation rejects that backend until its adapter exists; bucket versioning alone is not accepted as a snapshot.
+- Production requires a private versioned S3 bucket, normal server-side encryption, a prefix-scoped instance role, SHA-256 sidecars, provider or independent full-object checksum verification, and restore-verification reports.
+- Each retained production bundle keeps its exact server image available and launch-tested; cross-account/region image copies are optional hardening configured when regional disaster recovery is required.
+- `pg_dump`, the canonical database catalog, and required-role inventory are captured from one exported repeatable-read PostgreSQL snapshot.
+- Restore supports `in-place` and `disaster` modes, rejects cross-environment archives, and requires `--accept-data-loss` for any non-empty target.
+- Exact manifest-listed server-image build identity is required for disaster restore; in-place restore requires a matching compatibility identifier and PostgreSQL major version.
+- Full design: `specs/server-backup-restore-grand-design.md`.
+- Design validation:
+  - reviewed existing deploy settings/backup behavior, local backup helpers, migration restore notes, and Supabase Storage usage;
+  - reviewed project DDL containing primary/foreign/unique/check constraints, triggers, indexes, and RLS policies;
+  - reviewed the project's `SECURITY DEFINER` functions and changed the design from owner omission to exact owner preservation;
+  - added source/target catalog fingerprints, version-matched TOC/full-stream checks, and isolated restore verification;
+  - expanded isolated verification to DB, Vue, Edge Functions, and Storage before `full_restore_verified`;
+  - replaced external Storage references with exact bundled bytes and object-version/checksum manifests;
+  - retained image retention/launch tests, exported DB snapshots, and independent S3 byte verification while simplifying encryption/integrity controls to private versioned S3, normal server-side encryption, scoped IAM, and SHA-256;
+  - confirmed KMS signing, mandatory Object Lock, separate backup accounts/roles, and cross-region replication are optional hardening rather than v1 requirements;
+  - retained the functional/recovery findings in acceptance tests while making advanced cryptographic/immutability hardening optional per the updated requirement and documenting the accepted tamper-resistance tradeoff;
+  - confirmed all referenced existing repository files are present;
+  - parsed the updated illustrative backup manifest successfully with `jq`;
+  - confirmed required ownership/constraint verification clauses are present and obsolete owner-omission clauses are absent;
+  - checked the new design for trailing whitespace and non-ASCII content;
+  - `git diff --check`: passed;
+  - Docker-backed matched-tool validation was deferred during the design-only pass and completed during implementation validation below.
+- Implementation validation:
+  - `bash -n` for all five new shell files: passed.
+  - focused shell tests: 9 passed, including stage/localtest/prod dry-run policy, online local-Storage rejection, legacy-env rejection, data-loss acknowledgement, S3 prefix confinement, filenames with spaces, and link rejection.
+  - generated PostgreSQL catalog and role SQL executed read-only against local `supabase_db_beer`: passed; catalog was valid JSON and included constraint/routine inventories.
+  - exported repeatable-read snapshot was consumed by `pg_dump`, catalog generation, and role generation against local `supabase_db_beer`: passed.
+  - container-matched custom dump TOC and full archive-to-SQL stream validation: passed on a temporary 2.2 MB dump.
+  - owner/privilege omission scan: no `--no-owner` or `--no-privileges` in the new scripts.
+  - `shellcheck`: not run because it is not installed.
+  - application unit tests, lint, and type-check are not affected by these standalone scripts; the focused shell suite and `bash -n` are the applicable unit/static checks.
+  - `git diff --check`: passed.
+
 ## Active Implementation Task: Stage and Localtest Frontend Build Modes
 
 ## Goal

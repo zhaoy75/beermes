@@ -26,6 +26,7 @@ REMOTE_CURRENT_LINK="/home/ubuntu/deploy/vue/current"
 REMOTE_RELEASE_DIR="/home/ubuntu/deploy/vue/releases"
 REMOTE_SQL_DIR="/home/ubuntu/deploy/sql_deploy"
 REMOTE_BACKUP_DIR="/home/ubuntu/deploy/backups"
+REMOTE_OPERATION_LOCK_DIR="/home/ubuntu/deploy/locks"
 
 # Local repository path for Supabase Edge Functions.
 EDGE_FUNCTION_SOURCE_DIR="supabase/supabase/functions"

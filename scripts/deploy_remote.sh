@@ -38,7 +38,7 @@ Settings:
   optional LOCALTEST_SSH_KEY, PROD_HOST, PROD_SSH_KEY,
   EDGE_FUNCTION_SOURCE_DIR, REMOTE_APP_ROOT, REMOTE_VERSION_FILE,
   REMOTE_SQL_DIR, REMOTE_BACKUP_DIR, REMOTE_SUPABASE_DOCKER_DIR,
-  REMOTE_FUNCTIONS_DIR, DB_CONTAINER, DB_USER, DB_NAME.
+  REMOTE_FUNCTIONS_DIR, REMOTE_OPERATION_LOCK_DIR, DB_CONTAINER, DB_USER, DB_NAME.
 
 Notes:
   SQL files under scripts/ are operator/helper scripts and are never included.
@@ -112,6 +112,32 @@ run_scp() {
   else
     run_cmd scp "$@"
   fi
+}
+
+release_remote_operation_lock() {
+  local release_command
+  [[ ${deploy_lock_acquired:-0} == 1 ]] || return 0
+  release_command="if [ \"\$(cat $(quote "$remote_operation_lock_path/token") 2>/dev/null || true)\" = $(quote "$deploy_lock_token") ]; then rm -f $(quote "$remote_operation_lock_path/token") && rmdir $(quote "$remote_operation_lock_path"); else printf '%s\n' 'error: deploy lock ownership changed; refusing to remove it' >&2; exit 1; fi"
+  run_ssh "$release_command"
+  deploy_lock_acquired=0
+}
+
+cleanup_remote_operation_lock() {
+  local exit_code=$?
+  trap - EXIT INT TERM
+  if [[ ${deploy_lock_acquired:-0} == 1 ]]; then
+    release_remote_operation_lock || printf 'warning: failed to release remote operation lock: %s\n' "$remote_operation_lock_path" >&2
+  fi
+  exit "$exit_code"
+}
+
+acquire_remote_operation_lock() {
+  local lock_parent acquire_command
+  lock_parent=${remote_operation_lock_path%/*}
+  acquire_command="umask 077; mkdir -p $(quote "$lock_parent"); if ! mkdir $(quote "$remote_operation_lock_path") 2>/dev/null; then printf '%s\n' $(quote "error: another deploy, backup, or restore holds $remote_operation_lock_path") >&2; exit 1; fi; printf '%s\n' $(quote "$deploy_lock_token") > $(quote "$remote_operation_lock_path/token")"
+  run_ssh "$acquire_command"
+  deploy_lock_acquired=1
+  trap cleanup_remote_operation_lock EXIT INT TERM
 }
 
 json_escape() {
@@ -364,6 +390,7 @@ remote_app_root=${REMOTE_APP_ROOT:-/var/www/vue}
 remote_version_file=${REMOTE_VERSION_FILE:-/var/www/vue/version}
 remote_sql_dir=${REMOTE_SQL_DIR:-/home/ubuntu/sql_deploy}
 remote_backup_dir=${REMOTE_BACKUP_DIR:-/home/ubuntu/deploy_backups}
+remote_operation_lock_dir=${REMOTE_OPERATION_LOCK_DIR:-/home/ubuntu/deploy/locks}
 remote_supabase_docker_dir=${REMOTE_SUPABASE_DOCKER_DIR:-"/home/${ssh_user}/supabase/docker"}
 remote_functions_dir=${REMOTE_FUNCTIONS_DIR:-"${remote_supabase_docker_dir%/}/volumes/functions"}
 edge_function_source_dir=${EDGE_FUNCTION_SOURCE_DIR:-supabase/supabase/functions}
@@ -374,6 +401,9 @@ db_user=${DB_USER:-postgres}
 db_name=${DB_NAME:-postgres}
 run_npm_ci=${RUN_NPM_CI:-1}
 deploy_source_dir=$repo_root
+remote_operation_lock_path="${remote_operation_lock_dir%/}/${env_name}.backup-restore.lock"
+deploy_lock_token="deploy-$$-$(date -u +%s)-$RANDOM"
+deploy_lock_acquired=0
 
 if [[ -z $host ]]; then
   printf "error: no host configured for env %s\n" "$env_name" >&2
@@ -507,6 +537,7 @@ printf "# - build: %s\n" "${build_command[*]}"
 printf "# - remote app root: %s\n" "$remote_app_root"
 printf "# - remote version file: %s\n" "$remote_version_file"
 printf "# - remote backup dir: %s\n" "$backup_dir"
+printf "# - remote operation lock: %s\n" "$remote_operation_lock_path"
 printf "# - Edge Function source dir: %s\n" "$edge_function_source_dir"
 printf "# - remote Supabase docker dir: %s\n" "$remote_supabase_docker_dir"
 printf "# - remote functions dir: %s\n" "$remote_functions_dir"
@@ -575,6 +606,9 @@ if [[ $run_npm_ci == 1 ]]; then
   run_in_dir "$deploy_source_dir/beeradmin_tail" npm ci
 fi
 run_in_dir "$deploy_source_dir/beeradmin_tail" "${build_command[@]}"
+
+printf "\n# Acquire remote operation lock\n"
+acquire_remote_operation_lock
 
 printf "\n# Remote backup\n"
 run_ssh "mkdir -p $(quote "$backup_dir")"
@@ -675,6 +709,9 @@ if [[ $dry_run == 1 ]]; then
 else
   printf "%s\n" "$version_row" >> "$local_version_file"
 fi
+
+printf "\n# Release remote operation lock\n"
+release_remote_operation_lock
 
 printf "\n# Deploy completed\n"
 printf "# - db backup: %s\n" "$db_backup_path"

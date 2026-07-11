@@ -143,3 +143,33 @@ revoke all on public.audit_logs from anon;
 revoke all on public.audit_logs from authenticated;
 grant select on public.audit_logs to authenticated;
 grant all on public.audit_logs to service_role;
+
+create table if not exists audit_internal.equipment_command_receipt (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null,
+  command_code text not null,
+  request_key text not null,
+  request_payload_hash text not null,
+  result_json jsonb not null,
+  primary_entity_type text null,
+  primary_entity_id uuid null,
+  created_at timestamptz not null default now(),
+  completed_at timestamptz not null default now(),
+  actor_user_id uuid null,
+  constraint equipment_command_receipt_command_nonblank_ck
+    check (btrim(command_code) <> ''),
+  constraint equipment_command_receipt_key_nonblank_ck
+    check (btrim(request_key) <> ''),
+  constraint equipment_command_receipt_hash_nonblank_ck
+    check (btrim(request_payload_hash) <> ''),
+  constraint equipment_command_receipt_result_object_ck
+    check (jsonb_typeof(result_json) = 'object'),
+  constraint equipment_command_receipt_tenant_command_key_uq
+    unique (tenant_id, command_code, request_key)
+);
+
+create index if not exists idx_equipment_command_receipt_tenant_created
+  on audit_internal.equipment_command_receipt (tenant_id, created_at desc);
+
+revoke all on audit_internal.equipment_command_receipt from public, anon, authenticated;
+grant all on audit_internal.equipment_command_receipt to service_role;

@@ -240,6 +240,27 @@ check_sql_files_safety() {
   fi
 }
 
+check_clean_deploy_inputs() {
+  local dirty_inputs
+  dirty_inputs=$(
+    git -C "$repo_root" status --short --untracked-files=all -- \
+      DB \
+      beeradmin_tail \
+      "$edge_function_source_dir" \
+      scripts/deploy_remote.sh \
+      scripts/deploy_remote_settings.sh \
+      scripts/export_sql_deploy_commands.sh
+  )
+  if [[ -z $dirty_inputs ]]; then
+    return 0
+  fi
+
+  printf "error: deploy inputs differ from target commit %s\n" "$target_commit" >&2
+  printf "%s\n" "$dirty_inputs" | sed 's/^/  /' >&2
+  printf "error: commit or stash these files before deploying; generated scripts/*_version files are ignored\n" >&2
+  exit 1
+}
+
 resolve_remote_current_version() {
   local remote_command
   remote_command="if [ -f $(quote "$remote_version_file") ]; then awk '/\"status\"[[:space:]]*:[[:space:]]*\"success\"/ { line = \$0 } END { if (line != \"\") print line }' $(quote "$remote_version_file") | sed -n 's/.*\"target\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p'; fi"
@@ -434,6 +455,8 @@ if [[ $repo_head != "$target_commit" ]]; then
   printf "target:       %s\n" "$target_commit" >&2
   exit 1
 fi
+
+check_clean_deploy_inputs
 
 if [[ -z $current_ref ]]; then
   printf "# Resolving current version from %s:%s\n" "$remote_target" "$remote_version_file"

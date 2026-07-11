@@ -327,6 +327,15 @@ begin
     v_batch_code := upper(regexp_replace(coalesce(v_batch_code, 'BATCH'), '[^A-Za-z0-9]+', '_', 'g'));
     v_batch_code := regexp_replace(v_batch_code, '^_+|_+$', '', 'g');
     v_batch_code := coalesce(nullif(v_batch_code, ''), 'BATCH');
+    perform public._equipment_operation_lock(array(
+      select distinct nullif(btrim(coalesce(actual.snapshot_json ->> 'source_equipment_id', '')), '')::uuid
+      from mes.batch_material_actual actual
+      where actual.tenant_id = v_tenant
+        and actual.batch_step_id = p_batch_step_id
+        and actual.actual_qty > 0
+        and nullif(btrim(coalesce(actual.snapshot_json ->> 'source_equipment_id', '')), '') is not null
+    ));
+
     v_doc_no := format('RMISS-%s-%s', v_batch_code, left(replace(p_batch_step_id::text, '-', ''), 8));
 
     insert into public.inv_movements (
@@ -778,4 +787,4 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":8}';
+comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":9}';

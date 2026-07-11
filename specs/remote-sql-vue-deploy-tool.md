@@ -150,7 +150,9 @@ git rev-parse --verify "${target}^{commit}"
 
 - Confirm working tree policy. Recommended default:
   - Allow unrelated uncommitted files only if they are not part of the build/deploy input.
-  - Fail if `beeradmin_tail`, `DB`, or deploy scripts have uncommitted changes unless `--allow-dirty` is explicitly added later.
+  - Fail if `beeradmin_tail`, `DB`, the configured Edge Function source directory, or deploy scripts/settings have tracked or untracked changes.
+  - Exclude generated `scripts/stage_version`, `scripts/localtest_version`, and `scripts/prod_version` history from deploy inputs.
+  - Print conflicting paths and require the operator to commit or stash them. Do not provide an `--allow-dirty` bypass because SQL is selected from commits while Vue otherwise builds from the working tree.
 
 ### 2. SQL Diff Plan
 - Retrieve changed SQL files between current and target:

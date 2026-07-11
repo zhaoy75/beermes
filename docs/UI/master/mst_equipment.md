@@ -5,7 +5,9 @@
 This page is used to manage physical equipment assets in the system, including tanks and non-tank equipment (pump, filler, etc.).
 
 The page supports:
-- creating, editing, and deleting equipment master data
+- creating and editing equipment master data through one atomic command
+- activating/decommissioning equipment through explicit lifecycle transitions
+- archiving unused drafts without deleting historical records
 - managing tank-specific attributes when equipment is a tank
 - providing reliable equipment status for batch, transfer, filling, and maintenance operations
 - serving as the single source of truth for equipment availability
@@ -80,7 +82,7 @@ Split layout (List + Detail):
 | Equipment Kind | Yes | Yes | Determines tank UI |
 | Site | Yes | Yes | mst_sites |
 | Status | No | No | Read-only badge |
-| Active | Yes | Yes | Logical delete |
+| Active | Yes | Yes | Compatibility control backed by explicit activate/decommission commands |
 
 #### Tank Profile Section (mst_equipment_tank)
 
@@ -141,19 +143,20 @@ The calibration table must be entered through a dedicated row-based editor, not 
 - Default status: available
 - Equipment Kind must be selected before saving
 
-### delete button
+### archive button
 - Enabled only when equipment is selected
 - Confirmation required
-- If equipment has history → logical delete
-- Physical delete only when unused
-- If equipment cannot be deleted or disabled because it is already referenced by reservations, batch equipment assignments, tank usage, maintenance, movements, or other operational records, the UI must show a readable localized business message instead of raw database objects such as `[object Object]`.
+- The UI first calls `equipment_master_archive_preview`.
+- Only active-record drafts without stock, reservations, assignments, or movements can be archived.
+- No browser workflow physically deletes equipment.
+- If equipment cannot be archived or decommissioned because it is referenced by operational records, the UI shows a readable business error rather than a raw database object.
 
 ## Business Rules
 
-1. Equipment Code must be unique per tenant
+1. Normalized Equipment Code must be unique per tenant and is immutable after create
 2. Tank must have capacity before use
 3. Equipment under cleaning or maintenance must not be selectable in operations
-4. Equipment status is changed only via Maintenance UI
+4. Operational condition is changed only via `equipment_master_change_condition`
 5. Switching Equipment Kind:
    - Non-tank → Tank requires tank profile
    - Tank → Non-tank requires confirmation
@@ -163,6 +166,7 @@ The calibration table must be entered through a dedicated row-based editor, not 
 9. `volume_l` values must be numeric, non-negative, and non-decreasing
 10. Invalid calibration rows must block save with row-level error display
 11. Capacity mismatch against the last calibration point may show warning but does not have to block save
+12. Existing tank capacity/UOM changes must preserve current contents: UOM is immutable after material history, and the working limit cannot be reduced below current canonical-mL contents
 
 ## Data Handling
 
@@ -171,8 +175,11 @@ The calibration table must be entered through a dedicated row-based editor, not 
 - mst_equipment_tank
 
 ### Save behavior
-- One Save action upserts base + tank profile
-- Failure in tank save must rollback or compensate
+- One `equipment_master_save` command atomically upserts base + tank profile
+- Every submit carries a stable request key; a safe retry returns the stored command result
+- Updates carry `expected_row_version`; stale edits are rejected
+- Failure in tank validation or persistence rolls back the entire command
+- Lifecycle changes run after the master save as a distinct transition command
 - Calibration table editor rows must be serialized into `mst_equipment_tank.calibration_table`
 - Raw JSON input is optional advanced mode only; normal users should complete calibration entry through the table editor
 
@@ -180,6 +187,15 @@ The calibration table must be entered through a dedicated row-based editor, not 
 - List view joins equipment + tank profile
 - Filters apply to base fields
 - Existing `calibration_table` JSON must be expanded into header fields + point rows on load
+
+## Lifecycle and Compatibility
+
+- Authoritative asset lifecycle: `draft`, `commissioned`, `active`, `decommissioned`, `retired`.
+- Authoritative operational condition: `serviceable`, `cleaning`, `maintenance`, `out_of_service`.
+- `is_active` and `equipment_status` remain read compatibility projections during Phase 1A.
+- New equipment is created as a visible `draft` and is explicitly activated when the Active control is selected.
+- Decommission requires a reason and is blocked by positive stock, active reservations, or active assignments.
+- Archive is a record-state change and does not erase state or location history.
 
 ## Validation UX
 

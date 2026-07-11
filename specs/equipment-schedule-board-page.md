@@ -233,7 +233,7 @@ This spec reflects the current board implementation using `vis-timeline`.
 ### Edit Reservation
 - double click reservation block
 - open reservation modal in edit mode
-- reservation modal in edit mode should provide a delete action for the current reservation
+- reservation modal in edit mode provides a cancel action for the current reservation; the existing delete label is compatibility copy only
 - reservation block drag should move start / end time together directly on the board
 - reservation block drag should keep the original duration fixed
 - drag should persist only after reservation validation passes
@@ -278,9 +278,10 @@ This spec reflects the current board implementation using `vis-timeline`.
   - `completed`
   - `cancelled`
 - `batch step` should be nullable for non-batch reservation types
-- delete action should be shown only in edit mode
-- delete should require explicit user confirmation before removing the reservation
-- after delete succeeds, close the modal and refresh the board
+- cancellation action should be shown only in edit mode
+- cancellation requires explicit user confirmation and a command reason
+- cancellation retains the reservation row and audit history
+- after cancellation succeeds, close the modal and refresh the board
 
 ### Validation
 - check overlapping reservation window
@@ -289,6 +290,8 @@ This spec reflects the current board implementation using `vis-timeline`.
 - validate `batch` type requires `batch_id`
 - if `batch_step_id` is set, it must belong to the selected batch
 - final conflict validation must still rely on backend/database response
+- status changes are forward-only: `draft -> reserved -> confirmed`; cancellation is a separate command
+- edits and drags carry `expected_row_version` and are rejected when stale
 
 ## Filter / Query Model
 
@@ -363,6 +366,7 @@ This spec reflects the current board implementation using `vis-timeline`.
   - `note`
   - `created_at`
   - `updated_at`
+  - `row_version`
 - range rule:
   - load blocks whose time range intersects the visible board range
 - hide by default:
@@ -406,6 +410,19 @@ This spec reflects the current board implementation using `vis-timeline`.
   - batch code from `public.mes_batches`
   - step name/no from `mes.batch_step`
 - these labels must be loaded in bulk, not via per-block fetches
+
+## Phase 1A Write Contract
+
+- The browser may read reservation rows directly but must not insert, update, or delete them directly.
+- Create/edit/drag uses `equipment_reservation_save`; new rows always begin as `draft`.
+- Requested `reserved` or `confirmed` status is reached through `equipment_reservation_reserve` and `equipment_reservation_confirm`.
+- Removal uses `equipment_reservation_cancel`; physical delete is prohibited.
+- A stable request key is reused while retrying an unchanged payload. A changed payload receives a new key.
+- The server derives tenant/actor, locks the equipment row, revalidates lifecycle/site/overlap, and applies `[start,end)` semantics.
+- Only `in_use` assignment intervals are actual occupancy conflicts; an `assigned` selection alone does not block a reservation.
+- Only `in_use` assignment intervals are rendered as actual blocks or allowed to hide a linked planned reservation.
+- After a draft save succeeds, the modal adopts its ID and row version immediately so a failed reserve/confirm retry updates the same draft instead of creating another.
+- Browser roles have SELECT-only table access to reservations; all mutations use the command wrappers.
 
 ## Board View Model
 

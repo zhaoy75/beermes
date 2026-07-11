@@ -212,6 +212,14 @@ begin
     raise exception 'BSIO006: destination site could not be resolved';
   end if;
 
+  perform public._equipment_operation_lock(array(
+    select distinct nullif(btrim(coalesce(row.value ->> 'dest_equipment_id', '')), '')::uuid
+    from jsonb_array_elements(v_rows) row(value)
+    where lower(nullif(btrim(coalesce(row.value ->> 'output_type', '')), '')) = 'intermediate'
+      and coalesce(nullif(row.value ->> 'actual_qty', '')::numeric, 0) > 0
+      and nullif(btrim(coalesce(row.value ->> 'dest_equipment_id', '')), '') is not null
+  ));
+
   v_batch_code := upper(regexp_replace(coalesce(v_batch_code, 'BATCH'), '[^A-Za-z0-9]+', '_', 'g'));
   v_batch_code := regexp_replace(v_batch_code, '^_+|_+$', '', 'g');
   v_batch_code := coalesce(nullif(v_batch_code, ''), 'BATCH');
@@ -355,6 +363,19 @@ begin
     end if;
 
     if v_row_dest_equipment_id is not null then
+      perform 1
+      from public.mst_equipment equipment
+      where equipment.tenant_id = v_tenant
+        and equipment.id = v_row_dest_equipment_id
+        and equipment.site_id = v_dest_site_id
+        and equipment.record_status = 'active'
+        and equipment.asset_lifecycle_status = 'active'
+        and equipment.operational_condition = 'serviceable'
+        and not equipment.legacy_state_review_required;
+      if not found then
+        raise exception 'BSIO013: destination equipment is no longer active and serviceable';
+      end if;
+
       perform pg_advisory_xact_lock(
         hashtext(v_tenant::text),
         hashtext('equipment-capacity:' || v_row_dest_equipment_id::text)
@@ -536,4 +557,4 @@ $$;
 
 revoke execute on function public.batch_step_post_inventory_outputs(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_post_inventory_outputs(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_post_inventory_outputs(uuid, jsonb) is '{"version":5}';
+comment on function public.batch_step_post_inventory_outputs(uuid, jsonb) is '{"version":6}';

@@ -504,9 +504,18 @@ begin
           ),
           '[]'::jsonb
         )
-      from mes.equipment_material_allocation
-      where tenant_id = $1
-        and target_batch_id = $2
+      from mes.equipment_material_allocation allocation
+      where allocation.tenant_id = $1
+        and (
+          allocation.target_batch_id = $2
+          or exists (
+            select 1
+            from public.lot source_lot
+            where source_lot.tenant_id = allocation.tenant_id
+              and source_lot.id = allocation.source_lot_id
+              and source_lot.batch_id = $2
+          )
+        )
     $sql$
     into v_allocation_count, v_active_allocation_count, v_active_allocation_ids
     using v_tenant, p_batch_id;
@@ -569,4 +578,4 @@ begin
   );
 end;
 $$;
-comment on function public._batch_delete_rollback_plan(uuid) is '{"version":6}';
+comment on function public._batch_delete_rollback_plan(uuid) is '{"version":7}';

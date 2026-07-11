@@ -1431,3 +1431,5 @@ for process step edit page, please refine the material output section,
 - if user choose to store in equipment, the system should show a list of available equipment based on
    the step requirement and the equipment status. user can select one or more equipment from the list 
    and assign to the process step execution. 
+
+   

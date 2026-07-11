@@ -1,5 +1,256 @@
 # Current Task
 
+## Active Implementation Task: Equipment Operations Phase 1A Safety Foundation
+
+## Goal
+- Implement the first deployable slice of the approved equipment lifecycle grand design.
+- Replace non-atomic equipment-master and direct reservation writes with tenant/role-checked, idempotent commands.
+- Introduce the shared command-receipt and equipment-operation lock foundations required by later material/usage phases.
+
+## Scope
+- Add protected command receipts with tenant/command/request-key uniqueness, normalized payload hash, and replayable result.
+- Add equipment lifecycle/condition/archive/version compatibility columns, deterministic legacy backfill, state events, and current location history.
+- Add tenant-wide normalized equipment-code uniqueness and calibration-status compatibility.
+- Add a shared sorted equipment-operation row lock.
+- Add transactional equipment master save, reviewed legacy-state resolution, lifecycle transition, condition change, archive preview/archive, and operational read commands.
+- Add reservation preview, draft save/update, reserve, confirm, and cancel commands using `[start,end)` overlap rules and row versions.
+- Migrate Equipment Master and Equipment Schedule Board writes to the new commands while preserving current reads and UI layout.
+- Add focused SQL contracts and update UI/database documentation.
+
+## Non-Goals
+- Do not add normalized requirement slots, template revisions/certification, usage sessions, output registries, emergency evacuation, predictive empty-time planning, or cross-site movement in this slice.
+- Revoke equipment-master/profile/reservation/assignment table DML now that known callers use commands.
+- Do not refactor unrelated equipment-material, deployment, batch execution, or product/tax behavior.
+- Do not reinterpret legacy assignment timestamps as certified actual usage.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/equipment-operations-phase-1a-safety-foundation.md`
+- `docs/UI/master/mst_equipment.md`
+- `specs/equipment-schedule-board-page.md`
+- `docs/db/function/public.equipment-operations-foundation.md`
+- `docs/db/function/public.equipment-material-management.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `DB/ddl/audit_logs.sql`
+- `DB/ddl/mst_equipment.sql`
+- `DB/ddl/mes_recipe.sql`
+- `DB/function/73_public.batch_step_save_equipment_assignments.sql`
+- `DB/function/72_public.batch_step_complete_backflush.sql`
+- `DB/function/100_public.batch_step_post_inventory_outputs.sql`
+- `DB/function/109_public.equipment_material_position.sql`
+- `DB/function/110_public.equipment_material_commands.sql`
+- `DB/function/112_public.equipment_operations_foundation.sql`
+- `DB/test/equipment_operations_foundation_contract.sql`
+- `DB/test/equipment_operation_lock_concurrency.sql`
+- `DB/test/equipment_material_contract.sql`
+- `beeradmin_tail/src/views/Pages/EquipmentMaster.vue`
+- `beeradmin_tail/src/views/Pages/EquipmentScheduleBoard.vue`
+- `beeradmin_tail/src/views/Pages/equipment-schedule/types.ts`
+
+## Data Model / API Changes
+- Add `audit_internal.equipment_command_receipt`.
+- Add lifecycle, condition, record status, row version, legacy-review, and calibration-status compatibility columns to `public.mst_equipment`.
+- Add `mes.equipment_state_event` and `mes.equipment_location_history`.
+- Add row-version/cancellation fields to `mes.equipment_reservation`.
+- Add versioned equipment master/legacy-review/reservation RPCs and shared internal helpers.
+
+## Validation Plan
+- Apply changed DDL/functions in rollback-only PostgreSQL transactions when a local database is available.
+- Run focused SQL contracts for command replay/conflict, atomic master/profile save, lifecycle/condition/archive blockers, tenant/code/UOM constraints, reservation overlap/transitions, and operation locking.
+- Run focused ESLint for changed Vue files, frontend type-check, and production build.
+- Run `git diff --check` and static-review stored-function version comments, grants, and touched documentation.
+
+## Final Decisions
+- Implement only Phase 1A in this task; later grand-design phases require their own specs and migrations.
+- Revoke direct equipment-master/profile/reservation/assignment mutations after moving known UI writers to RPCs.
+- New equipment is created as visible `draft`/`serviceable`; activation/decommission/retirement use a separate lifecycle command, and existing rows receive deterministic compatibility backfill without fabricating actual usage.
+- Legacy inactive rows remain quarantined until a reviewed decommissioned/retired mapping is recorded; an explicit safe activation request performs that review resolution before the normal activation transition.
+- Use command receipts for successful state-changing command replay; unexpected SQL errors roll back normally.
+
+## Review Remediation Scope
+
+- Revoke browser-role direct equipment-master/profile/reservation/assignment mutations while retaining tenant-scoped reads.
+- Adopt the shared equipment lock in assignment, output, and material-position writers and count active material allocations as lifecycle blockers.
+- Treat `assigned` as selection rather than actual occupancy in reservation validation.
+- Guard tank capacity/UOM changes against current contents and operational history.
+- Repair archive audit payloads.
+- Resume UI workflows safely after legacy-review or reservation-draft partial success.
+- Fully validate legacy calibration points before marking them valid.
+- Expand rollback contracts from definition inspection to executable behavior where fixtures are available.
+
+## Second Review Remediation Scope
+
+- Separate equipment-position serialization from serviceability validation so terminal allocation release remains possible after a condition change.
+- Prevent normal condition transitions from stranding positive equipment stock or active allocations.
+- Require an authoritative tenant administrator for replacement of batch-step equipment assignments.
+- Render only actual `in_use` assignment intervals on the schedule board; keep `assigned` rows as planning state.
+- Reclassify legacy calibration data independently from the lifecycle bootstrap guard so remediation is rerunnable.
+- Add executable two-session lock serialization coverage, with an explicit skip only when the required PostgreSQL test facility is unavailable.
+
+## Second Review Affected Files
+
+- `specs/current-task.md`
+- `specs/equipment-operations-phase-1a-safety-foundation.md`
+- `DB/ddl/mst_equipment.sql`
+- `DB/function/73_public.batch_step_save_equipment_assignments.sql`
+- `DB/function/109_public.equipment_material_position.sql`
+- `DB/function/110_public.equipment_material_commands.sql`
+- `DB/function/112_public.equipment_operations_foundation.sql`
+- `DB/test/equipment_operations_foundation_contract.sql`
+- `beeradmin_tail/src/views/Pages/EquipmentScheduleBoard.vue`
+- `docs/db/function/public.equipment-operations-foundation.md`
+- `docs/db/function/public.equipment-material-management.md`
+- `specs/equipment-schedule-board-page.md`
+
+## Second Review Data Model / API Changes
+
+- Add an internal lock-only equipment-position helper while retaining the existing serviceable-position helper for normal material movement.
+- Change assignment replacement authorization from tenant membership to tenant administration.
+- Increment stored-function versions for every behavior-changing function.
+
+## Second Review Validation Plan
+
+- Run the rollback-only equipment operations and equipment material SQL contracts.
+- Run executable two-session serialization coverage where PostgreSQL `dblink` is available.
+- Run focused schedule-board lint, frontend type-check, and production build.
+- Run `git diff --check` and verify function version comments and grants.
+
+## Implementation Results
+
+- Added command receipts, lifecycle/condition/archive/version fields, state/location history, reservation cancellation/version fields, deterministic duplicate-code preflight, and compatibility triggers.
+- Added 18 versioned functions for receipt handling, sorted equipment locks, master/profile save, reviewed legacy resolution, lifecycle/condition/archive, and reservation preview/save/transitions.
+- Equipment Master now uses atomic/versioned commands; Schedule Board now uses command saves/transitions and cancels instead of hard delete.
+- Added rollback-only static database contract coverage and updated the master, schedule, and database API documentation.
+- Remediated the source review: command-only table mutations, coordinated locks across assignment/material/output paths, allocation-aware lifecycle blockers, audited archive, capacity/UOM safety, actual-only assignment overlap, and resumable partial-success UI flows.
+- Expanded the rollback contract with executable replay/conflict, archive-audit, transition, cancellation-retention, stale-version, and privilege checks.
+- Completed the second review remediation: assignment replacement is administrator-authorized; condition changes cannot strand positive stock/effective allocations; terminal allocation cleanup uses a lock-only position path; schedule actuals exclude `assigned`; and calibration remediation is independently rerunnable.
+- Added a standalone `dblink` two-session contract that proves the shared equipment row lock serializes concurrent writers.
+
+## Validation Results
+
+- Focused ESLint for both Vue pages and the schedule type file: passed.
+- `npm run type-check`: passed.
+- `npm run build`: passed; Vite reported only the existing large-chunk advisory.
+- `git diff --check`, trailing-whitespace scan, direct-write scan, and function/comment count (`18/18`): passed.
+- No frontend unit-test script exists in `beeradmin_tail/package.json`.
+- Rollback-only `equipment_operations_foundation_contract.sql`: passed against local Supabase PostgreSQL, including runtime fixture behavior.
+- Existing rollback-only `equipment_material_contract.sql`: passed after shared-lock integration.
+- Second review validation: focused schedule-board ESLint, frontend type-check, production build, rollback-only equipment operations contract, rollback-only equipment material contract, and committed-definition two-session lock contract passed.
+- The production build retains only the existing large-chunk advisory.
+
+## Active Documentation Task: Equipment Grand Design Review Remediation
+
+## Goal
+- Resolve the implementation-blocking findings from the completed review of `specs/equipment-lifecycle-and-operations-grand-design.md`.
+- Make the grand design internally consistent, migratable from the current SQL/Vue behavior, and sufficiently explicit for later phase-specific implementation specifications.
+
+## Scope
+- Add a durable command-receipt/idempotency owner and align audit/event semantics.
+- Define the Phase-1 lifecycle/bootstrap truth table, archive representation, condition matrix, and direct-DML cutover order.
+- Add typed equipment-use/content context so occupied equipment can be safely used as source, destination, process-in-place, QC, or transfer support.
+- Define stable-output legacy reconciliation, split lot identity, cumulative posting, reversal, and client compatibility.
+- Make equipment-template revisions self-contained and add revision/certification administration contracts.
+- Define shared equipment operation locking, reservation/assignment transition commands, relational constraints, relocation history, CIP prerequisites, and failed-equipment evacuation.
+- Resolve usage-correction, reservation-completion, code-uniqueness, calibration compatibility, and implementation-file/test coverage gaps.
+
+## Non-Goals
+- Do not implement database, RPC, Vue, route, seed, or locale changes in this task.
+- Do not weaken the movement ledger, lot genealogy, material-allocation, product-movement, tax, JST, or durable quantity boundaries.
+- Do not add predictive expected-empty scheduling or cross-site material movement to the early implementation phases.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/equipment-lifecycle-and-operations-grand-design.md`
+
+## Data Model / API Changes
+- Documentation-only proposals may add a command-receipt model, archive/location history, typed operation context, template revision content, certification commands, reservation/assignment transition commands, output reconciliation/reversal contracts, and explicit constraints for later implementation.
+- No runtime schema or API changes are made by this task.
+
+## Validation Plan
+- Cross-check every remediation against the reviewed current equipment master, schedule-board direct writes, assignment save, output posting, equipment-material commands, and audit infrastructure.
+- Re-run internal contradiction, migration-order, command-coverage, relational-constraint, permission, concurrency, and acceptance-test review.
+- Verify referenced files, heading hierarchy, fenced blocks, trailing whitespace, and `git diff --check` for changed specifications.
+
+## Final Decisions
+- Add one protected command-receipt owner keyed by tenant/command/request key; entity/audit events reference it but do not independently own idempotent replay.
+- Make normalized equipment code tenant-wide unique. New records start visible/draft/serviceable; lifecycle activation is explicit, archive is separate record state, and relocation uses non-overlapping location history.
+- Bootstrap legacy lifecycle/UOM/profile/calibration data through preview, reviewed mapping, and operational quarantine before final constraints or write revocation.
+- Freeze complete type/capacity/UOM/capability/registry semantics in published equipment-template revisions and require controlled exact-revision certification.
+- Use typed equipment-use/content roles so exact-lot source withdrawal is allowed from occupied equipment while unrelated destination/process intent is blocked.
+- Preserve legacy released snapshots, add immutable stable-output compatibility mapping and output-post registry, create one produced sibling lot per destination split, and require mapping/quarantine before v2 sequential posting.
+- Use one shared equipment-operation lock across every equipment-addressing writer and migrate all lock orders in one coordinated gate.
+- Require empty-safe CIP, add elevated outbound-only failed-equipment evacuation, prohibit wrong-equipment context correction, and use compensating output/material corrections.
+- Deploy additive schema/helpers, reconcile data, deploy RPC/read/UI callers, verify dual behavior, then revoke direct DML/core RPCs and enforce final constraints.
+- This remediation changes specifications only; runtime implementation remains phase-specific future work.
+
+## Validation Results
+- Rechecked the remediated design against current schedule-board direct reservation CRUD, replace-all assignment behavior, caller-index/one-post output behavior, mutable template type/capacity/UOM fields, legacy master status/kind/calibration fields, audit idempotency metadata, and equipment-material command boundaries.
+- Verified the design now contains a durable command receipt, reviewed lifecycle bootstrap, separate archive/location history, typed equipment-use/content roles, output identity/registry migration, self-contained template revisions/certification commands, explicit reservation/assignment transitions, shared operation lock, CIP/evacuation recovery, correction/reversal contracts, relational constraints, caller cutover, and expanded migration/test gates.
+- Confirmed all referenced source/spec files exist, top-level sections remain sequential, subsection hierarchy is valid, fenced blocks are balanced, and no trailing whitespace or unresolved placeholder remains.
+- `git diff --check -- specs/current-task.md`: passed.
+- The new grand-design file produced no whitespace diagnostics under `git diff --no-index --check`; its nonzero status is the expected new-file difference from `/dev/null`.
+- Unit tests, frontend lint, and type-check were not run because this remediation changes documentation only and no runtime source.
+
+## Active Documentation Task: Equipment Lifecycle And Operations Grand Design
+
+## Goal
+- Create one umbrella design for the complete equipment lifecycle: registration, classification, planning, reservation, assignment, actual usage, storage occupancy, material transfer, maintenance/CIP, correction, and retirement.
+- Preserve the current movement-led inventory and equipment-material allocation architecture while closing the reviewed gaps between equipment master, schedule, execution, and physical material movements.
+- Define a phased migration that can harden production safety before adding richer usage-session and requirement-slot structures.
+
+## Scope
+- Define authoritative ownership boundaries for equipment identity, lifecycle condition, derived utilization, process requirements, planned reservations, assignments, actual usage sessions, material allocations, tank occupancy, and movement history.
+- Define equipment classification and capability rules, including the relationship among `equipment_type_id`, legacy `equipment_kind`, and tank/storage profiles.
+- Define transactional equipment master, reservation, usage, transfer, correction, maintenance/CIP, archive, and read-model contracts.
+- Define consistent JST timestamp, half-open interval, quantity/UOM, capacity, concurrency, idempotency, permission, audit, and immutable-history rules.
+- Define how process outputs, material consumption, and equipment transfers link to reservation and actual-usage context.
+- Define UI ownership, migration phases, rollout gates, contract tests, and acceptance criteria.
+- Reconcile this umbrella design with the existing schedule-board, process-step inventory, MES execution, and equipment-material specifications.
+
+## Non-Goals
+- Do not implement database, RPC, Vue, route, or locale changes in this documentation task.
+- Do not replace `inv_movements` / `inv_movement_lines` or create another authoritative inventory ledger.
+- Do not redesign the protected site-level produced-beer `移入出登録` workflow or liquor-tax behavior.
+- Do not introduce implicit blending, cross-site lot splitting, predictive finite-capacity scheduling, telemetry/SCADA integration, or a full maintenance work-order system in the first implementation phase.
+- Do not migrate or reinterpret historical assignment timestamps automatically without an explicit reconciliation plan.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/equipment-lifecycle-and-operations-grand-design.md`
+
+## Data Model / API Changes
+- This task is design-only and changes no runtime schema or API.
+- The grand design may propose additive requirement-slot and actual-usage-session structures, transactional command RPCs, read models, indexes, and compatibility fields for later implementation.
+- Existing `mes.equipment_material_allocation`, inventory ledger tables, lot identity, and product-movement compatibility boundaries remain authoritative within their current scopes.
+
+## Validation Plan
+- Cross-check every proposed responsibility against the current equipment master, reservation, assignment, material-allocation, inventory, movement, batch-execution, and schedule-board source.
+- Verify durable quantity/UOM and JST timestamp rules are incorporated without contradiction.
+- Verify the design closes the reviewed authorization, immutability, concurrency, idempotency, lifecycle, occupancy, and plan-versus-actual gaps.
+- Verify phased changes preserve existing production movement/tax contracts and identify explicit deployment gates.
+- Run `git diff --check` for the changed specification files.
+
+## Final Decisions
+- `specs/equipment-lifecycle-and-operations-grand-design.md` is the umbrella contract for cross-feature equipment ownership and lifecycle; existing feature specifications remain authoritative inside their narrower boundaries unless this document explicitly supersedes them.
+- Preserve `inv_movements` / `inv_movement_lines` as physical truth and `mes.equipment_material_allocation` as planned quantity claims; do not make reservations, usage sessions, or UI state into another inventory ledger.
+- Make `equipment_type_id` authoritative, keep legacy classification/status fields as database-owned compatibility projections, and route master/lifecycle/condition/relocation/archive changes through role-checked transactional commands.
+- Separate released requirement, reservation, assignment, actual usage session, storage occupancy, material allocation, and movement responsibilities. Stable released requirement/output IDs replace caller array position as identity, and cumulative split output is serialized across request keys.
+- Resolve template-bound requirements against immutable equipment-template revisions/hashes and exact equipment certification; planned volume is an explicit per-slot capacity claim.
+- Treat assignment as selection, not actual time. Actual usage uses append-only sessions plus correction events and a rebuildable effective-interval projection; successful assignment completion is a separate terminal action.
+- Derive storage occupancy from posted equipment-held balances. New-lot/new-batch confirmation against occupied storage remains blocked until a typed, versioned planned-empty/transfer contract is implemented.
+- Preserve each movement family's top-level metadata schema and nest reservation/assignment/usage/handling context under a versioned operation-context member.
+- Standardize server-owned timestamps, fixed JST calendar behavior, half-open `[start,end)` intervals, canonical integer-mL capacity checks, deterministic request-key locking, and immutable audit/reversal history.
+- Deliver in gated phases: production safety hardening first, then normalized requirements/planning, actual usage integration, and finally calibration/predictive maturity.
+
+## Validation Results
+- Cross-checked the umbrella model against the current equipment master, schedule/reservation, assignment, process execution, equipment-material allocation, movement, inventory, lot/genealogy, and read-model source reviewed for this task.
+- Reconciled the design with the durable quantity/UOM, fixed-JST timestamp, and stored-function version-comment rules.
+- Completed an independent consistency review and resolved movement-metadata compatibility, correction/effective-interval concurrency, assignment completion, template revision/certification, lifecycle compatibility, occupied-storage planning, per-slot planned volume, and cumulative stable-output identity gaps.
+- Confirmed all referenced specification/domain files exist, top-level section numbering is sequential, fenced blocks are balanced, and no trailing whitespace or malformed subsection hierarchy was found.
+- `git diff --check -- specs/current-task.md`: passed.
+- The new untracked grand-design file produced no whitespace diagnostics under `git diff --no-index --check`; its nonzero status is the expected “new file differs from `/dev/null`” result.
+- Unit tests, frontend lint, and type-check were not run because this task changes documentation only and introduces no runtime behavior.
+
 ## Active Implementation Task: Equipment Material Storage And Movement
 
 ## Goal
@@ -8,6 +259,10 @@
 - Preserve the current production `移入出登録` workflows and their produced-beer movement, tax, lot-split, rollback, and fast-entry behavior.
 
 ## Scope
+- Remediate the latest high-severity review findings: unavailable-equipment consumption/reversal, source-side allocation omission in batch cancellation, and mixed dirty/commit remote deployments.
+- Require every equipment-stock decrease and reversal return destination to enforce active equipment lifecycle, `available`/`in_use` status, tank configuration where applicable, and non-conflicting exclusive reservations.
+- Treat active allocations sourced from lots produced by a batch as batch-cancellation blockers, in addition to allocations targeting that batch.
+- Reject remote deployment when `DB`, Vue, configured Edge Functions, or deploy scripts/settings differ from the selected target commit; generated environment version-history files remain outside deploy inputs.
 - Support equipment-material command request keys in browsers or HTTP stage environments where `crypto.randomUUID` is unavailable, without weakening unchanged-submission retry stability.
 - Remediate the second source-review findings before promotion: canonical database lock order, retry-stable command keys, enforceable output storage policy, effective expiry handling, live allocation targets, and broader contract coverage.
 - Define ownership boundaries between physical inventory, immutable movements, lots/genealogy, and planned allocations.
@@ -43,8 +298,10 @@
 - `DB/function/111_public.equipment_material_read_models.sql`
 - `DB/test/equipment_material_contract.sql`
 - `scripts/deploy_remote.sh`
+- `scripts/test_deploy_remote_dirty_tree.sh`
 - `scripts/sql_deploy_local.sh`
 - `scripts/export_sql_deploy_commands.sh`
+- `specs/remote-sql-vue-deploy-tool.md`
 - `DB/function/44_public.product_move.sql`
 - `DB/function/48_public.product_move_rollback.sql`
 - `DB/function/67_public.inventory_lot_void.sql`
@@ -67,6 +324,7 @@
 - `beeradmin_tail/src/locales/ja.json`
 
 ## Data Model / API Changes
+- Add no tables or columns for this remediation. Extend existing blocker/error contracts with equipment lifecycle/reversal-policy failures and source-or-target allocation cancellation blockers.
 - Add one `mes.equipment_material_allocation` table for planned reservations against a lot/site/equipment/UOM balance.
 - Add no columns to `inv_movements`, `inv_movement_lines`, `inv_inventory`, `lot`, or existing MES execution tables.
 - Add versioned movement metadata and additive security-definer RPCs without changing existing public function signatures.
@@ -80,6 +338,9 @@
 - Treat elapsed active allocations as logically expired for availability, UI, and batch-deletion blockers without rewriting historical rows during reads.
 
 ## Validation Plan
+- Reproduce and reject a decrease from equipment in `cleaning` status, plus reversal into unavailable, non-tank, or exclusively reserved equipment.
+- Create an allocation sourced from a produced lot and confirm cancellation of the producing batch reports an active-allocation blocker.
+- Run a shell regression in a temporary Git repository proving untracked DB and modified Vue deploy inputs are rejected before build/SSH, while generated version-history changes are ignored.
 - Verify request-key creation with `crypto.randomUUID`, with only `crypto.getRandomValues`, and with no Web Crypto implementation; confirm equipment pages contain no direct `crypto.randomUUID()` calls.
 - Cross-check the grand design against current equipment inventory columns, movement lines, output posting, material-actual consumption, inventory read models, tank capacity data, and existing UI routes.
 - Confirm all quantity and timestamp rules follow durable domain documents.
@@ -97,6 +358,9 @@
 - Test configured equipment output rejection without a tank, non-tank/status/reservation destination blockers, capacity/content blockers, expired-allocation visibility, and archived-target rejection.
 
 ## Final Decisions
+- Equipment lifecycle policy is a database invariant, not only a selector filter. Consumption and reversal must revalidate state transactionally even when the UI hides invalid choices.
+- Batch cancellation considers an allocation related when the batch is its target or when the allocation source lot was produced by that batch.
+- Remote deployment remains commit-addressed. Dirty deploy inputs are prohibited rather than implicitly added to the commit diff; operators must commit or stash them first.
 - Generate client command keys through one compatibility helper. Prefer browser UUIDs, use random bytes when UUID convenience APIs are unavailable, and retain a non-cryptographic uniqueness fallback because request keys are idempotency identifiers rather than secrets.
 - Keep `inv_movements` / `inv_movement_lines` as the physical source of truth and `inv_inventory` as projection only.
 - Add only `mes.equipment_material_allocation` in the recommended first implementation; do not add columns to existing inventory, movement, lot, or MES execution tables.
@@ -124,6 +388,9 @@
 - Reject allocation creation against archived batches and prevent a recipe output configured for equipment storage from being downgraded to site stock during execution.
 
 ## Validation Results
+- Fixed the three latest high-severity findings. The shared decrease guard now rejects unavailable equipment; reversal blocks unavailable, non-tank, or conflicting-reservation return destinations; batch cancellation blocks active source-side and target-side allocations; and remote deploy rejects dirty DB/Vue/Edge/deploy inputs.
+- Expanded the rollback-only SQL contract with cleaning-source, source-batch cancellation, reversal lifecycle/non-tank/reservation, and normal reversal cases. Added `scripts/test_deploy_remote_dirty_tree.sh` for untracked DB, modified Vue, and generated version-history behavior; both contracts passed.
+- Final frontend `vue-tsc`, targeted ESLint, stage-mode Vite build, shell syntax, deploy dirty-tree contract, SQL contract, and `git diff --check`: passed. `shellcheck` was unavailable; the existing Vite large-chunk warning remains.
 - Replaced direct equipment-page `crypto.randomUUID()` calls with `createRequestKey()`. Runtime compatibility checks passed for native UUID, `getRandomValues`-only, and no-Web-Crypto environments; equipment pages contain no remaining direct calls.
 - Implemented one additive allocation table, internal position guards, allocation/transfer/reversal/read RPCs, process-output tank checks, process-step allocation consumption, dedicated inventory/movement pages, and development-gated navigation.
 - Added explicit `equipment_id is null` isolation to current `product_move` inventory mutations and current `移入出登録` candidate/history views; equipment movements are rejected by product rollback.

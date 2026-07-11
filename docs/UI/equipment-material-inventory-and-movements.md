@@ -59,8 +59,11 @@ The user previews before posting. Preview shows source and destination projected
 - Saving actual rows stores `allocation_id` in `snapshot_json`.
 - Backflush consumes the linked allocation and movement metadata records `allocation_effect = consume`.
 - Unallocated equipment consumption remains allowed only against unreserved available quantity.
+- Source selectors include only active equipment in `available` or `in_use` status. The server revalidates this state during save/completion so a concurrent cleaning or maintenance transition blocks consumption.
 
 Recipe and manual-step output definitions choose `Site Inventory` or `Storage Tank`. An output released as `Storage Tank` cannot be changed to site inventory during execution. Destination lists include only active tanks in `available` or `in_use` status; server checks remain authoritative.
+
+Reversal preview applies the same return-destination policy: the original source must still be an active available/in-use tank without a conflicting exclusive reservation.
 
 ## Compatibility
 

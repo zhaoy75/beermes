@@ -4,7 +4,8 @@ create or replace function public.batch_step_save_equipment_assignments(
 )
 returns jsonb
 language plpgsql
-security invoker
+security definer
+set search_path = public, mes, pg_temp
 as $$
 declare
   v_tenant uuid;
@@ -16,7 +17,7 @@ begin
     raise exception 'BSEA001: p_batch_step_id is required';
   end if;
 
-  v_tenant := public._assert_tenant();
+  v_tenant := public._assert_tenant_admin();
   v_actor_user_id := auth.uid();
   p_rows := coalesce(p_rows, '[]'::jsonb);
 
@@ -187,6 +188,38 @@ begin
     raise exception 'BSEA013: assignment id does not belong to the selected batch step';
   end if;
 
+  perform public._equipment_operation_lock(array(
+    select distinct equipment_id
+    from (
+      select equipment_id
+      from batch_step_equipment_assignment_input
+      union all
+      select assignment.equipment_id
+      from mes.batch_equipment_assignment assignment
+      where assignment.tenant_id = v_tenant
+        and assignment.batch_step_id = p_batch_step_id
+    ) locked_equipment
+    where equipment_id is not null
+  ));
+
+  if exists (
+    select 1
+    from batch_step_equipment_assignment_input input_row
+    left join public.mst_equipment equipment
+      on equipment.tenant_id = v_tenant
+     and equipment.id = input_row.equipment_id
+    where coalesce(input_row.status_text, 'assigned') in ('assigned', 'in_use')
+      and (
+        equipment.id is null
+        or equipment.record_status <> 'active'
+        or equipment.asset_lifecycle_status <> 'active'
+        or equipment.operational_condition <> 'serviceable'
+        or equipment.legacy_state_review_required
+      )
+  ) then
+    raise exception 'BSEA016: active assignments require active serviceable equipment';
+  end if;
+
   if exists (
     with normalized as (
       select
@@ -202,8 +235,8 @@ begin
     join normalized right_row
       on left_row.sort_order < right_row.sort_order
      and left_row.equipment_id = right_row.equipment_id
-    where left_row.status_text <> 'cancelled'
-      and right_row.status_text <> 'cancelled'
+    where left_row.status_text = 'in_use'
+      and right_row.status_text = 'in_use'
       and tstzrange(left_row.assigned_at, left_row.released_at, '[]')
           && tstzrange(right_row.assigned_at, right_row.released_at, '[]')
   ) then
@@ -228,7 +261,8 @@ begin
      and existing.status::text <> 'cancelled'
      and tstzrange(existing.assigned_at, coalesce(existing.released_at, 'infinity'::timestamptz), '[]')
          && tstzrange(input_row.assigned_at, input_row.released_at, '[]')
-    where input_row.status_text <> 'cancelled'
+    where input_row.status_text = 'in_use'
+      and existing.status::text = 'in_use'
   ) then
     raise exception 'BSEA015: equipment assignment overlaps with existing actual usage';
   end if;
@@ -305,4 +339,7 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_save_equipment_assignments(uuid, jsonb) is '{"version":2}';
+comment on function public.batch_step_save_equipment_assignments(uuid, jsonb) is '{"version":4}';
+
+revoke all on function public.batch_step_save_equipment_assignments(uuid, jsonb) from public, anon;
+grant execute on function public.batch_step_save_equipment_assignments(uuid, jsonb) to authenticated, service_role;

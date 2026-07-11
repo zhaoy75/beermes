@@ -197,6 +197,7 @@ import {
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
+import { createRequestKey } from '@/lib/requestKey'
 import { supabase } from '@/lib/supabase'
 import EquipmentReservationDialog from './components/EquipmentReservationDialog.vue'
 import EquipmentScheduleMultiSelectFilter from './components/EquipmentScheduleMultiSelectFilter.vue'
@@ -282,9 +283,17 @@ const modalOpen = ref(false)
 const modalMode = ref<'create' | 'edit'>('create')
 const formError = ref('')
 const reservationForm = reactive<ReservationFormState>(createEmptyReservationForm())
+const reservationRowVersion = ref(0)
+const pendingReservation = ref<ReservationRow | null>(null)
+let reservationSubmissionFingerprint = ''
+let reservationSaveRequestKey = createRequestKey()
+let reservationReserveRequestKey = createRequestKey()
+let reservationConfirmRequestKey = createRequestKey()
+const reservationCancelRequestKeys = new Map<string, string>()
+const reservationDragRequests = new Map<string, { fingerprint: string, requestKey: string }>()
 
 const reservationTypeValues = ['batch', 'maintenance', 'cip', 'manual_block'] as const
-const reservationStatusValues = ['draft', 'reserved', 'confirmed', 'in_progress', 'completed', 'cancelled'] as const
+const reservationStatusValues = ['draft', 'reserved', 'confirmed'] as const
 const assignmentCompletedStatuses = new Set(['done', 'cancelled'])
 const reservationCompletedStatuses = new Set(['completed', 'cancelled'])
 const activeReservationStatuses = new Set(['draft', 'reserved', 'confirmed', 'in_progress'])
@@ -498,6 +507,7 @@ const visibleAssignments = computed<VisibleAssignmentRow[]>(() => {
   const equipmentIds = boardEquipmentIdSet.value
 
   return preparedAssignmentRows.value.flatMap((entry) => {
+    if (!entry.isInUse) return []
     if (!equipmentIds.has(entry.row.equipment_id)) return []
     if (!filters.showCompleted && entry.isCompleted) return []
     if (!intersectsRange(entry.start, entry.end, range.start, range.end)) return []
@@ -847,6 +857,7 @@ function mapReservationRow(row: RowRecord): ReservationRow {
     note: typeof row.note === 'string' ? row.note : null,
     created_at: typeof row.created_at === 'string' ? row.created_at : null,
     updated_at: typeof row.updated_at === 'string' ? row.updated_at : null,
+    row_version: typeof row.row_version === 'number' ? row.row_version : Number(row.row_version ?? 0),
   }
 }
 
@@ -972,7 +983,7 @@ async function loadBoard(options?: { refreshReferences?: boolean }) {
     const [reservationResult, assignmentResult, legacyAssignmentResult] = await Promise.all([
       mesClient()
         .from('equipment_reservation')
-        .select('id, site_id, equipment_id, reservation_type, batch_id, batch_step_id, start_at, end_at, status, note, created_at, updated_at')
+        .select('id, site_id, equipment_id, reservation_type, batch_id, batch_step_id, start_at, end_at, status, note, created_at, updated_at, row_version')
         .in('equipment_id', equipmentIds)
         .lt('start_at', range.endIso)
         .gt('end_at', range.startIso)
@@ -1291,14 +1302,33 @@ async function handleTimelineMove(item: TimelineItem, callback: (item: TimelineI
 
   try {
     saving.value = true
-    const { error } = await mesClient()
-      .from('equipment_reservation')
-      .update({
-        start_at: start.toISOString(),
-        end_at: end.toISOString(),
-      })
-      .eq('id', currentItem._meta.reservationId)
+    const reservation = reservationRows.value.find((row) => row.id === currentItem._meta.reservationId)
+    if (!reservation) throw new Error(t('equipmentSchedule.errors.saveFailed'))
+
+    const commandPayload = {
+      reservation_id: reservation.id,
+      expected_row_version: reservation.row_version,
+      site_id: reservation.site_id,
+      equipment_id: reservation.equipment_id,
+      reservation_type: reservation.reservation_type,
+      batch_id: reservation.batch_id,
+      batch_step_id: reservation.batch_step_id,
+      start_at: start.toISOString(),
+      end_at: end.toISOString(),
+      note: reservation.note,
+    }
+    const fingerprint = JSON.stringify(commandPayload)
+    const priorRequest = reservationDragRequests.get(reservation.id)
+    const request = priorRequest?.fingerprint === fingerprint
+      ? priorRequest
+      : { fingerprint, requestKey: createRequestKey() }
+    reservationDragRequests.set(reservation.id, request)
+
+    const { error } = await supabase.rpc('equipment_reservation_save', {
+      p_doc: { ...commandPayload, request_key: request.requestKey },
+    })
     if (error) throw error
+    reservationDragRequests.delete(reservation.id)
 
     callback({
       ...item,
@@ -1446,6 +1476,32 @@ function defaultCreateWindow() {
   return { start, end }
 }
 
+type ReservationCommandResult = {
+  reservation: ReservationRow
+}
+
+function resetReservationSubmissionKeys() {
+  reservationSubmissionFingerprint = ''
+  reservationSaveRequestKey = createRequestKey()
+  reservationReserveRequestKey = createRequestKey()
+  reservationConfirmRequestKey = createRequestKey()
+}
+
+function reservationSubmissionKeys(payload: unknown) {
+  const fingerprint = JSON.stringify(payload)
+  if (fingerprint !== reservationSubmissionFingerprint) {
+    reservationSubmissionFingerprint = fingerprint
+    reservationSaveRequestKey = createRequestKey()
+    reservationReserveRequestKey = createRequestKey()
+    reservationConfirmRequestKey = createRequestKey()
+  }
+  return {
+    save: reservationSaveRequestKey,
+    reserve: reservationReserveRequestKey,
+    confirm: reservationConfirmRequestKey,
+  }
+}
+
 function openCreateModal(equipmentId: string, start: Date, end: Date) {
   modalMode.value = 'create'
   formError.value = ''
@@ -1454,6 +1510,9 @@ function openCreateModal(equipmentId: string, start: Date, end: Date) {
     start_at: formatDateTimeInput(start),
     end_at: formatDateTimeInput(end),
   })
+  reservationRowVersion.value = 0
+  pendingReservation.value = null
+  resetReservationSubmissionKeys()
   modalOpen.value = true
 }
 
@@ -1471,6 +1530,9 @@ async function openEditModal(row: ReservationRow) {
     status: row.status,
     note: row.note ?? '',
   })
+  reservationRowVersion.value = row.row_version
+  pendingReservation.value = row
+  resetReservationSubmissionKeys()
   if (reservationForm.batch_id) {
     await ensureBatchStepsLoaded(reservationForm.batch_id)
   }
@@ -1482,6 +1544,9 @@ function closeModal() {
   deleting.value = false
   formError.value = ''
   Object.assign(reservationForm, createEmptyReservationForm())
+  reservationRowVersion.value = 0
+  pendingReservation.value = null
+  resetReservationSubmissionKeys()
 }
 
 function handleReservationTypeChange() {
@@ -1517,6 +1582,18 @@ function validateReservationForm() {
       return t('equipmentSchedule.errors.batchStepMismatch')
     }
   }
+
+  if (reservationForm.id) {
+    const existing = reservationRows.value.find((row) => row.id === reservationForm.id)
+      ?? (pendingReservation.value?.id === reservationForm.id ? pendingReservation.value : null)
+    const statusRank: Record<string, number> = { draft: 0, reserved: 1, confirmed: 2 }
+    if (!existing || statusRank[existing.status] === undefined || statusRank[reservationForm.status] === undefined) {
+      return t('equipmentSchedule.errors.saveFailed')
+    }
+    if (statusRank[reservationForm.status] < statusRank[existing.status]) {
+      return `Reservation status cannot move backward from ${existing.status} to ${reservationForm.status}.`
+    }
+  }
   return validateReservationWindowChange(reservationForm.id, reservationForm.equipment_id, start, end)
 }
 
@@ -1537,6 +1614,8 @@ async function saveReservation() {
   }
 
   const payload = {
+    reservation_id: modalMode.value === 'edit' ? reservationForm.id : null,
+    expected_row_version: modalMode.value === 'edit' ? reservationRowVersion.value : null,
     site_id: equipment.site_id,
     equipment_id: equipment.id,
     reservation_type: reservationForm.reservation_type,
@@ -1544,23 +1623,57 @@ async function saveReservation() {
     batch_step_id: reservationForm.reservation_type === 'batch' ? reservationForm.batch_step_id || null : null,
     start_at: start.toISOString(),
     end_at: end.toISOString(),
-    status: reservationForm.status,
     note: reservationForm.note.trim() || null,
   }
+  const desiredStatus = reservationForm.status
+  const requestKeys = reservationSubmissionKeys({ payload, desiredStatus })
 
   try {
     saving.value = true
-    if (modalMode.value === 'edit' && reservationForm.id) {
-      const { error } = await mesClient()
-        .from('equipment_reservation')
-        .update(payload)
-        .eq('id', reservationForm.id)
-      if (error) throw error
-    } else {
-      const { error } = await mesClient()
-        .from('equipment_reservation')
-        .insert(payload)
-      if (error) throw error
+    const { data, error } = await supabase.rpc('equipment_reservation_save', {
+      p_doc: { ...payload, request_key: requestKeys.save },
+    })
+    if (error) throw error
+
+    let commandResult = data as unknown as ReservationCommandResult
+    let reservation = commandResult.reservation
+    modalMode.value = 'edit'
+    reservationForm.id = reservation.id
+    reservationRowVersion.value = reservation.row_version
+    pendingReservation.value = reservation
+
+    if (reservation.status === 'draft' && (desiredStatus === 'reserved' || desiredStatus === 'confirmed')) {
+      const reserveResult = await supabase.rpc('equipment_reservation_reserve', {
+        p_reservation_id: reservation.id,
+        p_doc: {
+          request_key: requestKeys.reserve,
+          expected_row_version: reservation.row_version,
+        },
+      })
+      if (reserveResult.error) throw reserveResult.error
+      commandResult = reserveResult.data as unknown as ReservationCommandResult
+      reservation = commandResult.reservation
+      reservationRowVersion.value = reservation.row_version
+      pendingReservation.value = reservation
+    }
+
+    if (reservation.status === 'reserved' && desiredStatus === 'confirmed') {
+      const confirmResult = await supabase.rpc('equipment_reservation_confirm', {
+        p_reservation_id: reservation.id,
+        p_doc: {
+          request_key: requestKeys.confirm,
+          expected_row_version: reservation.row_version,
+        },
+      })
+      if (confirmResult.error) throw confirmResult.error
+      commandResult = confirmResult.data as unknown as ReservationCommandResult
+      reservation = commandResult.reservation
+      reservationRowVersion.value = reservation.row_version
+      pendingReservation.value = reservation
+    }
+
+    if (reservation.status !== desiredStatus) {
+      throw new Error(`Reservation status cannot move backward from ${reservation.status} to ${desiredStatus}.`)
     }
 
     toast.success(t('common.saved'))
@@ -1588,11 +1701,18 @@ async function deleteReservation() {
 
   try {
     deleting.value = true
-    const { error } = await mesClient()
-      .from('equipment_reservation')
-      .delete()
-      .eq('id', reservationForm.id)
+    const requestKey = reservationCancelRequestKeys.get(reservationForm.id) ?? createRequestKey()
+    reservationCancelRequestKeys.set(reservationForm.id, requestKey)
+    const { error } = await supabase.rpc('equipment_reservation_cancel', {
+      p_reservation_id: reservationForm.id,
+      p_doc: {
+        request_key: requestKey,
+        expected_row_version: reservationRowVersion.value,
+        reason: 'Cancelled from the equipment schedule board.',
+      },
+    })
     if (error) throw error
+    reservationCancelRequestKeys.delete(reservationForm.id)
 
     toast.success(t('common.deleted'))
     closeModal()

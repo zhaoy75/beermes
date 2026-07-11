@@ -2586,9 +2586,12 @@ function selectedBackflushSourceSiteId(rows: ActualMaterialFormRow[] = actualMat
 
 function sourceEquipmentOptionsForActualRow(row: ActualMaterialFormRow) {
   const sourceSiteId = selectedBackflushSourceSiteId()
-  const currentEquipmentId = safeText(row.source_equipment_id)
+    ?? equipmentOptionById.value.get(safeText(row.source_equipment_id))?.site_id
   return equipmentOptions.value
-    .filter((option) => option.id === currentEquipmentId || !sourceSiteId || option.site_id === sourceSiteId)
+    .filter((option) =>
+      ['available', 'in_use'].includes(option.equipment_status ?? '')
+      && (!sourceSiteId || option.site_id === sourceSiteId),
+    )
     .sort((left, right) => left.label.localeCompare(right.label))
 }
 

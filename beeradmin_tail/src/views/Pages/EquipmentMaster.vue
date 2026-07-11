@@ -183,11 +183,11 @@
             </div>
             <div>
               <label class="block text-sm text-gray-600 mb-1">{{ t('equipment.fields.commissionedAt') }}</label>
-              <AppDateTimePicker v-model="form.commissioned_at" class="w-full h-[40px] border rounded px-3" />
+              <AppDateTimePicker v-model="form.commissioned_at" class="w-full h-[40px] border rounded px-3 bg-gray-100" disabled />
             </div>
             <div>
               <label class="block text-sm text-gray-600 mb-1">{{ t('equipment.fields.decommissionedAt') }}</label>
-              <AppDateTimePicker v-model="form.decommissioned_at" class="w-full h-[40px] border rounded px-3" />
+              <AppDateTimePicker v-model="form.decommissioned_at" class="w-full h-[40px] border rounded px-3 bg-gray-100" disabled />
               <p v-if="errors.decommissioned_at" class="text-xs text-red-600 mt-1">{{ errors.decommissioned_at }}</p>
             </div>
             <div class="md:col-span-2">
@@ -464,6 +464,7 @@ import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { normalizeDateOnly } from '@/lib/dateOnly'
+import { createRequestKey } from '@/lib/requestKey'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import { toast } from 'vue3-toastify'
@@ -482,6 +483,12 @@ type EquipmentRow = {
   decommissioned_at: string | null
   is_active: boolean
   sort_order: number
+  asset_lifecycle_status: string
+  operational_condition: string
+  record_status: string
+  row_version: number
+  calibration_status: string
+  legacy_state_review_required: boolean
 }
 
 type TankRow = {
@@ -559,6 +566,10 @@ const form = reactive({
   decommissioned_at: '',
   is_active: true,
   sort_order: 0,
+  asset_lifecycle_status: 'draft',
+  operational_condition: 'serviceable',
+  record_status: 'active',
+  row_version: 0,
 })
 
 const tankForm = reactive({
@@ -584,10 +595,13 @@ const maintenanceDialog = reactive({
   open: false,
   status: 'available',
   targetId: '' as string | null,
+  rowVersion: 0,
+  requestKey: createRequestKey(),
 })
 
 const deleteDialog = reactive({
   open: false,
+  requestKey: createRequestKey(),
 })
 
 const errors = reactive<Record<string, string>>({})
@@ -595,10 +609,8 @@ let calibrationRowSequence = 0
 
 const statusOptions = [
   { value: 'available', label: t('equipment.status.available') },
-  { value: 'in_use', label: t('equipment.status.inUse') },
   { value: 'cleaning', label: t('equipment.status.cleaning') },
   { value: 'maintenance', label: t('equipment.status.maintenance') },
-  { value: 'retired', label: t('equipment.status.retired') },
 ]
 
 const kindOptions = [
@@ -911,6 +923,10 @@ function resetForm() {
     decommissioned_at: '',
     is_active: true,
     sort_order: 0,
+    asset_lifecycle_status: 'draft',
+    operational_condition: 'serviceable',
+    record_status: 'active',
+    row_version: 0,
   })
   Object.assign(tankForm, {
     capacity_volume: '',
@@ -1032,6 +1048,10 @@ async function loadDetail(row: EquipmentRow) {
     decommissioned_at: normalizeDateOnly(row.decommissioned_at),
     is_active: row.is_active ?? true,
     sort_order: row.sort_order ?? 0,
+    asset_lifecycle_status: row.asset_lifecycle_status ?? 'draft',
+    operational_condition: row.operational_condition ?? 'serviceable',
+    record_status: row.record_status ?? 'active',
+    row_version: row.row_version ?? 0,
   })
 
   if (row.equipment_kind === 'tank') {
@@ -1083,7 +1103,7 @@ async function fetchEquipment() {
     loading.value = true
     const { data, error } = await supabase
       .from(TABLE)
-      .select('id, equipment_code, name_i18n, description, equipment_type_id, equipment_kind, site_id, equipment_status, commissioned_at, decommissioned_at, is_active, sort_order')
+      .select('id, equipment_code, name_i18n, description, equipment_type_id, equipment_kind, site_id, equipment_status, commissioned_at, decommissioned_at, is_active, sort_order, asset_lifecycle_status, operational_condition, record_status, row_version, calibration_status, legacy_state_review_required')
       .order('equipment_code', { ascending: true })
     if (error) throw error
     rows.value = (data ?? []) as EquipmentRow[]
@@ -1186,6 +1206,31 @@ function validateForm() {
   return Object.keys(errors).length === 0
 }
 
+type EquipmentCommandResult = {
+  equipment: EquipmentRow
+  tank_profile: TankRow | null
+}
+
+let masterSubmissionFingerprint = ''
+let masterSaveRequestKey = createRequestKey()
+let masterLegacyReviewRequestKey = createRequestKey()
+let masterLifecycleRequestKey = createRequestKey()
+
+function equipmentSubmissionKeys(payload: unknown) {
+  const fingerprint = JSON.stringify(payload)
+  if (fingerprint !== masterSubmissionFingerprint) {
+    masterSubmissionFingerprint = fingerprint
+    masterSaveRequestKey = createRequestKey()
+    masterLegacyReviewRequestKey = createRequestKey()
+    masterLifecycleRequestKey = createRequestKey()
+  }
+  return {
+    save: masterSaveRequestKey,
+    legacyReview: masterLegacyReviewRequestKey,
+    lifecycle: masterLifecycleRequestKey,
+  }
+}
+
 async function saveRecord() {
   if (!validateForm()) return
 
@@ -1196,58 +1241,26 @@ async function saveRecord() {
     if (form.name_en.trim()) nameI18n.en = form.name_en.trim()
     if (form.name_ja.trim()) nameI18n.ja = form.name_ja.trim()
 
-    const payload = {
-      equipment_code: form.equipment_code.trim(),
-      name_i18n: nameI18n,
-      description: form.description.trim() || null,
-      equipment_type_id: form.equipment_type_id || null,
-      equipment_kind: form.equipment_kind || null,
-      site_id: form.site_id,
-      equipment_status: form.equipment_status || 'available',
-      commissioned_at: normalizeDateOnly(form.commissioned_at) || null,
-      decommissioned_at: normalizeDateOnly(form.decommissioned_at) || null,
-      is_active: form.is_active,
-      sort_order: form.sort_order ?? 0,
-    }
+    const tankAttrDoc = isTank.value && tankForm.tank_attr_doc.trim()
+      ? parseJsonInput(tankForm.tank_attr_doc, 'tank_attr_doc')
+      : null
+    const calibrationTable = isTank.value ? buildCalibrationTablePayload() : null
+    if (errors.tank_attr_doc) throw new Error(t('equipment.errors.jsonObject'))
+    if (errors.calibration_table) throw new Error(errors.calibration_table)
 
-    let equipmentId = form.id
-
-    if (isEditing.value) {
-      const { data, error } = await supabase
-        .from(TABLE)
-        .update(payload)
-        .eq('id', form.id)
-        .select()
-        .single()
-      if (error) throw error
-      const updated = data as EquipmentRow
-      equipmentId = updated.id
-      await fetchEquipment()
-      selectedRow.value = updated
-      selectedId.value = updated.id
-    } else {
-      const { data, error } = await supabase
-        .from(TABLE)
-        .insert(payload)
-        .select()
-        .single()
-      if (error) throw error
-      const inserted = data as EquipmentRow
-      equipmentId = inserted.id
-      await fetchEquipment()
-      selectedRow.value = inserted
-      selectedId.value = inserted.id
-      form.id = inserted.id
-    }
-
-    if (isTank.value) {
-      const tankAttrDoc = tankForm.tank_attr_doc.trim() ? parseJsonInput(tankForm.tank_attr_doc, 'tank_attr_doc') : null
-      const calibrationTable = buildCalibrationTablePayload()
-      tankForm.calibration_table = calibrationTable ? JSON.stringify(calibrationTable, null, 2) : ''
-      if (errors.tank_attr_doc) throw new Error(t('equipment.errors.jsonObject'))
-      if (errors.calibration_table) throw new Error(errors.calibration_table)
-      const tankPayload = {
-        equipment_id: equipmentId,
+    const commandPayload = {
+      equipment_id: form.id || null,
+      expected_row_version: form.id ? form.row_version : null,
+      equipment: {
+        equipment_code: form.equipment_code.trim(),
+        name_i18n: nameI18n,
+        description: form.description.trim() || null,
+        equipment_type_id: form.equipment_type_id || null,
+        equipment_kind: form.equipment_kind || null,
+        site_id: form.site_id,
+        sort_order: form.sort_order ?? 0,
+      },
+      tank_profile: isTank.value ? {
         capacity_volume: parseNumber(tankForm.capacity_volume),
         volume_uom: tankForm.volume_uom || 'L',
         max_work_volume: parseNumber(tankForm.max_work_volume),
@@ -1257,18 +1270,74 @@ async function saveRecord() {
         cip_supported: tankForm.cip_supported,
         tank_attr_doc: tankAttrDoc ?? {},
         calibration_table: calibrationTable ?? {},
+      } : null,
+    }
+    const desiredActive = form.is_active
+    const keys = equipmentSubmissionKeys({ commandPayload, desiredActive })
+    const { data, error } = await supabase.rpc('equipment_master_save', {
+      p_doc: { ...commandPayload, request_key: keys.save },
+    })
+    if (error) throw error
+
+    let result = data as EquipmentCommandResult
+    let authoritative = result.equipment
+    if (desiredActive && authoritative.legacy_state_review_required) {
+      const { data: reviewPreviewData, error: reviewPreviewError } = await supabase.rpc('equipment_master_legacy_review_preview', {
+        p_equipment_id: authoritative.id,
+      })
+      if (reviewPreviewError) throw reviewPreviewError
+      const reviewPreview = reviewPreviewData as {
+        can_resolve?: boolean
+        preview_hash?: string
+        review_required?: boolean
       }
-      const { error: tankError } = await supabase
-        .from(TANK_TABLE)
-        .upsert(tankPayload, { onConflict: 'equipment_id' })
-      if (tankError) throw tankError
-      hasTankProfile.value = true
-    } else if (hasTankProfile.value && equipmentId) {
-      const { error: tankDeleteError } = await supabase.from(TANK_TABLE).delete().eq('equipment_id', equipmentId)
-      if (tankDeleteError) throw tankDeleteError
-      hasTankProfile.value = false
+      if (!reviewPreview.review_required) {
+        await fetchEquipment()
+        const current = rows.value.find((row) => row.id === authoritative.id)
+        if (!current) throw new Error(t('equipment.errors.loadFailed'))
+        authoritative = current
+      } else if (!reviewPreview.can_resolve || !reviewPreview.preview_hash) {
+        throw new Error('Legacy equipment state has operational blockers and cannot be activated.')
+      } else {
+        const { data: reviewData, error: reviewError } = await supabase.rpc('equipment_master_legacy_review_resolve', {
+          p_equipment_id: authoritative.id,
+          p_doc: {
+            request_key: keys.legacyReview,
+            expected_row_version: authoritative.row_version,
+            expected_preview_hash: reviewPreview.preview_hash,
+            target_lifecycle: 'decommissioned',
+            target_condition: 'serviceable',
+            reason: 'legacy inactive state reviewed during explicit activation',
+          },
+        })
+        if (reviewError) throw reviewError
+        result = reviewData as EquipmentCommandResult
+        authoritative = result.equipment
+      }
+    }
+    const lifecycleActive = authoritative.asset_lifecycle_status === 'active'
+    if (desiredActive !== lifecycleActive) {
+      const action = desiredActive ? 'activate' : 'decommission'
+      const { data: lifecycleData, error: lifecycleError } = await supabase.rpc('equipment_master_transition_lifecycle', {
+        p_equipment_id: authoritative.id,
+        p_doc: {
+          request_key: keys.lifecycle,
+          expected_row_version: authoritative.row_version,
+          action,
+          reason: desiredActive ? 'activated from equipment master' : 'decommissioned from equipment master',
+        },
+      })
+      if (lifecycleError) throw lifecycleError
+      result = lifecycleData as EquipmentCommandResult
+      authoritative = result.equipment
     }
 
+    masterSubmissionFingerprint = ''
+    await fetchEquipment()
+    const refreshed = rows.value.find((row) => row.id === authoritative.id) ?? authoritative
+    selectedId.value = refreshed.id
+    selectedRow.value = refreshed
+    await loadDetail(refreshed)
     toast.success(t('common.saved'))
   } catch (err) {
     console.error(err)
@@ -1283,6 +1352,8 @@ function openMaintenance(row: EquipmentRow | null) {
   maintenanceDialog.open = true
   maintenanceDialog.status = row.equipment_status
   maintenanceDialog.targetId = row.id
+  maintenanceDialog.rowVersion = row.row_version
+  maintenanceDialog.requestKey = createRequestKey()
 }
 
 function closeMaintenance() {
@@ -1293,14 +1364,26 @@ function closeMaintenance() {
 async function saveMaintenance() {
   if (!maintenanceDialog.targetId) return
   try {
-    const { error } = await supabase
-      .from(TABLE)
-      .update({ equipment_status: maintenanceDialog.status })
-      .eq('id', maintenanceDialog.targetId)
+    const condition = maintenanceDialog.status === 'cleaning'
+      ? 'cleaning'
+      : maintenanceDialog.status === 'maintenance'
+        ? 'maintenance'
+        : 'serviceable'
+    const { error } = await supabase.rpc('equipment_master_change_condition', {
+      p_equipment_id: maintenanceDialog.targetId,
+      p_doc: {
+        request_key: maintenanceDialog.requestKey,
+        expected_row_version: maintenanceDialog.rowVersion,
+        operational_condition: condition,
+        reason: 'condition changed from equipment master',
+      },
+    })
     if (error) throw error
     await fetchEquipment()
-    if (selectedRow.value && selectedRow.value.id === maintenanceDialog.targetId) {
-      form.equipment_status = maintenanceDialog.status
+    const refreshed = rows.value.find((row) => row.id === maintenanceDialog.targetId)
+    if (refreshed) {
+      selectedRow.value = refreshed
+      await loadDetail(refreshed)
     }
     toast.success(t('common.saved'))
     closeMaintenance()
@@ -1313,12 +1396,27 @@ async function saveMaintenance() {
 function confirmDelete() {
   if (!selectedRow.value) return
   deleteDialog.open = true
+  deleteDialog.requestKey = createRequestKey()
 }
 
 async function deleteSelected() {
   if (!selectedRow.value) return
   try {
-    const { error } = await supabase.from(TABLE).update({ is_active: false }).eq('id', selectedRow.value.id)
+    const target = selectedRow.value
+    const { data: previewData, error: previewError } = await supabase.rpc('equipment_master_archive_preview', {
+      p_equipment_id: target.id,
+    })
+    if (previewError) throw previewError
+    const preview = previewData as { can_archive?: boolean, blockers?: Record<string, number> }
+    if (!preview.can_archive) throw new Error(JSON.stringify(preview.blockers ?? {}))
+    const { error } = await supabase.rpc('equipment_master_archive', {
+      p_equipment_id: target.id,
+      p_doc: {
+        request_key: deleteDialog.requestKey,
+        expected_row_version: target.row_version,
+        reason: 'archived from equipment master',
+      },
+    })
     if (error) throw error
     toast.success(t('common.saved'))
     deleteDialog.open = false

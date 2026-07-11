@@ -517,12 +517,22 @@ CREATE TABLE IF NOT EXISTS mes.equipment_reservation (
   exclusive_use boolean NOT NULL DEFAULT true,
   note text NULL,
   meta_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  row_version bigint NOT NULL DEFAULT 1,
+  cancelled_at timestamptz NULL,
+  cancelled_by uuid NULL,
+  cancel_reason text NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid NULL,
   updated_at timestamptz NOT NULL DEFAULT now(),
   updated_by uuid NULL,
   CONSTRAINT equipment_reservation_time_range_ck CHECK (start_at < end_at),
   CONSTRAINT equipment_reservation_priority_ck CHECK (priority >= 0),
+  CONSTRAINT equipment_reservation_row_version_ck CHECK (row_version > 0),
+  CONSTRAINT equipment_reservation_cancel_fields_ck CHECK (
+    (status <> 'cancelled' AND cancelled_at IS NULL AND cancelled_by IS NULL AND cancel_reason IS NULL)
+    OR
+    (status = 'cancelled' AND cancelled_at IS NOT NULL AND cancel_reason IS NOT NULL)
+  ),
   CONSTRAINT equipment_reservation_meta_json_object_ck CHECK (jsonb_typeof(meta_json) = 'object'),
   CONSTRAINT equipment_reservation_step_requires_batch_ck CHECK (
     batch_step_id IS NULL
@@ -537,6 +547,29 @@ CREATE TABLE IF NOT EXISTS mes.equipment_reservation (
     OR (source_type IS NOT NULL AND source_id IS NOT NULL)
   )
 );
+
+ALTER TABLE mes.equipment_reservation
+  ADD COLUMN IF NOT EXISTS row_version bigint NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS cancelled_at timestamptz NULL,
+  ADD COLUMN IF NOT EXISTS cancelled_by uuid NULL,
+  ADD COLUMN IF NOT EXISTS cancel_reason text NULL;
+
+UPDATE mes.equipment_reservation
+SET cancelled_at = coalesce(cancelled_at, updated_at, created_at),
+    cancelled_by = coalesce(cancelled_by, updated_by),
+    cancel_reason = coalesce(nullif(btrim(cancel_reason), ''), 'legacy_cancelled')
+WHERE status = 'cancelled'
+  AND (cancelled_at IS NULL OR cancel_reason IS NULL);
+
+ALTER TABLE mes.equipment_reservation
+  DROP CONSTRAINT IF EXISTS equipment_reservation_row_version_ck,
+  ADD CONSTRAINT equipment_reservation_row_version_ck CHECK (row_version > 0),
+  DROP CONSTRAINT IF EXISTS equipment_reservation_cancel_fields_ck,
+  ADD CONSTRAINT equipment_reservation_cancel_fields_ck CHECK (
+    (status <> 'cancelled' AND cancelled_at IS NULL AND cancelled_by IS NULL AND cancel_reason IS NULL)
+    OR
+    (status = 'cancelled' AND cancelled_at IS NOT NULL AND cancel_reason IS NOT NULL)
+  );
 
 DO $$
 BEGIN
@@ -1065,6 +1098,50 @@ BEFORE UPDATE ON mes.equipment_reservation
 FOR EACH ROW
 EXECUTE FUNCTION mes.trg_set_updated_at();
 
+CREATE OR REPLACE FUNCTION mes.trg_equipment_reservation_sync_cancellation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.status = 'cancelled' AND NEW.status <> 'cancelled' THEN
+    RAISE EXCEPTION 'EOR001: cancelled reservation cannot be reactivated';
+  END IF;
+
+  IF NEW.status = 'cancelled' THEN
+    NEW.cancelled_at := coalesce(NEW.cancelled_at, now());
+    NEW.cancelled_by := coalesce(NEW.cancelled_by, auth.uid());
+    NEW.cancel_reason := coalesce(nullif(btrim(NEW.cancel_reason), ''), 'legacy_direct_cancel');
+  ELSE
+    NEW.cancelled_at := NULL;
+    NEW.cancelled_by := NULL;
+    NEW.cancel_reason := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_equipment_reservation_05_sync_cancellation ON mes.equipment_reservation;
+CREATE TRIGGER trg_equipment_reservation_05_sync_cancellation
+BEFORE INSERT OR UPDATE OF status, cancelled_at, cancelled_by, cancel_reason ON mes.equipment_reservation
+FOR EACH ROW
+EXECUTE FUNCTION mes.trg_equipment_reservation_sync_cancellation();
+
+CREATE OR REPLACE FUNCTION mes.trg_equipment_reservation_bump_version()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.row_version := OLD.row_version + 1;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_equipment_reservation_bump_version ON mes.equipment_reservation;
+CREATE TRIGGER trg_equipment_reservation_bump_version
+BEFORE UPDATE ON mes.equipment_reservation
+FOR EACH ROW
+EXECUTE FUNCTION mes.trg_equipment_reservation_bump_version();
+
 DROP TRIGGER IF EXISTS trg_equipment_reservation_prepare ON mes.equipment_reservation;
 CREATE TRIGGER trg_equipment_reservation_prepare
 BEFORE INSERT OR UPDATE OF tenant_id, site_id, equipment_id ON mes.equipment_reservation
@@ -1169,3 +1246,23 @@ GRANT ALL ON ALL TABLES IN SCHEMA mes TO postgres;
 GRANT ALL ON ALL TABLES IN SCHEMA mes TO anon;
 GRANT ALL ON ALL TABLES IN SCHEMA mes TO authenticated;
 GRANT ALL ON ALL TABLES IN SCHEMA mes TO service_role;
+
+-- Reservation mutations are command-only after the Phase 1A caller cutover.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON mes.equipment_reservation FROM anon, authenticated;
+GRANT SELECT ON mes.equipment_reservation TO authenticated;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON mes.batch_equipment_assignment FROM anon, authenticated;
+GRANT SELECT ON mes.batch_equipment_assignment TO authenticated;
+
+DO $$
+BEGIN
+  IF to_regclass('mes.equipment_state_event') IS NOT NULL THEN
+    REVOKE ALL ON mes.equipment_state_event FROM anon, authenticated;
+    GRANT SELECT ON mes.equipment_state_event TO authenticated;
+  END IF;
+  IF to_regclass('mes.equipment_location_history') IS NOT NULL THEN
+    REVOKE ALL ON mes.equipment_location_history FROM anon, authenticated;
+    GRANT SELECT ON mes.equipment_location_history TO authenticated;
+  END IF;
+END $$;

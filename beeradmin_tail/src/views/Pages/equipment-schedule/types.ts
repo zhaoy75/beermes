@@ -42,6 +42,7 @@ export interface ReservationRow {
   note: string | null
   created_at: string | null
   updated_at: string | null
+  row_version: number
 }
 
 export interface AssignmentRow {

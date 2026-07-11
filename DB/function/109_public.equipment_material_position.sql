@@ -1,4 +1,4 @@
-create or replace function public._equipment_material_position_lock(
+create or replace function public._equipment_material_position_lock_only(
   p_tenant_id uuid,
   p_lot_id uuid,
   p_site_id uuid,
@@ -19,13 +19,56 @@ begin
     raise exception 'EMP001: complete equipment position is required';
   end if;
 
+  perform public._equipment_operation_lock(array[p_equipment_id]);
+  perform 1
+  from public.mst_equipment equipment
+  where equipment.tenant_id = p_tenant_id
+    and equipment.id = p_equipment_id
+    and equipment.site_id = p_site_id;
+  if not found then
+    raise exception 'EMP015: equipment position does not belong to the requested tenant and site';
+  end if;
+
   perform pg_advisory_xact_lock(
     hashtext(p_tenant_id::text || ':' || p_lot_id::text),
     hashtext(p_site_id::text || ':' || p_equipment_id::text || ':' || p_uom_id::text)
   );
 end;
 $$;
-comment on function public._equipment_material_position_lock(uuid, uuid, uuid, uuid, uuid) is '{"version":1}';
+comment on function public._equipment_material_position_lock_only(uuid, uuid, uuid, uuid, uuid) is '{"version":1}';
+
+create or replace function public._equipment_material_position_lock(
+  p_tenant_id uuid,
+  p_lot_id uuid,
+  p_site_id uuid,
+  p_equipment_id uuid,
+  p_uom_id uuid
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, mes, pg_temp
+as $$
+begin
+  perform public._equipment_material_position_lock_only(
+    p_tenant_id, p_lot_id, p_site_id, p_equipment_id, p_uom_id
+  );
+
+  perform 1
+  from public.mst_equipment equipment
+  where equipment.tenant_id = p_tenant_id
+    and equipment.id = p_equipment_id
+    and equipment.site_id = p_site_id
+    and equipment.record_status = 'active'
+    and equipment.asset_lifecycle_status = 'active'
+    and equipment.operational_condition = 'serviceable'
+    and not equipment.legacy_state_review_required;
+  if not found then
+    raise exception 'EMP014: equipment position is not active and serviceable';
+  end if;
+end;
+$$;
+comment on function public._equipment_material_position_lock(uuid, uuid, uuid, uuid, uuid) is '{"version":3}';
 
 create or replace function public._equipment_material_position_availability(
   p_tenant_id uuid,
@@ -159,6 +202,18 @@ begin
     raise exception 'EMP002: decrease quantity must be greater than zero';
   end if;
 
+  perform 1
+  from public.mst_equipment equipment
+  where equipment.tenant_id = p_tenant_id
+    and equipment.id = p_equipment_id
+    and equipment.site_id = p_site_id
+    and equipment.is_active = true
+    and equipment.equipment_status in ('available', 'in_use')
+  for share;
+  if not found then
+    raise exception 'EMP013: source equipment must be active and available or in use at the source site';
+  end if;
+
   perform public._equipment_material_position_lock(
     p_tenant_id,
     p_lot_id,
@@ -265,7 +320,7 @@ begin
   );
 end;
 $$;
-comment on function public._assert_equipment_material_decrease(uuid, uuid, uuid, uuid, uuid, numeric, uuid, uuid, uuid, uuid) is '{"version":1}';
+comment on function public._assert_equipment_material_decrease(uuid, uuid, uuid, uuid, uuid, numeric, uuid, uuid, uuid, uuid) is '{"version":2}';
 
 create or replace function public._equipment_material_allocation_refresh_status(
   p_tenant_id uuid,
@@ -344,12 +399,14 @@ as $$
 $$;
 comment on function public._equipment_material_uom_to_ml(uuid) is '{"version":1}';
 
+revoke execute on function public._equipment_material_position_lock_only(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public._equipment_material_position_lock(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public._equipment_material_position_availability(uuid, uuid, uuid, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public._assert_equipment_material_decrease(uuid, uuid, uuid, uuid, uuid, numeric, uuid, uuid, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public._equipment_material_allocation_refresh_status(uuid, uuid) from public, anon, authenticated;
 revoke execute on function public._equipment_material_uom_to_ml(uuid) from public, anon, authenticated;
 
+grant execute on function public._equipment_material_position_lock_only(uuid, uuid, uuid, uuid, uuid) to service_role;
 grant execute on function public._equipment_material_position_lock(uuid, uuid, uuid, uuid, uuid) to service_role;
 grant execute on function public._equipment_material_position_availability(uuid, uuid, uuid, uuid, uuid) to service_role;
 grant execute on function public._assert_equipment_material_decrease(uuid, uuid, uuid, uuid, uuid, numeric, uuid, uuid, uuid, uuid) to service_role;

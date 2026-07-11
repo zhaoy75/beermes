@@ -254,6 +254,7 @@ begin
         e.id is null
         or e.site_id is null
         or coalesce(e.is_active, true) <> true
+        or coalesce(e.equipment_status::text, '') not in ('available', 'in_use')
       )
   ) then
     raise exception 'BSSMA025: source equipment is invalid or does not belong to the batch source site';
@@ -307,6 +308,7 @@ begin
         e.id is null
         or e.site_id is distinct from v_source_site_id
         or coalesce(e.is_active, true) <> true
+        or coalesce(e.equipment_status::text, '') not in ('available', 'in_use')
       )
   ) then
     raise exception 'BSSMA025: source equipment is invalid or does not belong to the batch source site';
@@ -593,4 +595,4 @@ end;
 $$;
 revoke execute on function public.batch_step_save_material_actuals(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_material_actuals(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":7}';
+comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":8}';

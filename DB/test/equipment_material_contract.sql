@@ -14,6 +14,7 @@ begin;
 \ir ../function/109_public.equipment_material_position.sql
 \ir ../function/110_public.equipment_material_commands.sql
 \ir ../function/111_public.equipment_material_read_models.sql
+\ir ../function/112_public.equipment_operations_foundation.sql
 
 do $$
 declare
@@ -41,22 +42,29 @@ begin
 
   select pg_get_functiondef('public._equipment_material_transfer_plan(uuid,jsonb,boolean)'::regprocedure)
     into v_definition;
-  if position('perform public._lock_lots' in lower(v_definition)) = 0
+  if position('perform public._equipment_operation_lock' in lower(v_definition)) = 0
+     or position('perform public._equipment_operation_lock' in lower(v_definition)) > position('perform public._lock_lots' in lower(v_definition))
+     or position('perform public._lock_lots' in lower(v_definition)) = 0
      or position('perform public._lock_lots' in lower(v_definition)) > position('perform public._equipment_material_position_lock' in lower(v_definition)) then
     raise exception 'transfer lock-order contract failed';
   end if;
 
   select pg_get_functiondef('public.equipment_material_allocation_release(uuid,jsonb)'::regprocedure)
     into v_definition;
-  if position('perform public._lock_lots' in lower(v_definition)) = 0
-     or position('perform public._lock_lots' in lower(v_definition)) > position('perform public._equipment_material_position_lock' in lower(v_definition))
-     or position('perform public._equipment_material_position_lock' in lower(v_definition)) > position('for update' in lower(v_definition)) then
+  if position('perform public._equipment_operation_lock' in lower(v_definition)) = 0
+     or position('perform public._equipment_operation_lock' in lower(v_definition)) > position('perform public._lock_lots' in lower(v_definition))
+     or position('perform public._lock_lots' in lower(v_definition)) = 0
+     or position('perform public._lock_lots' in lower(v_definition)) > position('perform public._equipment_material_position_lock_only' in lower(v_definition))
+     or position('perform public._equipment_material_position_lock_only' in lower(v_definition)) > position('for update' in lower(v_definition))
+     or obj_description('public.equipment_material_allocation_release(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":4}' then
     raise exception 'allocation release lock-order contract failed';
   end if;
 
   select pg_get_functiondef('public.equipment_material_movement_reverse(uuid,jsonb)'::regprocedure)
     into v_definition;
-  if position('perform public._lock_lots' in lower(v_definition)) = 0
+  if position('perform public._equipment_operation_lock' in lower(v_definition)) = 0
+     or position('perform public._equipment_operation_lock' in lower(v_definition)) > position('perform public._lock_lots' in lower(v_definition))
+     or position('perform public._lock_lots' in lower(v_definition)) = 0
      or position('perform public._lock_lots' in lower(v_definition)) > position('perform public._equipment_material_position_lock' in lower(v_definition)) then
     raise exception 'reversal lock-order contract failed';
   end if;
@@ -84,6 +92,21 @@ begin
   if position('EMT019' in v_definition) = 0
      or position('EMT020' in v_definition) = 0 then
     raise exception 'tank type/reservation transfer policy contract failed';
+  end if;
+
+  select pg_get_functiondef('public._assert_equipment_material_decrease(uuid,uuid,uuid,uuid,uuid,numeric,uuid,uuid,uuid,uuid)'::regprocedure)
+    into v_definition;
+  if position('EMP013:' in v_definition) = 0
+     or position('equipment_status' in v_definition) = 0 then
+    raise exception 'source equipment lifecycle guard contract failed';
+  end if;
+
+  select pg_get_functiondef('public.equipment_material_movement_reverse(uuid,jsonb)'::regprocedure)
+    into v_definition;
+  if position('EMR013' in v_definition) = 0
+     or position('EMR014' in v_definition) = 0
+     or position('EMR015' in v_definition) = 0 then
+    raise exception 'reversal return equipment policy contract failed';
   end if;
 end;
 $$;
@@ -115,11 +138,25 @@ begin
     inventory.equipment_id as source_equipment_id,
     inventory.uom_id,
     inventory.qty,
+    source_lot.batch_id as source_batch_id,
+    source_equipment.equipment_status as source_equipment_status,
     target_step.batch_id as target_batch_id,
     target_step.id as target_step_id,
     destination.id as destination_equipment_id
     into v_fixture
   from public.inv_inventory inventory
+  join public.lot source_lot
+    on source_lot.tenant_id = inventory.tenant_id
+   and source_lot.id = inventory.lot_id
+   and source_lot.batch_id is not null
+  join public.mst_equipment source_equipment
+    on source_equipment.tenant_id = inventory.tenant_id
+   and source_equipment.id = inventory.equipment_id
+   and source_equipment.site_id = inventory.site_id
+   and source_equipment.is_active = true
+   and source_equipment.equipment_status in ('available', 'in_use')
+  join public.mst_equipment_tank source_tank
+    on source_tank.equipment_id = source_equipment.id
   join public.tenant_members member
     on member.tenant_id = inventory.tenant_id
    and member.role::text in ('owner', 'admin')
@@ -130,6 +167,7 @@ begin
       on target_batch.tenant_id = step.tenant_id
      and target_batch.id = step.batch_id
      and target_batch.archived_at is null
+     and target_batch.id <> source_lot.batch_id
     where step.tenant_id = inventory.tenant_id
     order by step.step_no, step.id
     limit 1
@@ -157,6 +195,16 @@ begin
   ) destination on true
   where inventory.equipment_id is not null
     and inventory.qty >= 2
+    and not exists (
+      select 1
+      from mes.equipment_reservation reservation
+      where reservation.tenant_id = inventory.tenant_id
+        and reservation.equipment_id = inventory.equipment_id
+        and reservation.exclusive_use = true
+        and reservation.status in ('reserved', 'confirmed', 'in_progress')
+        and reservation.start_at <= now()
+        and reservation.end_at > now()
+    )
   order by inventory.qty desc
   limit 1;
 
@@ -207,6 +255,44 @@ begin
   if coalesce((v_allocation_result ->> 'reused_existing_request')::boolean, false) <> true then
     raise exception 'allocation idempotency contract failed';
   end if;
+
+  v_batch_delete_plan := public._batch_delete_rollback_plan(v_fixture.source_batch_id);
+  if not exists (
+    select 1
+    from jsonb_array_elements(coalesce(v_batch_delete_plan -> 'blockers', '[]'::jsonb)) blocker(value)
+    where blocker.value ->> 'reason' = 'active_equipment_material_allocations'
+  ) then
+    raise exception 'source allocation batch-delete blocker contract failed';
+  end if;
+
+  update public.mst_equipment
+     set equipment_status = 'cleaning'
+   where tenant_id = v_fixture.tenant_id
+     and id = v_fixture.source_equipment_id;
+  begin
+    perform public._assert_equipment_material_decrease(
+      v_fixture.tenant_id,
+      v_fixture.lot_id,
+      v_fixture.site_id,
+      v_fixture.source_equipment_id,
+      v_fixture.uom_id,
+      0.1,
+      null,
+      null,
+      null,
+      null
+    );
+    raise exception 'cleaning source equipment was accepted';
+  exception
+    when others then
+      if position('EMP013:' in sqlerrm) = 0 then
+        raise;
+      end if;
+  end;
+  update public.mst_equipment
+     set equipment_status = v_fixture.source_equipment_status
+   where tenant_id = v_fixture.tenant_id
+     and id = v_fixture.source_equipment_id;
 
   begin
     update public.mes_batches
@@ -334,6 +420,61 @@ begin
   if coalesce((v_transfer_result ->> 'reused_existing_request')::boolean, false) <> true then
     raise exception 'transfer idempotency contract failed';
   end if;
+
+  update public.mst_equipment
+     set equipment_status = 'cleaning'
+   where tenant_id = v_fixture.tenant_id
+     and id = v_fixture.source_equipment_id;
+  v_blocked_preview := public.equipment_material_movement_reverse(v_transfer_id, '{}'::jsonb);
+  if not exists (
+    select 1
+    from jsonb_array_elements(coalesce(v_blocked_preview -> 'blockers', '[]'::jsonb)) blocker(value)
+    where blocker.value ->> 'code' = 'EMR013'
+  ) then
+    raise exception 'reversal equipment status blocker contract failed: %', v_blocked_preview;
+  end if;
+  update public.mst_equipment
+     set equipment_status = v_fixture.source_equipment_status
+   where tenant_id = v_fixture.tenant_id
+     and id = v_fixture.source_equipment_id;
+
+  begin
+    delete from public.mst_equipment_tank
+    where equipment_id = v_fixture.source_equipment_id;
+    v_blocked_preview := public.equipment_material_movement_reverse(v_transfer_id, '{}'::jsonb);
+    if not exists (
+      select 1
+      from jsonb_array_elements(coalesce(v_blocked_preview -> 'blockers', '[]'::jsonb)) blocker(value)
+      where blocker.value ->> 'code' = 'EMR014'
+    ) then
+      raise exception 'reversal non-tank blocker contract failed: %', v_blocked_preview;
+    end if;
+    raise exception 'rollback non-tank contract fixture';
+  exception
+    when others then
+      if sqlerrm <> 'rollback non-tank contract fixture' then
+        raise;
+      end if;
+  end;
+
+  insert into mes.equipment_reservation (
+    tenant_id, site_id, equipment_id, reservation_type,
+    start_at, end_at, status, exclusive_use, note
+  ) values (
+    v_fixture.tenant_id, v_fixture.site_id, v_fixture.source_equipment_id, 'maintenance',
+    now() - interval '1 hour', now() + interval '1 hour', 'reserved', true,
+    'rollback-only reversal contract test'
+  )
+  returning id into v_reservation_id;
+  v_blocked_preview := public.equipment_material_movement_reverse(v_transfer_id, '{}'::jsonb);
+  if not exists (
+    select 1
+    from jsonb_array_elements(coalesce(v_blocked_preview -> 'blockers', '[]'::jsonb)) blocker(value)
+    where blocker.value ->> 'code' = 'EMR015'
+  ) then
+    raise exception 'reversal reservation blocker contract failed: %', v_blocked_preview;
+  end if;
+  delete from mes.equipment_reservation where id = v_reservation_id;
 
   v_reverse_preview := public.equipment_material_movement_reverse(v_transfer_id, '{}'::jsonb);
   if coalesce((v_reverse_preview ->> 'can_reverse')::boolean, false) <> true then

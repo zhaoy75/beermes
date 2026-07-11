@@ -124,6 +124,7 @@ begin
   end if;
 
   if p_lock then
+    perform public._equipment_operation_lock(array[v_source_equipment_id, v_destination_equipment_id]);
     perform public._lock_lots(array[v_lot_id]);
 
     if v_destination_equipment_id is not null
@@ -325,7 +326,7 @@ begin
   );
 end;
 $$;
-comment on function public._equipment_material_transfer_plan(uuid, jsonb, boolean) is '{"version":2}';
+comment on function public._equipment_material_transfer_plan(uuid, jsonb, boolean) is '{"version":3}';
 
 create or replace function public.equipment_material_allocation_save(p_doc jsonb)
 returns jsonb
@@ -480,6 +481,7 @@ begin
     raise exception 'EMA011: cross-batch allocation target must differ from the producing batch';
   end if;
 
+  perform public._equipment_operation_lock(array[v_equipment_id]);
   perform public._lock_lots(array[v_lot_id]);
   perform public._equipment_material_position_lock(v_tenant, v_lot_id, v_site_id, v_equipment_id, v_uom_id);
   v_availability := public._equipment_material_position_availability(
@@ -547,7 +549,7 @@ exception
     raise;
 end;
 $$;
-comment on function public.equipment_material_allocation_save(jsonb) is '{"version":2}';
+comment on function public.equipment_material_allocation_save(jsonb) is '{"version":3}';
 
 create or replace function public.equipment_material_allocation_release(
   p_allocation_id uuid,
@@ -607,8 +609,9 @@ begin
     raise exception 'EMA016: allocation not found';
   end if;
 
+  perform public._equipment_operation_lock(array[v_allocation.source_equipment_id]);
   perform public._lock_lots(array[v_allocation.source_lot_id]);
-  perform public._equipment_material_position_lock(
+  perform public._equipment_material_position_lock_only(
     v_tenant,
     v_allocation.source_lot_id,
     v_allocation.source_site_id,
@@ -667,7 +670,7 @@ exception
     raise exception 'EMA018: request key was already used with a different allocation release payload';
 end;
 $$;
-comment on function public.equipment_material_allocation_release(uuid, jsonb) is '{"version":2}';
+comment on function public.equipment_material_allocation_release(uuid, jsonb) is '{"version":4}';
 
 create or replace function public.equipment_material_transfer_preview(p_doc jsonb)
 returns jsonb
@@ -850,7 +853,7 @@ exception
     raise;
 end;
 $$;
-comment on function public.equipment_material_transfer_post(jsonb) is '{"version":2}';
+comment on function public.equipment_material_transfer_post(jsonb) is '{"version":3}';
 
 create or replace function public.equipment_material_movement_reverse(
   p_movement_id uuid,
@@ -951,6 +954,7 @@ begin
     raise exception 'EMR003: target movement is already reversed';
   end if;
 
+  perform public._equipment_operation_lock(array[v_target.src_equipment_id, v_target.dst_equipment_id]);
   perform public._lock_lots(array[v_target.lot_id]);
 
   if v_target.dst_equipment_id is not null then
@@ -987,6 +991,21 @@ begin
       hashtext(v_tenant::text),
       hashtext('equipment-capacity:' || v_target.src_equipment_id::text)
     );
+
+    perform 1
+    from public.mst_equipment equipment
+    where equipment.tenant_id = v_tenant
+      and equipment.id = v_target.src_equipment_id
+      and equipment.site_id = v_target.src_site_id
+      and equipment.is_active = true
+      and equipment.equipment_status in ('available', 'in_use')
+    for share;
+    if not found then
+      v_blockers := v_blockers || jsonb_build_array(jsonb_build_object(
+        'code', 'EMR013',
+        'message', 'original source equipment is not active and available or in use'
+      ));
+    end if;
 
     if exists (
       select 1
@@ -1033,7 +1052,12 @@ begin
     from public.mst_equipment_tank tank
     where tank.equipment_id = v_target.src_equipment_id;
 
-    if found then
+    if not found then
+      v_blockers := v_blockers || jsonb_build_array(jsonb_build_object(
+        'code', 'EMR014',
+        'message', 'original source equipment is no longer configured as a tank'
+      ));
+    else
       select public._equipment_material_uom_to_ml(uom.id)
         into v_return_capacity_factor
       from public.mst_uom uom
@@ -1055,6 +1079,23 @@ begin
           'message', 'reversal would exceed the original source tank working capacity'
         ));
       end if;
+    end if;
+
+    if exists (
+      select 1
+      from mes.equipment_reservation reservation
+      where reservation.tenant_id = v_tenant
+        and reservation.equipment_id = v_target.src_equipment_id
+        and reservation.exclusive_use = true
+        and reservation.status in ('reserved', 'confirmed', 'in_progress')
+        and reservation.start_at <= now()
+        and reservation.end_at > now()
+        and reservation.batch_id is distinct from v_target.batch_id
+    ) then
+      v_blockers := v_blockers || jsonb_build_array(jsonb_build_object(
+        'code', 'EMR015',
+        'message', 'original source tank has a conflicting exclusive reservation'
+      ));
     end if;
   end if;
 
@@ -1161,7 +1202,7 @@ begin
   );
 end;
 $$;
-comment on function public.equipment_material_movement_reverse(uuid, jsonb) is '{"version":2}';
+comment on function public.equipment_material_movement_reverse(uuid, jsonb) is '{"version":4}';
 
 revoke execute on function public._equipment_material_transfer_plan(uuid, jsonb, boolean) from public, anon, authenticated;
 grant execute on function public._equipment_material_transfer_plan(uuid, jsonb, boolean) to service_role;

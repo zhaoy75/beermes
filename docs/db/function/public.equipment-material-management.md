@@ -12,7 +12,8 @@ Physical quantity remains owned by posted `inv_movements` and `inv_movement_line
 
 ## Internal Functions
 
-- `_equipment_material_position_lock(uuid, uuid, uuid, uuid, uuid)`
+- `_equipment_material_position_lock_only(uuid, uuid, uuid, uuid, uuid)` serializes a position without imposing movement eligibility; terminal allocation cleanup uses this helper.
+- `_equipment_material_position_lock(uuid, uuid, uuid, uuid, uuid)` adds the active/serviceable eligibility required for normal material movement.
 - `_equipment_material_position_availability(uuid, uuid, uuid, uuid, uuid)`
 - `_assert_equipment_material_decrease(uuid, uuid, uuid, uuid, uuid, numeric, uuid, uuid, uuid, uuid)`
 - `_equipment_material_transfer_plan(uuid, jsonb, boolean)`
@@ -71,7 +72,9 @@ Equipment destinations must be active tanks. Preview blocks non-tank equipment, 
 
 `equipment_material_allocation_save` accepts `next_step` or `cross_batch`. It validates tenant relationships, locks the source position, and rejects quantity above unreserved availability. Repeating the same request returns the existing allocation only when the normalized payload hash matches.
 
-The target batch must be live (`archived_at is null`). Database commands use the canonical lock hierarchy `lot -> equipment position -> allocation row` so allocation, transfer, reversal, and backflush commands do not acquire shared locks in opposite orders.
+The target batch must be live (`archived_at is null`). Commands first acquire the shared equipment-operation row lock in stable equipment-ID order, then preserve the material hierarchy `lot -> equipment position -> allocation row`. Allocation, transfer, reversal, output, and assignment writers therefore serialize with lifecycle/condition commands before final state validation.
+
+Every equipment-stock decrease locks and revalidates the source equipment. The source must remain active, belong to the requested site, and have status `available` or `in_use`; cleaning, maintenance, retired, or inactive equipment cannot be consumed even when a stale UI selection remains.
 
 `equipment_material_allocation_release` changes only an active allocation to `released` or `cancelled`. Terminal allocations never reactivate. Release request keys are tenant-wide and a retry is accepted only for the same allocation, action, and reason.
 
@@ -86,13 +89,15 @@ Process-step intermediate output posting uses the same equipment-capacity lock. 
 
 New output definitions persist `storage_target_kind` as `site` or `equipment`. When a released output is configured for equipment, execution cannot post it to site stock. Tank status and conflicting exclusive reservations are validated server-side.
 
-Reversal preview locks and validates both the current material source and the original return tank. It blocks insufficient downstream stock, different-lot content, unconvertible UOMs, and return-tank overflow. Repeating the same reversal request key and payload returns the original reversal result.
+Reversal preview locks and validates both the current material source and the original return tank. It blocks insufficient downstream stock, unavailable or inactive return equipment, missing tank configuration, conflicting exclusive reservations, different-lot content, unconvertible UOMs, and return-tank overflow. Repeating the same reversal request key and payload returns the original reversal result.
 
 ## Deployment
 
 `DB/test/equipment_material_contract.sql` is an explicit rollback-only contract test. Normal remote, local, and SQL-command export discovery excludes `DB/test/*`.
 
-Batch cancellation preview counts allocation records as MES history. Active allocations targeting the batch are explicit blockers until released/cancelled; terminal allocation history forces archive behavior instead of physical deletion.
+Batch cancellation preview counts allocation records as MES history. Active allocations targeting the batch or sourced from lots produced by the batch are explicit blockers until released/cancelled; terminal allocation history forces archive behavior instead of physical deletion.
+
+Remote deployment rejects tracked or untracked deploy-input changes under DB, Vue, configured Edge Functions, and deploy scripts/settings. SQL selection and Vue build therefore describe the same target commit. Generated environment version-history files do not block deployment.
 
 ## Product-Movement Isolation
 

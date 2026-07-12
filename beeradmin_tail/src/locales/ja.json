@@ -295,11 +295,14 @@
         "site": "サイト",
         "batch": "バッチ",
         "batchStep": "工程ステップ",
+        "batchSteps": "工程ステップ（複数選択可）",
         "startAt": "開始日時",
         "endAt": "終了日時",
         "status": "ステータス",
         "note": "メモ"
-      }
+      },
+      "selectedStepCount": "{count} 工程を選択中",
+      "consecutiveStepsHint": "複数選択する場合は、連続する工程を選択してください。"
     },
     "reservationTypes": {
       "batch": "生産予約",
@@ -328,6 +331,7 @@
       "invalidRange": "開始日時と終了日時を確認してください。",
       "batchRequired": "生産予約ではバッチの選択が必要です。",
       "batchStepMismatch": "選択した工程ステップがバッチに属していません。",
+      "batchStepsConsecutive": "工程ステップは連続する範囲で選択してください。",
       "reservationOverlap": "同じ設備に重複する予約があります。",
       "actualOverlap": "同じ設備で実績使用中の枠と重複しています。",
       "saveFailed": "設備予約の保存に失敗しました。",
@@ -643,7 +647,7 @@
       "stepHaccp": "HACCP",
       "stepHaccpBadge": "CCP",
       "stepCriticalLimit": "重要管理限界",
-      "stepPlannedMaterialsTitle": "原材料計画",
+      "stepPlannedMaterialsTitle": "材料計画",
       "stepActualMaterialsTitle": "実績",
       "stepMaterialInputsTab": "投入",
       "stepMaterialOutputsTab": "出力",
@@ -733,6 +737,8 @@
       "stepReleasedAt": "割当終了",
       "stepAddEquipmentAssignment": "設備割当を追加",
       "stepStartOtherEquipment": "別設備で開始",
+      "stepAddOtherEquipment": "設備を追加",
+      "stepUseAllReservedEquipment": "未割当の予約をすべて追加",
       "stepUseReservedEquipment": "予約設備を使う",
       "stepStartUse": "使用開始",
       "stepReleaseEquipment": "解放",

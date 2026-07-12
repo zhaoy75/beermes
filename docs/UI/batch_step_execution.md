@@ -30,6 +30,7 @@
 - equipment assignments
 - execution logs
 - deviations
+- section headers and action rows do not render explanatory helper-note copy; business note/comment inputs remain available where defined below
 
 ## Ownership Boundary
 - this page owns:
@@ -198,6 +199,7 @@
   - planned output rows default from the released recipe/batch step snapshot
   - extra output rows must resolve to an active material master row; if creation is enabled, the shared picker creates the master row before selection
   - user enters actual quantity and UOM
+  - output material, destination kind, destination site/equipment, and actual quantity remain on one compact visual row; horizontal scrolling is preferred to stacked controls
 - Output rows should support a generic destination choice:
   - site inventory
   - equipment/tank, resolved to an owning site by backend validation and stored as an inventory balance dimension
@@ -262,9 +264,14 @@
 ## Equipment Assignments
 - editable rows:
   - equipment
-  - assignment role
   - assigned at with shared Flatpickr date-time picker
   - released at with shared Flatpickr date-time picker
+- assignment role remains an internal compatibility value (`main` for the first assignment and `aux` thereafter) and is not shown as an editable field
+- new rows default `released_at` to 24 hours after `assigned_at`; existing persisted timestamps are not rewritten
+- assignment cards use a compact desktop grid; assignment note is a single-line field limited to 120 characters
+- planned equipment requirements are not rendered as a separate panel; requirement data remains internal to validation, ranking, and mismatch feedback
+- reservations that cover multiple consecutive steps are visible only on the steps listed in `equipment_reservation.meta_json.batch_step_ids`
+- provide a one-click action to prepare assignment rows from all unlinked reservations before saving
 - save target:
   - `mes.batch_equipment_assignment`
   - existing `public.batch_step_save_equipment_assignments` RPC remains the server-side save path in this slice

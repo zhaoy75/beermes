@@ -1192,6 +1192,11 @@ declare
   v_type text;
   v_batch_id uuid;
   v_step_id uuid;
+  v_step_ids uuid[] := '{}'::uuid[];
+  v_requested_step_count integer := 0;
+  v_matched_step_count integer := 0;
+  v_min_step_no integer;
+  v_max_step_no integer;
   v_start timestamptz;
   v_end timestamptz;
   v_equipment public.mst_equipment%rowtype;
@@ -1204,6 +1209,27 @@ begin
   v_type := lower(nullif(btrim(coalesce(p_doc ->> 'reservation_type', '')), ''));
   v_batch_id := nullif(btrim(coalesce(p_doc ->> 'batch_id', '')), '')::uuid;
   v_step_id := nullif(btrim(coalesce(p_doc ->> 'batch_step_id', '')), '')::uuid;
+  if p_doc ? 'batch_step_ids' then
+    if jsonb_typeof(p_doc -> 'batch_step_ids') <> 'array' then
+      v_blockers := v_blockers || jsonb_build_array(jsonb_build_object('code', 'batch_step_ids_type'));
+    else
+      begin
+        select coalesce(array_agg(item.value::uuid order by item.ordinality), '{}'::uuid[])
+          into v_step_ids
+        from jsonb_array_elements_text(p_doc -> 'batch_step_ids') with ordinality item(value, ordinality);
+      exception
+        when invalid_text_representation then
+          v_step_ids := '{}'::uuid[];
+          v_blockers := v_blockers || jsonb_build_array(jsonb_build_object('code', 'batch_step_ids_invalid'));
+      end;
+    end if;
+  elsif v_step_id is not null then
+    v_step_ids := array[v_step_id];
+  end if;
+  v_requested_step_count := coalesce(array_length(v_step_ids, 1), 0);
+  if v_requested_step_count > 0 then
+    v_step_id := v_step_ids[1];
+  end if;
   v_start := nullif(btrim(coalesce(p_doc ->> 'start_at', '')), '')::timestamptz;
   v_end := nullif(btrim(coalesce(p_doc ->> 'end_at', '')), '')::timestamptz;
 
@@ -1218,6 +1244,15 @@ begin
   end if;
   if v_type = 'batch' and v_batch_id is null then
     v_blockers := v_blockers || jsonb_build_array(jsonb_build_object('code', 'batch_required'));
+  end if;
+  if v_type = 'batch' and v_batch_id is not null and not exists (
+    select 1
+    from public.mes_batches batch
+    where batch.tenant_id = p_tenant
+      and batch.id = v_batch_id
+      and batch.archived_at is null
+  ) then
+    v_blockers := v_blockers || jsonb_build_array(jsonb_build_object('code', 'batch_not_active'));
   end if;
 
   select equipment.* into v_equipment
@@ -1239,13 +1274,20 @@ begin
     end if;
   end if;
 
-  if v_step_id is not null and not exists (
-    select 1 from mes.batch_step step
+  if v_requested_step_count > 0 then
+    select count(distinct step.id), min(step.step_no), max(step.step_no)
+      into v_matched_step_count, v_min_step_no, v_max_step_no
+    from mes.batch_step step
     where step.tenant_id = p_tenant
-      and step.id = v_step_id
       and step.batch_id = v_batch_id
-  ) then
-    v_blockers := v_blockers || jsonb_build_array(jsonb_build_object('code', 'batch_step_mismatch'));
+      and step.id = any(v_step_ids);
+
+    if v_matched_step_count <> v_requested_step_count then
+      v_blockers := v_blockers || jsonb_build_array(jsonb_build_object('code', 'batch_step_mismatch'));
+    elsif v_requested_step_count > 1
+      and v_max_step_no - v_min_step_no + 1 <> v_requested_step_count then
+      v_blockers := v_blockers || jsonb_build_array(jsonb_build_object('code', 'batch_steps_not_consecutive'));
+    end if;
   end if;
 
   if v_equipment_id is not null and v_start is not null and v_end is not null then
@@ -1287,12 +1329,13 @@ begin
     'reservation_type', v_type,
     'batch_id', v_batch_id,
     'batch_step_id', v_step_id,
+    'batch_step_ids', to_jsonb(v_step_ids),
     'start_at', v_start,
     'end_at', v_end
   );
 end;
 $$;
-comment on function public._equipment_reservation_plan(uuid, jsonb, uuid) is '{"version":2}';
+comment on function public._equipment_reservation_plan(uuid, jsonb, uuid) is '{"version":3}';
 
 create or replace function public.equipment_reservation_preview(p_doc jsonb)
 returns jsonb
@@ -1309,7 +1352,7 @@ begin
   return public._equipment_reservation_plan(v_tenant, p_doc, v_reservation_id);
 end;
 $$;
-comment on function public.equipment_reservation_preview(jsonb) is '{"version":2}';
+comment on function public.equipment_reservation_preview(jsonb) is '{"version":3}';
 
 create or replace function public.equipment_reservation_save(p_doc jsonb)
 returns jsonb
@@ -1330,6 +1373,8 @@ declare
   v_plan jsonb;
   v_equipment_id uuid;
   v_old_equipment_id uuid;
+  v_step_ids jsonb;
+  v_reservation_meta jsonb;
   v_result jsonb;
 begin
   v_tenant := public._assert_tenant_admin();
@@ -1374,11 +1419,16 @@ begin
   if not coalesce((v_plan ->> 'can_save')::boolean, false) then
     raise exception 'EORS004: reservation validation failed: %', v_plan -> 'blockers';
   end if;
+  v_step_ids := coalesce(v_plan -> 'batch_step_ids', '[]'::jsonb);
+  v_reservation_meta := case
+    when jsonb_array_length(v_step_ids) > 0 then jsonb_build_object('batch_step_ids', v_step_ids)
+    else '{}'::jsonb
+  end;
 
   if v_reservation_id is null then
     insert into mes.equipment_reservation (
       tenant_id, site_id, equipment_id, reservation_type, batch_id, batch_step_id,
-      start_at, end_at, status, priority, exclusive_use, note, created_by, updated_by
+      start_at, end_at, status, priority, exclusive_use, note, meta_json, created_by, updated_by
     ) values (
       v_tenant,
       (v_plan ->> 'site_id')::uuid,
@@ -1392,6 +1442,7 @@ begin
       coalesce(nullif(p_doc ->> 'priority', '')::integer, 100),
       true,
       nullif(btrim(coalesce(p_doc ->> 'note', '')), ''),
+      v_reservation_meta,
       v_actor,
       v_actor
     ) returning id into v_reservation_id;
@@ -1406,6 +1457,7 @@ begin
         end_at = (v_plan ->> 'end_at')::timestamptz,
         priority = coalesce(nullif(p_doc ->> 'priority', '')::integer, reservation.priority),
         note = nullif(btrim(coalesce(p_doc ->> 'note', '')), ''),
+        meta_json = (coalesce(reservation.meta_json, '{}'::jsonb) - 'batch_step_ids') || v_reservation_meta,
         updated_by = v_actor
     where reservation.tenant_id = v_tenant and reservation.id = v_reservation_id;
   end if;
@@ -1428,7 +1480,7 @@ begin
   return public._equipment_command_finish(v_tenant, v_receipt_id, v_result, 'equipment_reservation', v_reservation_id);
 end;
 $$;
-comment on function public.equipment_reservation_save(jsonb) is '{"version":2}';
+comment on function public.equipment_reservation_save(jsonb) is '{"version":3}';
 
 create or replace function public._equipment_reservation_transition(
   p_reservation_id uuid,

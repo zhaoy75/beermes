@@ -36,6 +36,7 @@ export interface ReservationRow {
   reservation_type: string
   batch_id: string | null
   batch_step_id: string | null
+  batch_step_ids: string[]
   start_at: string
   end_at: string
   status: string
@@ -91,6 +92,7 @@ export interface ReservationFormState {
   equipment_id: string
   batch_id: string
   batch_step_id: string
+  batch_step_ids: string[]
   start_at: string
   end_at: string
   status: string

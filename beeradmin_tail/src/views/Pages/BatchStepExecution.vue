@@ -156,7 +156,6 @@
           <div class="flex flex-col gap-3 border-b px-4 py-3 md:flex-row md:items-start md:justify-between">
             <div>
               <h3 class="text-sm font-semibold text-gray-900">{{ `${t('batch.edit.stepPlannedMaterialsTitle')} / ${t('batch.edit.stepActualMaterialsTitle')}` }}</h3>
-              <p class="mt-1 text-xs text-gray-500">{{ t('batch.edit.stepMaterialSectionHint') }}</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button
@@ -180,8 +179,7 @@
           </div>
 
           <template v-if="materialWorkspaceTab === 'inputs'">
-            <div class="flex flex-col gap-2 border-b px-4 py-3 md:flex-row md:items-center md:justify-between">
-              <p class="text-xs text-gray-500">{{ t('batch.edit.stepMaterialCompactHint') }}</p>
+            <div class="flex flex-wrap justify-end gap-2 border-b px-4 py-3">
               <div class="flex flex-wrap gap-2">
                 <button class="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100" type="button" @click="addActualMaterialRow">
                   {{ t('batch.edit.stepAddActualMaterial') }}
@@ -339,8 +337,7 @@
           </template>
 
           <template v-else>
-            <div class="flex flex-col gap-2 border-b px-4 py-3 md:flex-row md:items-center md:justify-between">
-              <p class="text-xs text-gray-500">{{ t('batch.edit.stepSavedWithStepInputsHint') }}</p>
+            <div class="flex flex-wrap justify-end gap-2 border-b px-4 py-3">
               <div class="flex flex-wrap gap-2">
                 <button class="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100" type="button" @click="addOutputMaterialRow">
                   {{ t('recipe.itemEditor.addOutputMaterial') }}
@@ -376,13 +373,15 @@
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100">
-                  <tr v-for="(row, index) in outputMaterialForms" :key="row.local_key">
+                  <tr v-for="(row, index) in outputMaterialForms" :key="row.local_key" class="whitespace-nowrap align-middle">
                     <td class="px-3 py-2 text-gray-700">
-                      <div class="min-w-[220px] space-y-1">
-                        <div class="font-medium text-gray-900">{{ outputMaterialLabel(row) }}</div>
-                        <div v-if="outputMaterialMeta(row)" class="text-xs text-gray-500">{{ outputMaterialMeta(row) }}</div>
+                      <div class="flex min-w-[320px] items-center gap-2">
+                        <div class="min-w-0 flex-1">
+                          <span class="font-medium text-gray-900">{{ outputMaterialLabel(row) }}</span>
+                          <span v-if="outputMaterialMeta(row)" class="ml-2 text-xs text-gray-500">{{ outputMaterialMeta(row) }}</span>
+                        </div>
                         <button
-                          class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100"
+                          class="shrink-0 rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100"
                           type="button"
                           @click="openOutputMaterialPicker(row)"
                         >
@@ -413,18 +412,18 @@
                       </template>
                     </td>
                     <td class="px-3 py-2">
-                      <div class="grid min-w-[220px] grid-cols-1 gap-2">
-                        <select v-model="row.storage_target_kind" class="h-[36px] w-full rounded border px-2 text-sm" :disabled="row.storage_target_locked" @change="handleOutputStorageTargetChange(row)">
+                      <div class="flex min-w-[620px] items-center gap-2">
+                        <select v-model="row.storage_target_kind" class="h-[36px] w-40 rounded border px-2 text-sm" :disabled="row.storage_target_locked" @change="handleOutputStorageTargetChange(row)">
                           <option value="site">{{ t('recipe.edit.outputStorageSite') }}</option>
                           <option value="equipment">{{ t('recipe.edit.outputStorageEquipment') }}</option>
                         </select>
-                        <select v-model="row.dest_site_id" class="h-[36px] w-full rounded border px-2 text-sm" @change="handleOutputDestinationSiteChange(row)">
+                        <select v-model="row.dest_site_id" class="h-[36px] min-w-0 flex-1 rounded border px-2 text-sm" @change="handleOutputDestinationSiteChange(row)">
                           <option value="">{{ t('batch.edit.stepOutputDefaultSite') }}</option>
                           <option v-for="option in backflushSiteOptions" :key="option.value" :value="option.value">
                             {{ option.label }}
                           </option>
                         </select>
-                        <select v-model="row.dest_equipment_id" class="h-[36px] w-full rounded border px-2 text-sm" :disabled="row.storage_target_kind !== 'equipment'">
+                        <select v-model="row.dest_equipment_id" class="h-[36px] min-w-0 flex-1 rounded border px-2 text-sm" :disabled="row.storage_target_kind !== 'equipment'">
                           <option value="">{{ row.storage_target_kind === 'equipment' ? t('common.select') : t('batch.edit.stepOutputNoEquipment') }}</option>
                           <option v-for="option in outputDestinationEquipmentOptions(row)" :key="option.id" :value="option.id">
                             {{ option.label }}
@@ -451,11 +450,18 @@
           <div class="flex flex-col gap-3 border-b px-4 py-3 md:flex-row md:items-center md:justify-between">
             <div>
               <h3 class="text-sm font-semibold text-gray-900">{{ t('batch.edit.stepEquipmentTitle') }}</h3>
-              <p class="mt-1 text-xs text-gray-500">{{ t('batch.edit.stepEquipmentSectionHint') }}</p>
             </div>
             <div class="flex flex-wrap gap-2">
+              <button
+                v-if="unlinkedEquipmentReservations.length > 0"
+                class="rounded border border-blue-300 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100"
+                type="button"
+                @click="useAllReservedEquipment"
+              >
+                {{ t('batch.edit.stepUseAllReservedEquipment') }} ({{ unlinkedEquipmentReservations.length }})
+              </button>
               <button class="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100" type="button" @click="addEquipmentAssignmentRow">
-                {{ t('batch.edit.stepStartOtherEquipment') }}
+                {{ t('batch.edit.stepAddOtherEquipment') }}
               </button>
               <button
                 class="rounded bg-brand-500 px-3 py-2 text-sm text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-60"
@@ -473,56 +479,8 @@
           <div v-else-if="equipmentState.success" class="border-b border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
             {{ equipmentState.success }}
           </div>
-          <div class="grid grid-cols-2 gap-3 border-b p-3 md:grid-cols-4">
-            <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
-              <div class="text-[11px] uppercase tracking-wide text-gray-500">{{ t('batch.edit.stepEquipmentRequiredCount') }}</div>
-              <div class="mt-1 text-lg font-semibold text-gray-900">{{ requiredEquipmentCount }}</div>
-            </div>
-            <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
-              <div class="text-[11px] uppercase tracking-wide text-gray-500">{{ t('batch.edit.stepEquipmentReservedCount') }}</div>
-              <div class="mt-1 text-lg font-semibold text-gray-900">{{ equipmentReservations.length }}</div>
-            </div>
-            <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
-              <div class="text-[11px] uppercase tracking-wide text-gray-500">{{ t('batch.edit.stepEquipmentInUseCount') }}</div>
-              <div class="mt-1 text-lg font-semibold text-gray-900">{{ activeEquipmentAssignmentCount }}</div>
-            </div>
-            <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
-              <div class="text-[11px] uppercase tracking-wide text-gray-500">{{ t('batch.edit.stepEquipmentMismatchCount') }}</div>
-              <div class="mt-1 text-lg font-semibold text-gray-900">{{ mismatchedEquipmentAssignmentCount }}</div>
-            </div>
-          </div>
-
           <div class="grid grid-cols-1 gap-3 p-3 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
             <div class="space-y-3">
-              <section class="rounded-lg border border-gray-200">
-                <div class="border-b bg-gray-50 px-3 py-2">
-                  <h4 class="text-sm font-medium text-gray-900">{{ t('batch.edit.stepEquipmentPlannedTitle') }}</h4>
-                </div>
-                <div v-if="stepEquipmentRequirements.length === 0" class="px-3 py-4 text-sm text-gray-500">{{ t('common.noData') }}</div>
-                <ul v-else class="divide-y divide-gray-100">
-                  <li v-for="requirement in stepEquipmentRequirements" :key="requirement.local_key" class="px-3 py-3">
-                    <div class="flex items-start justify-between gap-3">
-                      <div class="min-w-0">
-                        <div class="text-sm font-medium text-gray-900">{{ equipmentRequirementLabel(requirement) }}</div>
-                        <div v-if="requirement.equipment_template_code" class="mt-1 text-xs text-gray-500">
-                          {{ t('batch.edit.stepEquipmentTemplate') }}: {{ requirement.equipment_template_code }}
-                        </div>
-                        <div v-if="requirement.notes" class="mt-1 text-xs text-gray-500">{{ requirement.notes }}</div>
-                      </div>
-                      <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700">
-                        x{{ requirement.quantity }}
-                      </span>
-                    </div>
-                    <div class="mt-2 text-xs text-gray-500">
-                      {{ t('batch.edit.stepEquipmentCoverageSummary', {
-                        reserved: equipmentRequirementReservationCount(requirement),
-                        actual: equipmentRequirementActualCount(requirement),
-                      }) }}
-                    </div>
-                  </li>
-                </ul>
-              </section>
-
               <section class="rounded-lg border border-gray-200">
                 <div class="border-b bg-gray-50 px-3 py-2">
                   <h4 class="text-sm font-medium text-gray-900">{{ t('batch.edit.stepEquipmentReservedTitle') }}</h4>
@@ -571,14 +529,14 @@
               <div v-if="equipmentAssignmentForms.length === 0" class="px-4 py-6 text-sm text-gray-500">
                 {{ t('batch.edit.stepEquipmentEmptyHint') }}
               </div>
-              <div v-else class="space-y-3 p-3">
+              <div v-else class="space-y-2 p-2">
                 <article
                   v-for="(row, index) in equipmentAssignmentForms"
                   :key="row.local_key"
-                  class="rounded-lg border p-3"
+                  class="rounded-lg border p-2"
                   :class="equipmentAssignmentCardClass(row)"
                 >
-                  <div class="flex flex-col gap-3 border-b border-gray-100 pb-3 md:flex-row md:items-start md:justify-between">
+                  <div class="flex flex-col gap-2 border-b border-gray-100 pb-2 md:flex-row md:items-start md:justify-between">
                     <div class="min-w-0">
                       <div class="text-sm font-semibold text-gray-900">{{ equipmentAssignmentHeading(row, index) }}</div>
                       <div class="mt-1 flex flex-wrap gap-1.5">
@@ -616,10 +574,10 @@
                     </button>
                   </div>
 
-                  <div class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  <div class="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-6">
                     <div>
                       <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepEquipment') }}</label>
-                      <select v-model="row.equipment_id" class="h-[36px] w-full rounded border px-2 text-sm" @change="handleEquipmentSelectionChange(row)">
+                      <select v-model="row.equipment_id" class="h-8 w-full rounded border px-2 text-sm" @change="handleEquipmentSelectionChange(row)">
                         <option value="">{{ t('common.select') }}</option>
                         <option v-for="option in equipmentOptionsForAssignmentRow(row)" :key="option.id" :value="option.id">
                           {{ option.label }}
@@ -627,17 +585,8 @@
                       </select>
                     </div>
                     <div>
-                      <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepAssignmentRole') }}</label>
-                      <select v-model="row.assignment_role" class="h-[36px] w-full rounded border px-2 text-sm">
-                        <option value="">{{ t('common.select') }}</option>
-                        <option v-for="option in assignmentRoleOptions" :key="option.value" :value="option.value">
-                          {{ option.label }}
-                        </option>
-                      </select>
-                    </div>
-                    <div>
                       <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepAssignmentStatus') }}</label>
-                      <select v-model="row.status" class="h-[36px] w-full rounded border px-2 text-sm" @change="handleEquipmentStatusChange(row)">
+                      <select v-model="row.status" class="h-8 w-full rounded border px-2 text-sm" @change="handleEquipmentStatusChange(row)">
                         <option v-for="option in assignmentStatusOptions" :key="option.value" :value="option.value">
                           {{ option.label }}
                         </option>
@@ -645,7 +594,7 @@
                     </div>
                     <div>
                       <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepEquipmentReservation') }}</label>
-                      <select v-model="row.reservation_id" class="h-[36px] w-full rounded border px-2 text-sm" @change="handleEquipmentReservationChange(row)">
+                      <select v-model="row.reservation_id" class="h-8 w-full rounded border px-2 text-sm" @change="handleEquipmentReservationChange(row)">
                         <option value="">{{ t('common.select') }}</option>
                         <option v-for="option in equipmentReservationOptions" :key="option.id" :value="option.id">
                           {{ option.label }}
@@ -654,19 +603,19 @@
                     </div>
                     <div>
                       <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepAssignedAt') }}</label>
-                      <AppDateTimePicker v-model="row.assigned_at" mode="datetime" class="h-[36px] w-full rounded border px-2 text-sm" />
+                      <AppDateTimePicker v-model="row.assigned_at" mode="datetime" class="h-8 w-full rounded border px-2 text-sm" />
                     </div>
                     <div>
                       <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepReleasedAt') }}</label>
-                      <AppDateTimePicker v-model="row.released_at" mode="datetime" class="h-[36px] w-full rounded border px-2 text-sm" />
+                      <AppDateTimePicker v-model="row.released_at" mode="datetime" class="h-8 w-full rounded border px-2 text-sm" />
                     </div>
-                    <div class="md:col-span-2 xl:col-span-3">
+                    <div>
                       <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepAssignmentNote') }}</label>
-                      <textarea v-model.trim="row.note" rows="2" class="w-full rounded border px-2 py-2 text-sm" />
+                      <input v-model.trim="row.note" type="text" maxlength="120" class="h-8 w-full rounded border px-2 text-sm" />
                     </div>
                   </div>
 
-                  <div class="mt-3 flex flex-wrap gap-2">
+                  <div class="mt-2 flex flex-wrap gap-1.5">
                     <button class="rounded border border-emerald-300 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50" type="button" @click="applyEquipmentAssignmentAction(row, 'start')">
                       {{ t('batch.edit.stepStartUse') }}
                     </button>
@@ -690,7 +639,6 @@
           <div class="flex flex-col gap-3 border-b px-4 py-3 md:flex-row md:items-start md:justify-between">
             <div>
               <h3 class="text-sm font-semibold text-gray-900">{{ t('batch.edit.stepExecutionDetailsTitle') }}</h3>
-              <p class="mt-1 text-xs text-gray-500">{{ t('batch.edit.stepExecutionDetailsHint') }}</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button
@@ -707,11 +655,10 @@
             </div>
           </div>
 
-          <div class="flex flex-col gap-2 border-b px-4 py-3 md:flex-row md:items-center md:justify-between">
-            <p v-if="secondaryWorkspaceTab === 'parameters' || secondaryWorkspaceTab === 'qa' || secondaryWorkspaceTab === 'trace'" class="text-xs text-gray-500">
-              {{ t('batch.edit.stepSavedWithStepInputsHint') }}
-            </p>
-            <div v-else />
+          <div
+            v-if="secondaryWorkspaceTab === 'trace' || secondaryWorkspaceTab === 'logs' || secondaryWorkspaceTab === 'deviations'"
+            class="flex flex-wrap justify-end gap-2 border-b px-4 py-3"
+          >
             <div class="flex flex-wrap gap-2">
               <template v-if="secondaryWorkspaceTab === 'trace'">
                 <select
@@ -1154,6 +1101,7 @@ import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import MaterialPickerDialog from '@/components/common/MaterialPickerDialog.vue'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
+import { formatJstDateTimeInput, parseJstDateTimeInputToIso } from '@/lib/jstDateTime'
 import { checkLotChronology, lotChronologyViolationMessage } from '@/lib/lotChronology'
 import { formatProcessPath } from '@/lib/recipeProcessTree'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
@@ -1273,6 +1221,7 @@ type EquipmentReservationRow = {
   note: string
   meta_json: Record<string, any>
   batch_step_id: string | null
+  batch_step_ids: string[]
 }
 
 type StepFormState = {
@@ -1649,13 +1598,6 @@ const outputTypeOptions = computed(() => [
   { value: 'waste', label: t('recipe.itemEditor.outputTypeWaste') },
 ])
 
-const assignmentRoleOptions = computed(() => [
-  { value: 'main', label: t('batch.edit.stepAssignmentRoleOptions.main') },
-  { value: 'aux', label: t('batch.edit.stepAssignmentRoleOptions.aux') },
-  { value: 'qc', label: t('batch.edit.stepAssignmentRoleOptions.qc') },
-  { value: 'cleaning', label: t('batch.edit.stepAssignmentRoleOptions.cleaning') },
-])
-
 const assignmentStatusOptions = computed(() => [
   { value: 'assigned', label: t('equipmentSchedule.assignmentStatuses.assigned') },
   { value: 'in_use', label: t('equipmentSchedule.assignmentStatuses.in_use') },
@@ -1744,6 +1686,13 @@ const linkedEquipmentAssignmentByReservationId = computed(() => {
   return map
 })
 
+const unlinkedEquipmentReservations = computed(() =>
+  equipmentReservations.value.filter((reservation) =>
+    !linkedEquipmentAssignmentByReservationId.value.has(reservation.id)
+    && !['completed', 'cancelled'].includes(safeText(reservation.status)),
+  ),
+)
+
 const stepEquipmentRequirements = computed<EquipmentRequirementRow[]>(() => {
   const rows = asArray(step.value?.snapshot_json?.equipment_requirements)
   return rows.map((value: any, index: number) => {
@@ -1800,17 +1749,6 @@ const equipmentAssignmentResultOptions = computed(() =>
 )
 
 const hasEquipmentAssignmentsForResults = computed(() => equipmentAssignmentResultOptions.value.length > 0)
-
-const activeEquipmentAssignmentCount = computed(() =>
-  equipmentAssignmentForms.value.filter((row) => {
-    if (safeText(row.status) !== 'in_use') return false
-    return !safeText(row.released_at)
-  }).length,
-)
-
-const mismatchedEquipmentAssignmentCount = computed(() =>
-  equipmentAssignmentForms.value.filter((row) => !isEquipmentAssignmentRowEmpty(row) && equipmentAssignmentHasMismatch(row)).length,
-)
 
 const plannedMaterialMap = computed(() => {
   const map = new Map<string, BatchMaterialPlanRow>()
@@ -2135,7 +2073,6 @@ async function loadStepCollections(currentStepId: string) {
           .from('equipment_reservation')
           .select('id, site_id, equipment_id, reservation_type, batch_step_id, start_at, end_at, status, note, meta_json')
           .eq('batch_id', currentBatchId)
-          .or(`batch_step_id.eq.${currentStepId},batch_step_id.is.null`)
           .order('start_at', { ascending: true })
       : Promise.resolve({ data: [], error: null }),
     mes
@@ -2240,18 +2177,27 @@ async function loadStepCollections(currentStepId: string) {
     note: safeText(row.note),
     snapshot_json: asRecord(row.snapshot_json) ?? {},
   }))
-  equipmentReservations.value = (reservationResult.data ?? []).map((row: any) => ({
-    id: String(row.id ?? ''),
-    site_id: String(row.site_id ?? ''),
-    equipment_id: String(row.equipment_id ?? ''),
-    reservation_type: safeText(row.reservation_type) || 'batch',
-    batch_step_id: safeNullableText(row.batch_step_id),
-    status: safeText(row.status) || 'reserved',
-    start_at: safeText(row.start_at),
-    end_at: safeText(row.end_at),
-    note: safeText(row.note),
-    meta_json: asRecord(row.meta_json) ?? {},
-  }))
+  equipmentReservations.value = (reservationResult.data ?? [])
+    .map((row: any) => {
+      const meta = asRecord(row.meta_json) ?? {}
+      const selectedStepIds = asArray(meta.batch_step_ids).map((value) => safeText(value)).filter(Boolean)
+      return {
+        id: String(row.id ?? ''),
+        site_id: String(row.site_id ?? ''),
+        equipment_id: String(row.equipment_id ?? ''),
+        reservation_type: safeText(row.reservation_type) || 'batch',
+        batch_step_id: safeNullableText(row.batch_step_id),
+        batch_step_ids: selectedStepIds,
+        status: safeText(row.status) || 'reserved',
+        start_at: safeText(row.start_at),
+        end_at: safeText(row.end_at),
+        note: safeText(row.note),
+        meta_json: meta,
+      }
+    })
+    .filter((row) => row.batch_step_ids.length > 0
+      ? row.batch_step_ids.includes(currentStepId)
+      : row.batch_step_id === null || row.batch_step_id === currentStepId)
 
   executionLogForms.value = (logResult.data ?? []).map((row: any) => ({
     local_key: nextLocalKey('log'),
@@ -2826,10 +2772,12 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
 }
 
 function addEquipmentAssignmentRow() {
+  const assignedAt = formatJstDateTimeInput(new Date())
   equipmentAssignmentForms.value.push(createEquipmentAssignmentRow({
     assignmentRole: defaultEquipmentAssignmentRole(),
     status: 'assigned',
-    assignedAt: toDateTimeInputValue(new Date().toISOString()),
+    assignedAt,
+    releasedAt: defaultEquipmentAssignmentEnd(assignedAt),
   }))
 }
 
@@ -2846,14 +2794,22 @@ function useReservedEquipment(reservationId: string) {
     return
   }
 
+  const assignedAt = formatJstDateTimeInput(reservation.start_at) || formatJstDateTimeInput(new Date())
   equipmentAssignmentForms.value.push(createEquipmentAssignmentRow({
     equipmentId: reservation.equipment_id,
     reservationId: reservation.id,
     assignmentRole: safeText(reservation.meta_json?.assignment_role) || defaultEquipmentAssignmentRole(),
     status: 'assigned',
-    assignedAt: toDateTimeInputValue(reservation.start_at) || toDateTimeInputValue(new Date().toISOString()),
+    assignedAt,
+    releasedAt: defaultEquipmentAssignmentEnd(assignedAt),
     note: reservation.note,
   }))
+}
+
+function useAllReservedEquipment() {
+  for (const reservation of unlinkedEquipmentReservations.value) {
+    useReservedEquipment(reservation.id)
+  }
 }
 
 function handleEquipmentSelectionChange(row: EquipmentAssignmentFormRow) {
@@ -2870,8 +2826,9 @@ function handleEquipmentReservationChange(row: EquipmentAssignmentFormRow) {
     row.assignment_role = safeText(reservation.meta_json?.assignment_role) || defaultEquipmentAssignmentRole()
   }
   if (!row.assigned_at) {
-    row.assigned_at = toDateTimeInputValue(reservation.start_at) || toDateTimeInputValue(new Date().toISOString())
+    row.assigned_at = formatJstDateTimeInput(reservation.start_at) || formatJstDateTimeInput(new Date())
   }
+  if (!row.released_at) row.released_at = defaultEquipmentAssignmentEnd(row.assigned_at)
   if (!row.note && reservation.note) row.note = reservation.note
 }
 
@@ -3729,6 +3686,12 @@ function defaultEquipmentAssignmentRole() {
   return equipmentAssignmentForms.value.length > 0 ? 'aux' : 'main'
 }
 
+function defaultEquipmentAssignmentEnd(assignedAt: string) {
+  const assignedAtIso = parseJstDateTimeInputToIso(assignedAt)
+  if (!assignedAtIso) return ''
+  return formatJstDateTimeInput(new Date(new Date(assignedAtIso).getTime() + 24 * 60 * 60 * 1000))
+}
+
 function buildEquipmentAssignmentSaveRow(row: EquipmentAssignmentFormRow) {
   const equipment = equipmentOptionById.value.get(row.equipment_id)
   const reservation = row.reservation_id ? equipmentReservationById.value.get(row.reservation_id) ?? null : null
@@ -3984,25 +3947,11 @@ function equipmentLabel(equipmentId: string | null | undefined) {
   return equipmentOptionById.value.get(equipmentId)?.label ?? equipmentId
 }
 
-function equipmentRequirementLabel(row: EquipmentRequirementRow) {
-  const equipmentType = row.equipment_type_code ? equipmentTypeByCode.value.get(row.equipment_type_code) : null
-  return equipmentType?.label || row.equipment_type_code || row.equipment_template_code || '—'
-}
-
 function equipmentMatchesRequirement(equipmentId: string, requirement: EquipmentRequirementRow) {
   const equipment = equipmentOptionById.value.get(equipmentId)
   if (!equipment) return false
   if (requirement.type_id) return equipment.equipment_type_id === requirement.type_id
   return true
-}
-
-function equipmentRequirementReservationCount(requirement: EquipmentRequirementRow) {
-  return equipmentReservations.value.filter((row) => equipmentMatchesRequirement(row.equipment_id, requirement)).length
-}
-
-function equipmentRequirementActualCount(requirement: EquipmentRequirementRow) {
-  return equipmentAssignmentForms.value.filter((row) =>
-    safeText(row.status) !== 'cancelled' && row.equipment_id && equipmentMatchesRequirement(row.equipment_id, requirement)).length
 }
 
 function reservationStatusLabel(value: string | null | undefined) {

@@ -295,11 +295,14 @@
         "site": "Site",
         "batch": "Batch",
         "batchStep": "Batch step",
+        "batchSteps": "Batch steps (multiple)",
         "startAt": "Start",
         "endAt": "End",
         "status": "Status",
         "note": "Note"
-      }
+      },
+      "selectedStepCount": "{count} steps selected",
+      "consecutiveStepsHint": "When selecting multiple steps, choose one consecutive range."
     },
     "reservationTypes": {
       "batch": "Production reservation",
@@ -328,6 +331,7 @@
       "invalidRange": "Check the start and end times.",
       "batchRequired": "A batch must be selected for production reservations.",
       "batchStepMismatch": "The selected batch step does not belong to the chosen batch.",
+      "batchStepsConsecutive": "Select one consecutive range of batch steps.",
       "reservationOverlap": "The selected equipment already has an overlapping reservation.",
       "actualOverlap": "The selected equipment overlaps with active actual usage.",
       "saveFailed": "Failed to save the equipment reservation.",
@@ -640,7 +644,7 @@
       "stepHaccp": "HACCP",
       "stepHaccpBadge": "CCP",
       "stepCriticalLimit": "Critical limit",
-      "stepPlannedMaterialsTitle": "Raw material plan",
+      "stepPlannedMaterialsTitle": "Material plan",
       "stepActualMaterialsTitle": "Actuals",
       "stepMaterialInputsTab": "Inputs",
       "stepMaterialOutputsTab": "Outputs",
@@ -730,6 +734,8 @@
       "stepReleasedAt": "Released at",
       "stepAddEquipmentAssignment": "Add equipment assignment",
       "stepStartOtherEquipment": "Start With Other Equipment",
+      "stepAddOtherEquipment": "Add Equipment",
+      "stepUseAllReservedEquipment": "Add All Unassigned Reservations",
       "stepUseReservedEquipment": "Use Reserved Equipment",
       "stepStartUse": "Start Use",
       "stepReleaseEquipment": "Release",

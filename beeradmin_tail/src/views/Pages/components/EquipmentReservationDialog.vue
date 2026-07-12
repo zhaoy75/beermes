@@ -27,7 +27,7 @@
             <select
               v-model="formState.reservation_type"
               class="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-              @change="emit('reservationTypeChange')"
+              @change="emit('reservationTypeChange', formState.reservation_type)"
             >
               <option v-for="option in reservationTypeOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
             </select>
@@ -79,25 +79,32 @@
               v-model="formState.batch_id"
               :disabled="formState.reservation_type !== 'batch'"
               class="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 disabled:cursor-not-allowed disabled:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:disabled:bg-gray-800"
-              @change="emit('batchChange')"
+              @change="emit('batchChange', formState.batch_id)"
             >
               <option value="">{{ t('common.none') }}</option>
               <option v-for="option in batchOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
             </select>
           </div>
 
-          <div>
-            <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
-              {{ t('equipmentSchedule.modal.fields.batchStep') }}
-            </label>
-            <select
-              v-model="formState.batch_step_id"
-              :disabled="formState.reservation_type !== 'batch' || !formState.batch_id || batchStepLoading"
-              class="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 disabled:cursor-not-allowed disabled:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:disabled:bg-gray-800"
-            >
-              <option value="">{{ t('common.none') }}</option>
-              <option v-for="option in batchStepOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-            </select>
+          <div
+            class="md:col-span-2"
+            :class="formState.reservation_type !== 'batch' || !formState.batch_id || batchStepLoading ? 'pointer-events-none opacity-60' : ''"
+          >
+            <EquipmentScheduleMultiSelectFilter
+              v-model="formState.batch_step_ids"
+              :label="t('equipmentSchedule.modal.fields.batchSteps')"
+              :options="batchStepOptions"
+              :all-label="batchStepLoading ? t('common.loading') : t('common.none')"
+              :select-all-label="t('equipmentSchedule.filters.selectAll')"
+              :clear-all-label="t('equipmentSchedule.filters.clearAll')"
+              panel-class="max-h-52"
+            />
+            <div class="mt-1 flex items-center justify-between gap-3 text-xs">
+              <p class="text-gray-500 dark:text-gray-400">{{ t('equipmentSchedule.modal.consecutiveStepsHint') }}</p>
+              <span v-if="formState.batch_step_ids.length > 0" class="shrink-0 text-brand-600 dark:text-brand-300">
+                {{ t('equipmentSchedule.modal.selectedStepCount', { count: formState.batch_step_ids.length }) }}
+              </span>
+            </div>
           </div>
 
           <div>
@@ -176,6 +183,7 @@ import { useI18n } from 'vue-i18n'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
 import Modal from '@/components/profile/Modal.vue'
 import { runDialogEnterAction } from '@/lib/dialogKeyboard'
+import EquipmentScheduleMultiSelectFilter from './EquipmentScheduleMultiSelectFilter.vue'
 
 import type { ReservationFormState, SelectOption } from '../equipment-schedule/types'
 
@@ -200,8 +208,8 @@ const emit = defineEmits<{
   close: []
   save: []
   delete: []
-  reservationTypeChange: []
-  batchChange: []
+  reservationTypeChange: [reservationType: string]
+  batchChange: [batchId: string]
   'update:form': [value: ReservationFormState]
 }>()
 

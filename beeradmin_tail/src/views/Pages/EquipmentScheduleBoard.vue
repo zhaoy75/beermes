@@ -844,13 +844,21 @@ function mapEquipmentRow(row: RowRecord): EquipmentRow {
 }
 
 function mapReservationRow(row: RowRecord): ReservationRow {
+  const meta = row.meta_json && typeof row.meta_json === 'object' && !Array.isArray(row.meta_json)
+    ? row.meta_json as RowRecord
+    : {}
+  const storedStepIds = Array.isArray(meta.batch_step_ids)
+    ? meta.batch_step_ids.filter((value): value is string => typeof value === 'string')
+    : []
+  const batchStepId = typeof row.batch_step_id === 'string' ? row.batch_step_id : null
   return {
     id: String(row.id),
     site_id: String(row.site_id),
     equipment_id: String(row.equipment_id),
     reservation_type: String(row.reservation_type ?? ''),
     batch_id: typeof row.batch_id === 'string' ? row.batch_id : null,
-    batch_step_id: typeof row.batch_step_id === 'string' ? row.batch_step_id : null,
+    batch_step_id: batchStepId,
+    batch_step_ids: storedStepIds.length > 0 ? storedStepIds : (batchStepId ? [batchStepId] : []),
     start_at: String(row.start_at),
     end_at: String(row.end_at),
     status: String(row.status ?? 'reserved'),
@@ -932,6 +940,7 @@ async function loadReferenceData(options?: { force?: boolean }) {
     supabase
       .from('mes_batches')
       .select('id, batch_code, batch_label, status')
+      .is('archived_at', null)
       .order('created_at', { ascending: false }),
   ])
 
@@ -983,7 +992,7 @@ async function loadBoard(options?: { refreshReferences?: boolean }) {
     const [reservationResult, assignmentResult, legacyAssignmentResult] = await Promise.all([
       mesClient()
         .from('equipment_reservation')
-        .select('id, site_id, equipment_id, reservation_type, batch_id, batch_step_id, start_at, end_at, status, note, created_at, updated_at, row_version')
+        .select('id, site_id, equipment_id, reservation_type, batch_id, batch_step_id, start_at, end_at, status, note, meta_json, created_at, updated_at, row_version')
         .in('equipment_id', equipmentIds)
         .lt('start_at', range.endIso)
         .gt('end_at', range.startIso)
@@ -1033,7 +1042,7 @@ async function loadBoard(options?: { refreshReferences?: boolean }) {
 
     const stepIds = Array.from(new Set(
       [...reservationRows.value, ...assignmentRows.value]
-        .map((row) => row.batch_step_id)
+        .flatMap((row) => 'batch_step_ids' in row && row.batch_step_ids.length > 0 ? row.batch_step_ids : [row.batch_step_id])
         .filter((value): value is string => Boolean(value)),
     ))
 
@@ -1056,7 +1065,6 @@ async function loadBoard(options?: { refreshReferences?: boolean }) {
 
 async function ensureBatchStepsLoaded(batchId: string) {
   if (!batchId) return
-  if (batchStepsByBatch.value[batchId]) return
 
   try {
     batchStepLoading.value = true
@@ -1066,7 +1074,14 @@ async function ensureBatchStepsLoaded(batchId: string) {
       .eq('batch_id', batchId)
       .order('step_no', { ascending: true })
     if (error) throw error
-    mergeStepRows((data ?? []).map(mapStepRow))
+    const completeRows = (data ?? []).map(mapStepRow)
+    mergeStepRows(completeRows)
+    // Board rendering may have cached only the steps referenced by visible
+    // reservations. The modal must replace that partial list with all steps.
+    batchStepsByBatch.value = {
+      ...batchStepsByBatch.value,
+      [batchId]: completeRows,
+    }
   } catch (err) {
     console.error(err)
     toast.error(err instanceof Error ? err.message : t('equipmentSchedule.errors.loadBoard'))
@@ -1525,6 +1540,7 @@ async function openEditModal(row: ReservationRow) {
     equipment_id: row.equipment_id,
     batch_id: row.batch_id ?? '',
     batch_step_id: row.batch_step_id ?? '',
+    batch_step_ids: row.batch_step_ids.length > 0 ? [...row.batch_step_ids] : (row.batch_step_id ? [row.batch_step_id] : []),
     start_at: formatDateTimeInput(new Date(row.start_at)),
     end_at: formatDateTimeInput(new Date(row.end_at)),
     status: row.status,
@@ -1549,15 +1565,19 @@ function closeModal() {
   resetReservationSubmissionKeys()
 }
 
-function handleReservationTypeChange() {
+function handleReservationTypeChange(reservationType?: string) {
+  if (reservationType) reservationForm.reservation_type = reservationType
   if (reservationForm.reservation_type !== 'batch') {
     reservationForm.batch_id = ''
     reservationForm.batch_step_id = ''
+    reservationForm.batch_step_ids = []
   }
 }
 
-async function handleBatchChange() {
+async function handleBatchChange(batchId?: string) {
+  if (batchId !== undefined) reservationForm.batch_id = batchId
   reservationForm.batch_step_id = ''
+  reservationForm.batch_step_ids = []
   if (reservationForm.batch_id) {
     await ensureBatchStepsLoaded(reservationForm.batch_id)
   }
@@ -1576,10 +1596,16 @@ function validateReservationForm() {
     return t('equipmentSchedule.errors.batchRequired')
   }
 
-  if (reservationForm.batch_step_id) {
+  if (reservationForm.batch_step_ids.length > 0) {
     const options = batchStepsByBatch.value[reservationForm.batch_id] ?? []
-    if (!options.some((row) => row.id === reservationForm.batch_step_id)) {
+    const selectedIndexes = reservationForm.batch_step_ids
+      .map((id) => options.findIndex((row) => row.id === id))
+      .sort((left, right) => left - right)
+    if (selectedIndexes.some((index) => index < 0)) {
       return t('equipmentSchedule.errors.batchStepMismatch')
+    }
+    if (selectedIndexes.some((index, position) => position > 0 && index !== selectedIndexes[position - 1] + 1)) {
+      return t('equipmentSchedule.errors.batchStepsConsecutive')
     }
   }
 
@@ -1613,6 +1639,9 @@ async function saveReservation() {
     return
   }
 
+  const orderedBatchStepIds = (batchStepsByBatch.value[reservationForm.batch_id] ?? [])
+    .filter((row) => reservationForm.batch_step_ids.includes(row.id))
+    .map((row) => row.id)
   const payload = {
     reservation_id: modalMode.value === 'edit' ? reservationForm.id : null,
     expected_row_version: modalMode.value === 'edit' ? reservationRowVersion.value : null,
@@ -1620,7 +1649,8 @@ async function saveReservation() {
     equipment_id: equipment.id,
     reservation_type: reservationForm.reservation_type,
     batch_id: reservationForm.reservation_type === 'batch' ? reservationForm.batch_id || null : null,
-    batch_step_id: reservationForm.reservation_type === 'batch' ? reservationForm.batch_step_id || null : null,
+    batch_step_id: reservationForm.reservation_type === 'batch' ? orderedBatchStepIds[0] ?? null : null,
+    batch_step_ids: reservationForm.reservation_type === 'batch' ? orderedBatchStepIds : [],
     start_at: start.toISOString(),
     end_at: end.toISOString(),
     note: reservationForm.note.trim() || null,

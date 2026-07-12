@@ -1,5 +1,101 @@
 # Current Task
 
+## Active Implementation Task: Equipment Reservation And Step Execution UX Fixes
+
+## Goal
+- Remove archived batches from equipment reservation selection.
+- Let one equipment reservation cover a user-selected consecutive range of batch steps.
+- Make equipment assignment and material/output editing on the step execution page faster and easier to scan.
+
+## Scope
+- Filter `mes_batches.archived_at IS NULL` when loading reservation-dialog batch choices.
+- Add multi-select consecutive batch steps for batch reservations; persist the ordered step IDs in reservation metadata and retain the first selected step in `batch_step_id` for compatibility.
+- Present batch-step selection as a compact dropdown with checkbox rows and `select all` / `clear all` actions at the top.
+- Distinguish partial step rows discovered while rendering the board from a fully loaded batch step list, so opening the reservation modal always fetches every step in the selected batch.
+- Validate selected step IDs server-side as same-tenant, same-batch, unique, and consecutive by `step_no`.
+- Make multi-step reservations visible only on the selected execution steps.
+- Add a one-click action to prepare assignments from all currently unlinked reservations and clarify assignment creation copy.
+- Remove the four equipment-assignment summary cards (`required`, `reserved`, `in use`, and `mismatch`) from the step execution section header area.
+- Hide the assignment-role field from equipment assignment cards while retaining the existing `main`/`aux` default in saved payloads.
+- Default a new assignment's end timestamp to 24 hours after its start timestamp, including rows prepared from reservations.
+- Compact equipment assignment cards by reducing padding/gaps and placing the editable controls in one desktop row.
+- Replace the two-line assignment-note textarea with a single-line input limited to 120 characters.
+- Hide the `planned equipment requirements` panel from the step execution equipment-assignment section.
+- Remove explanatory helper notes beneath section titles and action toolbars throughout the step execution page.
+- Rename the Japanese step material heading from `原材料計画 / 実績` to `材料計画 / 実績`.
+- Keep each output-material row visually single-line by rendering material controls and destination controls horizontally.
+
+## Non-Goals
+- Do not create one overlapping reservation row per selected step.
+- Do not change reservation time arithmetic or infer separate start/end timestamps from planned step durations.
+- Do not redesign reservation/assignment database ownership, lifecycle transitions, or execution RPC authorization.
+- Do not change material/output persistence payloads.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/equipment-schedule-board-page.md`
+- `docs/UI/batch_step_execution.md`
+- `DB/function/112_public.equipment_operations_foundation.sql`
+- `DB/test/equipment_operations_foundation_contract.sql`
+- `beeradmin_tail/src/views/Pages/EquipmentScheduleBoard.vue`
+- `beeradmin_tail/src/views/Pages/components/EquipmentReservationDialog.vue`
+- `beeradmin_tail/src/views/Pages/equipment-schedule/types.ts`
+- `beeradmin_tail/src/views/Pages/equipment-schedule/utils.ts`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+## Data Model / API Changes
+- No table or column changes.
+- `equipment_reservation_preview/save` accept optional `batch_step_ids: uuid[]` and return the validated ordered array in the plan.
+- `equipment_reservation_save` stores multi-step membership in `equipment_reservation.meta_json.batch_step_ids`; `batch_step_id` remains the first selected step for compatibility.
+
+## Validation Plan
+- Extend SQL contracts for archived-batch independence, same-batch/consecutive step validation, metadata persistence, function versions, and existing single-step compatibility.
+- Add focused frontend lint for the changed Vue/TypeScript files.
+- Run frontend type-check and production build.
+- Run rollback-only equipment operations SQL contracts against local PostgreSQL.
+- Run `git diff --check`.
+
+## Final Decisions
+- Represent a consecutive multi-step reservation as one reservation/time window, not multiple overlapping rows.
+- Persist the ordered step range in `meta_json.batch_step_ids` and keep the first selected ID in `batch_step_id` so existing board labels and integrations remain compatible.
+- Treat an empty step selection as a batch-wide reservation; existing single-step reservations continue to work without metadata migration.
+- Reject archived batches in the server planner as well as excluding them from the modal, preventing stale clients from creating new archived-batch reservations.
+- Load all reservations for the current batch on the execution page, then show a metadata-scoped reservation only on its selected steps; legacy batch-wide reservations remain visible on all steps.
+- Improve assignment workflow with one-click preparation from every unlinked reservation and clearer “add equipment” copy; retain the existing transactional save RPC and lifecycle actions.
+- Keep output editing as a table but use horizontal material/destination controls and horizontal scrolling so one record remains one visual row.
+- Never use the presence of a partial `batchStepsByBatch` cache entry as proof that the modal's full batch step list has loaded.
+- Reuse the schedule board's multi-select dropdown interaction for reservation steps, with empty selection continuing to mean a batch-wide reservation.
+- Keep requirement-count validation and mismatch highlighting even though the redundant summary cards are removed.
+- Do not rewrite loaded assignment timestamps; the one-day end default applies only when preparing a new row or filling a previously empty start/end pair.
+- Preserve the existing note payload field; the note change is presentation/input-length validation only.
+- Continue using planned equipment requirements internally for minimum-count validation, option ranking, and mismatch highlighting even though the panel is hidden.
+- Preserve business note/comment inputs and validation feedback; only static explanatory helper copy is removed.
+
+## Validation Results
+- Rollback-only `DB/test/equipment_operations_foundation_contract.sql`: passed against local Supabase PostgreSQL, including a transaction-local three-step fixture that verifies consecutive preview, metadata persistence/first-step compatibility, and non-consecutive rejection.
+- Focused ESLint for `EquipmentScheduleBoard.vue`, `EquipmentReservationDialog.vue`, equipment-schedule types/utils, and `BatchStepExecution.vue`: passed.
+- `npm run type-check`: passed.
+- `npm run build`: passed; Vite reported only the existing large-chunk advisory.
+- `scripts/sql_deploy_local.sh --dry-run main`: passed.
+- `git diff --check`: passed.
+- In-app browser visual verification was attempted through the browser skill, but no in-app browser instance was available in this session.
+- Multi-step modal cache regression remediated: `ensureBatchStepsLoaded` always fetches the complete ordered batch list and replaces partial board-derived cache entries.
+- Post-remediation focused `EquipmentScheduleBoard.vue` ESLint, frontend type-check, production build, and `git diff --check`: passed; build retains only the existing large-chunk advisory.
+- Reservation step dropdown/select-all UX implemented by reusing `EquipmentScheduleMultiSelectFilter`; the closed control shows the selected summary and the open panel places select-all/clear-all actions above the checkbox list.
+- Post-dropdown focused component ESLint, frontend type-check, production build, and `git diff --check`: passed; build retains only the existing large-chunk advisory.
+- Equipment assignment summary cards removed; requirement-count validation and per-row reservation/mismatch behavior remain unchanged.
+- Post-removal focused `BatchStepExecution.vue` ESLint, frontend type-check, production build, and `git diff --check`: passed; build retains only the existing large-chunk advisory.
+- Static explanatory helper notes removed from all step-execution section headers and action toolbars; business note/comment inputs and feedback remain unchanged.
+- Post-removal focused `BatchStepExecution.vue` ESLint, frontend type-check, production build, helper-key usage scan, and `git diff --check`: passed; build retains only the existing large-chunk advisory.
+- Assignment role is hidden while internal `main`/`aux` defaults remain in save payloads; new manual and reservation-derived rows default `released_at` to JST `assigned_at + 24 hours` without rewriting loaded rows.
+- Post-change focused `BatchStepExecution.vue` ESLint, frontend type-check, production build, and `git diff --check`: passed; build retains only the existing large-chunk advisory.
+- Equipment assignment cards now use reduced padding/gaps and a six-column desktop control row; assignment note is a single-line input capped at 120 characters with the existing note payload unchanged.
+- Post-compaction focused `BatchStepExecution.vue` ESLint, frontend type-check, production build, and `git diff --check`: passed; build retains only the existing large-chunk advisory.
+- `予定設備要件` panel removed from the execution-page equipment section; requirement data remains active for validation, ranking, and mismatch feedback.
+- Post-removal focused `BatchStepExecution.vue` ESLint, frontend type-check, production build, and `git diff --check`: passed; build retains only the existing large-chunk advisory.
+
 ## Active Implementation Task: Batch Cancellation Intermediate-Output Rollback
 
 ## Goal

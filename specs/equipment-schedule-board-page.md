@@ -253,6 +253,10 @@ This spec reflects the current board implementation using `vis-timeline`.
 - site summary
 - batch
 - batch step
+- batch step range:
+  - batch reservations may select one or more consecutive steps in one operation
+  - one reservation row owns the shared time window; selected ordered step IDs are stored in `meta_json.batch_step_ids`
+  - archived batches are excluded from the batch selector and rejected by reservation validation
 - start time
 - end time
 - status

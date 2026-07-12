@@ -39,6 +39,11 @@ begin
         'public._equipment_operation_lock(uuid[])',
         'public.equipment_reservation_cancel(uuid,jsonb)'
       ) then '{"version":1}'
+      when v_signature in (
+        'public._equipment_reservation_plan(uuid,jsonb,uuid)',
+        'public.equipment_reservation_preview(jsonb)',
+        'public.equipment_reservation_save(jsonb)'
+      ) then '{"version":3}'
       else '{"version":2}'
     end;
     if v_version <> v_expected_version then
@@ -83,7 +88,10 @@ begin
   select pg_get_functiondef('public._equipment_reservation_plan(uuid,jsonb,uuid)'::regprocedure)
     into v_definition;
   if position('assignment.status = ''in_use''' in lower(v_definition)) = 0
-     or position('assignment.status in (''assigned'',''in_use'')' in lower(v_definition)) > 0 then
+     or position('assignment.status in (''assigned'',''in_use'')' in lower(v_definition)) > 0
+     or position('batch_steps_not_consecutive' in lower(v_definition)) = 0
+     or position('batch.archived_at is null' in lower(v_definition)) = 0
+     or position('batch_step_ids' in lower(v_definition)) = 0 then
     raise exception 'assignment selection/actual occupancy contract failed';
   end if;
 
@@ -91,7 +99,8 @@ begin
     into v_definition;
   if position('perform public._equipment_operation_lock' in lower(v_definition)) = 0
      or position('''draft''' in lower(v_definition)) = 0
-     or position('expected_row_version' in lower(v_definition)) = 0 then
+     or position('expected_row_version' in lower(v_definition)) = 0
+     or position('meta_json = (coalesce(reservation.meta_json' in lower(v_definition)) = 0 then
     raise exception 'reservation save lock/draft/version contract failed';
   end if;
 
@@ -215,6 +224,9 @@ declare
   v_reservation_result jsonb;
   v_reservation_id uuid;
   v_reservation_version bigint;
+  v_batch_id uuid;
+  v_step_ids uuid[];
+  v_multi_step_plan jsonb;
   v_conflict_seen boolean := false;
   v_stale_seen boolean := false;
 begin
@@ -342,6 +354,99 @@ begin
      or nullif(v_reservation_result -> 'reservation' ->> 'cancelled_at', '') is null
      or not exists (select 1 from mes.equipment_reservation where id = v_reservation_id) then
     raise exception 'reservation cancellation retention contract failed';
+  end if;
+
+  select batch.id, steps.ids
+    into v_batch_id, v_step_ids
+  from public.mes_batches batch
+  join lateral (
+    select array[first_step.id, second_step.id, third_step.id] as ids
+    from mes.batch_step first_step
+    join mes.batch_step second_step
+      on second_step.tenant_id = first_step.tenant_id
+     and second_step.batch_id = first_step.batch_id
+     and second_step.step_no = first_step.step_no + 1
+    join mes.batch_step third_step
+      on third_step.tenant_id = first_step.tenant_id
+     and third_step.batch_id = first_step.batch_id
+     and third_step.step_no = first_step.step_no + 2
+    where first_step.tenant_id = batch.tenant_id
+      and first_step.batch_id = batch.id
+    order by first_step.step_no
+    limit 1
+  ) steps on true
+  where batch.tenant_id = v_fixture.tenant_id
+    and batch.archived_at is null
+  order by batch.created_at desc
+  limit 1;
+
+  if v_batch_id is null then
+    insert into public.mes_batches (tenant_id, batch_code, batch_label, status)
+    values (
+      v_fixture.tenant_id,
+      'CONTRACT-MULTI-STEP-' || txid_current(),
+      'Rollback contract multi-step batch',
+      'planned'
+    )
+    returning id into v_batch_id;
+
+    insert into mes.batch_step (tenant_id, batch_id, step_no, step_code, step_name)
+    values
+      (v_fixture.tenant_id, v_batch_id, 1, 'CONTRACT-STEP-1', 'Contract step 1'),
+      (v_fixture.tenant_id, v_batch_id, 2, 'CONTRACT-STEP-2', 'Contract step 2'),
+      (v_fixture.tenant_id, v_batch_id, 3, 'CONTRACT-STEP-3', 'Contract step 3');
+
+    select array_agg(step.id order by step.step_no)
+      into v_step_ids
+    from mes.batch_step step
+    where step.tenant_id = v_fixture.tenant_id
+      and step.batch_id = v_batch_id;
+  end if;
+
+  v_multi_step_plan := public.equipment_reservation_preview(jsonb_build_object(
+      'site_id', v_fixture.site_id,
+      'equipment_id', v_fixture.equipment_id,
+      'reservation_type', 'batch',
+      'batch_id', v_batch_id,
+      'batch_step_ids', to_jsonb(v_step_ids),
+      'start_at', now() + interval '101 years',
+      'end_at', now() + interval '101 years 1 hour'
+    ));
+  if not coalesce((v_multi_step_plan ->> 'can_save')::boolean, false)
+     or v_multi_step_plan -> 'batch_step_ids' <> to_jsonb(v_step_ids) then
+    raise exception 'consecutive multi-step reservation preview contract failed: %', v_multi_step_plan;
+  end if;
+
+    v_reservation_result := public.equipment_reservation_save(jsonb_build_object(
+      'request_key', 'contract-multi-step-reservation-' || txid_current(),
+      'site_id', v_fixture.site_id,
+      'equipment_id', v_fixture.equipment_id,
+      'reservation_type', 'batch',
+      'batch_id', v_batch_id,
+      'batch_step_ids', to_jsonb(v_step_ids),
+      'start_at', now() + interval '101 years',
+      'end_at', now() + interval '101 years 1 hour'
+    ));
+  if v_reservation_result -> 'reservation' -> 'meta_json' -> 'batch_step_ids' <> to_jsonb(v_step_ids)
+     or (v_reservation_result -> 'reservation' ->> 'batch_step_id')::uuid <> v_step_ids[1] then
+    raise exception 'multi-step reservation persistence contract failed: %', v_reservation_result;
+  end if;
+
+    v_multi_step_plan := public.equipment_reservation_preview(jsonb_build_object(
+      'site_id', v_fixture.site_id,
+      'equipment_id', v_fixture.equipment_id,
+      'reservation_type', 'batch',
+      'batch_id', v_batch_id,
+      'batch_step_ids', jsonb_build_array(v_step_ids[1], v_step_ids[3]),
+      'start_at', now() + interval '102 years',
+      'end_at', now() + interval '102 years 1 hour'
+    ));
+  if not exists (
+    select 1
+    from jsonb_array_elements(v_multi_step_plan -> 'blockers') blocker(value)
+    where blocker.value ->> 'code' = 'batch_steps_not_consecutive'
+  ) then
+    raise exception 'non-consecutive step reservation was accepted: %', v_multi_step_plan;
   end if;
 end;
 $$;

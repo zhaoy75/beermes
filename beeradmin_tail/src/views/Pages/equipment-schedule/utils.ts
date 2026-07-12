@@ -81,6 +81,7 @@ export function createEmptyReservationForm(): ReservationFormState {
     equipment_id: '',
     batch_id: '',
     batch_step_id: '',
+    batch_step_ids: [],
     start_at: formatDateTimeInput(start),
     end_at: formatDateTimeInput(end),
     status: 'reserved',

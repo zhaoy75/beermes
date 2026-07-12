@@ -2875,3 +2875,43 @@
   - SQL deploy safety dry-run and `git diff --check`: passed.
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npm run lint -- --no-fix` in `beeradmin_tail`: failed with 2,982 pre-existing repository-wide errors; no frontend source files were changed.
+
+## Active Implementation Task: Recipe Enum Translations
+
+### Goal
+- Stop Vue I18n warnings for valid recipe enum values displayed in Recipe Edit.
+
+### Scope
+- Add the `operation` step-type label to Japanese and English recipe locale dictionaries.
+- Add the `per_batch` basis label, exposed through the normalized `recipe.basis.perBatch` key, to both locale dictionaries.
+- Preserve the existing enum translation and unknown-value fallback behavior.
+
+### Non-Goals
+- Do not change recipe node types, process-tree data, or Recipe Edit rendering logic.
+- Do not rename existing step-type labels.
+
+### Affected Files
+- `specs/current-task.md`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+### Data Model / API Changes
+- None.
+
+### Validation Plan
+- Parse both locale JSON files.
+- Verify both locales contain `recipe.stepTypes.operation`.
+- Run frontend type-check and focused locale/reference checks.
+- Run `git diff --check`.
+
+### Final Decisions
+- Added `recipe.stepTypes.operation` as `作業` in Japanese and `Operation` in English.
+- Added `recipe.basis.perBatch` as `バッチ当たり` in Japanese and `Per Batch` in English.
+- Recipe Edit continues using the existing `translateEnum` helper; no rendering or recipe-data changes were needed.
+- Validation results:
+  - Japanese and English locale JSON parse: passed.
+  - Locale key/value presence check: passed.
+  - Attached warning-log scan: `recipe.basis.perBatch` was the only missing key reported, and it is now present in both locales.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
+  - `git diff --check`: passed.

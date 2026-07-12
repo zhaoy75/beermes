@@ -4175,6 +4175,7 @@
     },
     "basis": {
       "perBase": "Per Base",
+      "perBatch": "Per Batch",
       "percentOfBase": "Percent Of Base",
       "fixedPerBatch": "Fixed Per Batch",
       "yieldBased": "Yield Based",
@@ -4212,6 +4213,7 @@
       "expression": "Expression"
     },
     "stepTypes": {
+      "operation": "Operation",
       "process": "Process",
       "prep": "Prep",
       "transfer": "Transfer",

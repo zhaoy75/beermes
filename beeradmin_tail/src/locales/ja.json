@@ -4170,6 +4170,7 @@
     },
     "basis": {
       "perBase": "基準当たり",
+      "perBatch": "バッチ当たり",
       "percentOfBase": "基準比率",
       "fixedPerBatch": "バッチ固定",
       "yieldBased": "収量基準",
@@ -4207,6 +4208,7 @@
       "expression": "条件式"
     },
     "stepTypes": {
+      "operation": "作業",
       "process": "工程",
       "prep": "準備",
       "transfer": "移送",

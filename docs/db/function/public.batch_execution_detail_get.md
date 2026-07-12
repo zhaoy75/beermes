@@ -24,10 +24,8 @@ public.batch_execution_detail_get(
   - `process_tree_summary`: derived grouped status for display only.
 
 ## Security / Validation
-- Require tenant-admin authority with `public._assert_tenant_admin()` and derive tenant server-side.
-- Reject normal authenticated tenant users while the execution summary remains hidden.
-- This is the hidden-validation authorization contract.
-- If the execution summary is promoted to ordinary tenant users, this spec and SQL implementation must be updated together with an explicit permission decision.
+- Allow authenticated tenant users and derive the tenant server-side with `public._assert_tenant()`.
+- Never accept a client-provided tenant id.
 - Return only rows belonging to the current tenant.
 - Raise if the batch is not found.
 

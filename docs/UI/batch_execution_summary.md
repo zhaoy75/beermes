@@ -10,12 +10,10 @@
 - Direct route: `/batches/:batchId/execution-summary`.
 
 ## Users and Permissions
-- While the execution summary is hidden:
-  - requires development mode plus tenant-admin or release-gated validation access
-  - normal tenant users must not see the route, menu entry, or action button
-  - server-side tenant and authorization validation is handled by `public.batch_execution_detail_get`; the page must not rely on client-provided tenant ids
-- After execution summary promotion:
-  - authenticated tenant-user access is allowed only if the backend RPC permission is explicitly updated to match
+- Authenticated tenant users may load the execution summary when the route is available.
+- Existing development-mode route visibility remains unchanged.
+- Server-side tenant validation is handled by `public.batch_execution_detail_get`; the page must not rely on client-provided tenant ids.
+- Execution write operations keep their separate authorization rules.
 
 ## Page Layout
 - Header:

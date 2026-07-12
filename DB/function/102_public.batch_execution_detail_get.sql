@@ -15,7 +15,7 @@ begin
     raise exception 'BEDG001: p_batch_id is required';
   end if;
 
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
 
   select jsonb_build_object(
     'batch', to_jsonb(b),
@@ -164,4 +164,4 @@ end;
 $$;
 revoke execute on function public.batch_execution_detail_get(uuid) from public, anon;
 grant execute on function public.batch_execution_detail_get(uuid) to authenticated, service_role;
-comment on function public.batch_execution_detail_get(uuid) is '{"version":2}';
+comment on function public.batch_execution_detail_get(uuid) is '{"version":3}';

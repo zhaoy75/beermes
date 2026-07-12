@@ -2688,3 +2688,53 @@
   - `rg -n "[ \t]+$" specs/current-task.md DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`: passed with no trailing whitespace matches.
   - `git diff --check -- specs/current-task.md DB/dml/mes/mes_recipe_highly_lively_ipa_10_b0349.sql`: passed.
   - SQL apply test: not run because no local PostgreSQL server is listening on `/tmp:5432`.
+
+## Active Implementation Task: Batch Execution Read Access
+
+### Goal
+- Allow authenticated tenant users to load the batch execution read model without receiving `BAD004: tenant admin role is required`.
+
+### Scope
+- Replace the tenant-admin assertion in `public.batch_execution_detail_get` with the standard server-derived tenant assertion.
+- Preserve tenant isolation by continuing to scope every query to the tenant id from signed JWT `app_metadata`.
+- Update the function and UI documentation to reflect that the execution read model is available to authenticated tenant users.
+- Add a SQL contract test that prevents the read model from reverting to tenant-admin-only authorization.
+
+### Non-Goals
+- Do not relax authorization for execution writes, equipment assignment writes, batch deletion, or recipe release.
+- Do not change the RPC signature or response payload.
+- Do not change frontend routing or page layout.
+- Do not accept a client-provided tenant id.
+
+### Affected Files
+- `specs/current-task.md`
+- `docs/db/function/public.batch_execution_detail_get.md`
+- `docs/UI/batch_execution_summary.md`
+- `DB/function/102_public.batch_execution_detail_get.sql`
+- `DB/test/batch_execution_detail_get_contract.sql`
+
+### Data Model / API Changes
+- No schema or payload changes.
+- `public.batch_execution_detail_get(uuid)` authorization changes from tenant admin to authenticated tenant context.
+- The stored-function version increments from 2 to 3.
+
+### Validation Plan
+- Run the focused SQL contract test in a rolled-back transaction.
+- Apply the function to the local database and call it with a non-admin tenant member JWT context.
+- Confirm cross-tenant batch ids still return `BEDG002` rather than data.
+- Run the SQL deploy safety dry-run.
+- Run `git diff --check` for touched files.
+
+### Final Decisions
+- `public.batch_execution_detail_get(uuid)` now uses `public._assert_tenant()` so authenticated tenant users can read the execution model; tenant-admin authorization remains unchanged for write operations.
+- The RPC still derives tenant identity exclusively from JWT `app_metadata` and scopes the batch lookup and all child queries by that tenant.
+- The stored-function version is now 3; its signature, grants, and response payload are unchanged.
+- Added a focused SQL contract test for the tenant assertion, function version, execute grants, and tenant-scoped batch predicate.
+- Validation results:
+  - `DB/test/batch_execution_detail_get_contract.sql`: passed in a rolled-back local transaction.
+  - Local authenticated non-admin JWT simulation: same-tenant batch read passed and returned the expected tenant id.
+  - Local cross-tenant batch read: blocked with `BEDG002: batch not found`.
+  - Local function apply: passed.
+  - SQL deploy safety dry-run: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npm run lint -- --no-fix` in `beeradmin_tail`: failed with 2,982 pre-existing repository-wide errors; no frontend files were changed by this task.

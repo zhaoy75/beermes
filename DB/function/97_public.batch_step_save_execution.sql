@@ -32,7 +32,7 @@ begin
     raise exception 'BSSE001: p_batch_step_id is required';
   end if;
 
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
   v_actor_user_id := auth.uid();
   v_patch := coalesce(p_patch, '{}'::jsonb);
 
@@ -286,6 +286,6 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_save_execution(uuid, jsonb) is '{"version":3}';
+comment on function public.batch_step_save_execution(uuid, jsonb) is '{"version":4}';
 revoke execute on function public.batch_step_save_execution(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_execution(uuid, jsonb) to authenticated, service_role;

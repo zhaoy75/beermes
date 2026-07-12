@@ -37,9 +37,9 @@ For an existing tank, capacity UOM cannot change after material history. Capacit
 - `equipment_reservation_confirm(uuid,jsonb)` moves `reserved -> confirmed`.
 - `equipment_reservation_cancel(uuid,jsonb)` moves an active planned reservation to `cancelled` and records actor/time/reason.
 
-All commands derive tenant and actor server-side, use the shared equipment lock, apply optimistic row versions, and validate half-open `[start,end)` overlaps against active exclusive reservations and `in_use` assignment intervals. An `assigned` row is a selection and does not occupy the actual timeline. Phase 1A treats active exclusive reservations as `reserved`, `confirmed`, or `in_progress`; drafts do not block another plan until reserved.
+Reservation commands allow authenticated tenant users. They derive tenant and actor server-side, use the shared equipment lock, apply optimistic row versions, and validate half-open `[start,end)` overlaps against active exclusive reservations and `in_use` assignment intervals. An `assigned` row is a selection and does not occupy the actual timeline. Phase 1A treats active exclusive reservations as `reserved`, `confirmed`, or `in_progress`; drafts do not block another plan until reserved.
 
-Batch-step assignment replacement requires tenant-administrator authorization inside the RPC. Condition transitions away from `serviceable` reject equipment with positive projected inventory or an effective active material allocation; allocation release remains available through the lock-only cleanup path.
+Batch-step assignment replacement allows authenticated tenant users as part of normal step execution. Equipment master/profile/lifecycle/archive commands remain tenant-admin-only. Condition transitions away from `serviceable` reject equipment with positive projected inventory or an effective active material allocation; allocation release remains available through the lock-only cleanup path.
 
 ## Deployment Order
 

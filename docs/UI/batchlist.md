@@ -8,10 +8,9 @@
 
 ## Users and Permissions
 - Admin / tenant admin: can edit batches and can run controlled cancellation for batches with movement/business history.
-- Recipe-backed batch creation is hidden while recipe release is under validation:
-  - normal tenant users keep the existing batch-header creation behavior
-  - recipe selection and tree release actions require development mode plus tenant-admin or release-gated access
-  - backend release RPCs must enforce this even if a client crafts a request
+- Authenticated tenant users may create batches from approved recipes when recipe selection is available.
+- Draft recipe release remains tenant-admin-only even if a client crafts `allow_draft = true`.
+- Existing development-mode visibility for recipe selection remains unchanged.
 - Tenant User:
   - can physically delete only batches with no movement history, no tax report refs, no active tax corrections, and no MES execution/business history
   - cannot delete/cancel a batch with movements or other business history

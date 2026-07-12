@@ -24,7 +24,7 @@ begin
     raise exception 'RPTP001: p_recipe_version_id is required';
   end if;
 
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
 
   select
     rv.recipe_body_json,
@@ -771,4 +771,4 @@ end;
 $$;
 revoke execute on function public.recipe_process_tree_preview(uuid) from public, anon;
 grant execute on function public.recipe_process_tree_preview(uuid) to authenticated, service_role;
-comment on function public.recipe_process_tree_preview(uuid) is '{"version":3}';
+comment on function public.recipe_process_tree_preview(uuid) is '{"version":4}';

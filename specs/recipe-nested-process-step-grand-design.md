@@ -220,16 +220,15 @@ Example released snapshot metadata:
 
 ### New Additive RPCs
 - `public.recipe_process_tree_preview(p_recipe_version_id uuid) returns jsonb`
-  - requires tenant-admin or release-gated authorization while the feature is hidden
-  - post-promotion tenant-user preview access requires an explicit backend permission change
+  - allows authenticated tenant-user preview access while retaining development-mode UI visibility
   - validates tree shape
   - returns flattened executable preview
   - returns warnings separately from errors
   - warnings include empty draft groups that are not release-blocking
   - errors include duplicate executable codes, invalid dependencies, missing executable leaves, and circular dependencies
 - `public.create_batch_from_recipe_tree_release(p_doc jsonb) returns jsonb`
-  - requires tenant-admin or release-gated authorization while hidden
-  - selects approved recipe version unless `allow_draft` is explicitly allowed for development
+  - allows authenticated tenant users to release approved recipes
+  - requires tenant-admin authority when `allow_draft = true`
   - traverses `flow.process_tree[]`
   - writes executable leaf rows to `mes.batch_step`
   - writes material plans for leaf `material_inputs`
@@ -333,8 +332,8 @@ Example released snapshot metadata:
 - Implementation should use a proven Vue drag-and-drop library when source work starts, unless the existing frontend stack already provides an equivalent local pattern.
 
 ### Batch Edit
-- Tenant-user execution visibility is the post-promotion target.
-- While hidden, execution detail and summary actions require development-mode and tenant-admin or release-gated access.
+- Authenticated tenant users may read execution detail/summary data and perform normal step execution when development-mode routing makes the feature visible.
+- Development-mode visibility remains separate from backend tenant authorization.
 - Keep the compact execution table.
 - Display group/path context:
   - `Brewing / Mashing / Mash In`

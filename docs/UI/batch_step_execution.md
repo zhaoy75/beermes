@@ -11,14 +11,12 @@
 ## Route
 - `/batches/:batchId/step/:stepId`
 - Route remains release-gated / development-gated until explicitly promoted.
-- Normal users must not see this page or related navigation while the feature is hidden.
+- Authenticated tenant users may use the page when development-mode routing makes it available.
 
 ## Users and Permissions
-- While step execution is hidden:
-  - route/menu/action access requires development mode plus tenant-admin or release-gated validation access
-  - normal tenant users must not see the page or call hidden execution RPCs directly
-- After step execution is promoted:
-  - Tenant User can input and maintain step execution data according to the promoted backend policy
+- Authenticated tenant users can input and maintain batch-step execution data.
+- Existing development-mode route visibility remains unchanged.
+- Administrative rollback, cancellation, and manual step-definition operations retain their separate tenant-admin rules.
 
 ## Page Layout
 - batch / step context

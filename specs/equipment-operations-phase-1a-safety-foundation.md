@@ -218,7 +218,8 @@ Rules:
 
 Rules:
 
-- Require tenant admin in Phase 1A, matching current operational write authority.
+- Allow authenticated tenant users as normal equipment-scheduling operators.
+- Continue deriving tenant and actor server-side; never accept a client-provided tenant id.
 - Use fixed `timestamptz` values supplied by the JST-aware UI.
 - Require `start_at < end_at` and active-record/active-lifecycle/serviceable equipment for batch reservations.
 - Maintenance/CIP/manual-block allow the matching condition policy but still reject archived/retired equipment.

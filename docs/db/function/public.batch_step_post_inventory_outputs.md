@@ -18,8 +18,8 @@ public.batch_step_post_inventory_outputs(
 - `p_rows`: array of output rows from the step execution page. If empty, the function reads `mes.batch_step.actual_params.material_outputs`.
 
 ## Rules
-- Server requires tenant-admin authority with `public._assert_tenant_admin()` and derives tenant server-side.
-- Normal authenticated tenant users cannot post hidden intermediate-output inventory receipts directly.
+- Server allows authenticated tenant users and derives tenant server-side with `public._assert_tenant()`.
+- The server never accepts a client-provided tenant id.
 - Batch must be live.
 - Only rows with `output_type = 'intermediate'` and positive `actual_qty` are posted.
 - Destination site is resolved from row `dest_site_id` or batch metadata site fields.

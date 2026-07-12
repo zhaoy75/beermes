@@ -34,6 +34,11 @@
 ## Affected Files
 - `specs/current-task.md`
 - `specs/equipment-schedule-board-page.md`
+- `specs/equipment-operations-phase-1a-safety-foundation.md`
+- `specs/mes-execution-inventory-grand-design.md`
+- `specs/recipe-nested-process-step-grand-design.md`
+- `specs/shubo-management-grand-design.md`
+- `docs/UI/batchedit.md`
 - `docs/UI/batch_step_execution.md`
 - `DB/function/112_public.equipment_operations_foundation.sql`
 - `DB/test/equipment_operations_foundation_contract.sql`
@@ -2726,7 +2731,7 @@
 - Run `git diff --check` for touched files.
 
 ### Final Decisions
-- `public.batch_execution_detail_get(uuid)` now uses `public._assert_tenant()` so authenticated tenant users can read the execution model; tenant-admin authorization remains unchanged for write operations.
+- `public.batch_execution_detail_get(uuid)` now uses `public._assert_tenant()` so authenticated tenant users can read the execution model; the later operational authorization audit below separately promotes normal execution writes while retaining administrative write restrictions.
 - The RPC still derives tenant identity exclusively from JWT `app_metadata` and scopes the batch lookup and all child queries by that tenant.
 - The stored-function version is now 3; its signature, grants, and response payload are unchanged.
 - Added a focused SQL contract test for the tenant assertion, function version, execute grants, and tenant-scoped batch predicate.
@@ -2738,3 +2743,135 @@
   - SQL deploy safety dry-run: passed.
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npm run lint -- --no-fix` in `beeradmin_tail`: failed with 2,982 pre-existing repository-wide errors; no frontend files were changed by this task.
+
+## Active Implementation Task: Tenant-User Batch Creation
+
+### Goal
+- Allow authenticated tenant users to create a batch from an approved recipe without receiving `BAD004: tenant admin role is required`.
+
+### Scope
+- Promote process-tree preview and approved flat/tree recipe release from tenant-admin-only to authenticated tenant-user access.
+- Continue deriving tenant identity server-side from signed JWT `app_metadata`.
+- Keep `allow_draft = true` release restricted to tenant admins.
+- Preserve all recipe ownership, approval-status, process-tree validation, and tenant-scoping checks.
+- Update the RPC and Batch List documentation and add a focused SQL authorization contract test.
+
+### Non-Goals
+- Do not change batch creation payloads or response payloads.
+- Do not allow normal tenant users to create batches from draft recipe versions.
+- Do not change batch deletion, cancellation, manual step creation, execution writes, or recipe authoring permissions.
+- Do not change frontend layout or routing.
+- Do not change the legacy `public.create_batch_from_recipe` signature in this task.
+
+### Affected Files
+- `specs/current-task.md`
+- `docs/UI/batchlist.md`
+- `docs/db/function/public.recipe_process_tree_preview.md`
+- `docs/db/function/public.create_batch_from_recipe_release.md`
+- `docs/db/function/public.create_batch_from_recipe_tree_release.md`
+- `DB/function/101_public.create_batch_from_recipe_release.sql`
+- `DB/function/104_public.recipe_process_tree_preview.sql`
+- `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
+- `DB/test/batch_recipe_release_authorization_contract.sql`
+
+### Data Model / API Changes
+- No table, signature, request, or response changes.
+- `public.recipe_process_tree_preview(uuid)` changes from tenant admin to authenticated tenant context and increments from version 3 to 4.
+- `public.create_batch_from_recipe_release(jsonb)` and `public.create_batch_from_recipe_tree_release(jsonb)` use authenticated tenant context for approved release, retain tenant-admin enforcement for `allow_draft = true`, and increment to versions 4 and 9 respectively.
+
+### Validation Plan
+- Run the focused SQL authorization contract test in a rolled-back transaction.
+- Apply the three functions locally.
+- Simulate an authenticated non-admin JWT and create approved flat/tree batches inside rolled-back transactions when matching fixtures exist.
+- Confirm draft release remains blocked with `BAD004` for a non-admin context.
+- Confirm cross-tenant recipe ids remain unavailable.
+- Run SQL deploy safety dry-run, type-check, lint, and `git diff --check`.
+
+### Final Decisions
+- Approved recipe process-tree preview and flat/tree batch creation now use `public._assert_tenant()` and are available to authenticated tenant users.
+- Both release functions call `public._assert_tenant_admin()` only when the caller explicitly requests `allow_draft = true`.
+- Tenant, recipe ownership, approval-status, and tree-validation checks remain unchanged; no client-provided tenant id was introduced.
+- Stored-function versions are now 4 for flat release, 4 for process-tree preview, and 9 for tree release.
+- Added a focused SQL contract test for assertions, versions, anonymous denial, and authenticated execute grants.
+- Validation results:
+  - `DB/test/batch_recipe_release_authorization_contract.sql`: passed in a rolled-back local transaction.
+  - Local function apply for all three RPCs: passed.
+  - Authenticated non-admin process-tree preview: passed with `can_release = true`.
+  - Authenticated non-admin approved tree batch creation: passed and produced a batch id inside a rolled-back transaction.
+  - Non-admin `allow_draft = true`: blocked with `BAD004` as required.
+  - Cross-tenant recipe preview: blocked with `RPTP002: recipe version not found`.
+  - Approved flat runtime creation: not run because the local database has no approved flat recipe fixture; the flat authorization path passed the SQL contract test.
+  - SQL deploy safety dry-run and `git diff --check`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npm run lint -- --no-fix` in `beeradmin_tail`: failed with 2,982 pre-existing repository-wide errors; no frontend files were changed by this task.
+
+## Active Implementation Task: Tenant-User Operational RPC Authorization Audit
+
+### Goal
+- Remove remaining `BAD004` failures from authenticated-user production workflows whose routes and UI are already available to ordinary tenant users.
+
+### Scope
+- Promote batch-step execution saves, material actual saves, equipment assignment saves, intermediate-output posting, and backflush completion to authenticated tenant context.
+- Promote equipment reservation preview, save, reserve, confirm, and cancel to authenticated tenant context.
+- Preserve all existing tenant scoping, live-batch checks, state machines, locks, optimistic versions, inventory guards, idempotency, and audit behavior.
+- Update affected function/UI documentation and SQL authorization contracts.
+- Audit every frontend-called RPC that still uses `public._assert_tenant_admin()` and document intentional exclusions.
+
+### Non-Goals
+- Do not relax tenant-admin authorization for batch cancellation/rollback, manual batch-step definition, equipment master maintenance, draft recipe release, manual Shubo receive/dispose, equipment-material movement/allocation commands, or inventory-output rollback.
+- Do not change request/response payloads or database schemas.
+- Do not add a new operator/supervisor role model.
+- Do not change frontend layout or routing.
+
+### Affected Files
+- `specs/current-task.md`
+- `docs/UI/batch_step_execution.md`
+- `specs/equipment-schedule-board-page.md`
+- `docs/db/function/public.batch_step_save_execution.md`
+- `docs/db/function/public.batch_step_save_material_actuals.md`
+- `docs/db/function/public.batch_step_post_inventory_outputs.md`
+- `docs/db/function/public.batch_step_complete_backflush_release.md`
+- `docs/db/function/public.equipment-operations-foundation.md`
+- `DB/function/73_public.batch_step_save_equipment_assignments.sql`
+- `DB/function/97_public.batch_step_save_execution.sql`
+- `DB/function/98_public.batch_step_save_material_actuals.sql`
+- `DB/function/100_public.batch_step_post_inventory_outputs.sql`
+- `DB/function/103_public.batch_step_complete_backflush_release.sql`
+- `DB/function/112_public.equipment_operations_foundation.sql`
+- `DB/test/equipment_operations_foundation_contract.sql`
+- `DB/test/tenant_user_operational_authorization_contract.sql`
+
+### Data Model / API Changes
+- No schema, signature, request, or response changes.
+- The ten operational public RPCs switch from `public._assert_tenant_admin()` to `public._assert_tenant()`.
+- Stored-function versions increment for every changed authorization behavior.
+
+### Validation Plan
+- Run the new focused tenant-user authorization contract in a rolled-back transaction.
+- Run the updated equipment operations contract.
+- Apply changed functions locally and simulate authenticated non-admin calls against same-tenant fixtures.
+- Confirm cross-tenant identifiers remain hidden/not found.
+- Confirm intentionally administrative frontend-called RPCs still contain tenant-admin assertions.
+- Run SQL deploy safety dry-run, type-check, lint, and `git diff --check`.
+
+### Final Decisions
+- Promoted normal batch-step execution writes: execution state/results, material actuals, equipment assignments, intermediate-output posting, and backflush completion.
+- Promoted normal equipment scheduling writes: reservation preview/save/reserve/confirm/cancel.
+- All promoted RPCs still derive tenant from JWT `app_metadata`; their tenant predicates, live-batch checks, locks, row versions, state transitions, inventory validation, and idempotency behavior are unchanged.
+- Intentionally retained tenant-admin assertions for draft recipe release, batch cancellation/rollback, manual batch-step definition, equipment master/lifecycle/archive, manual Shubo receive/dispose, equipment-material allocation/transfer/reversal, and inventory-output rollback.
+- Stored-function versions now reflect the authorization changes: assignment 5, execution 4, material actuals 9, intermediate outputs 7, backflush release 4, reservation preview/save 4, reservation transition/reserve/confirm 3, and reservation cancel 2.
+- Added `DB/test/tenant_user_operational_authorization_contract.sql` and updated the equipment operations contract version/authorization expectations.
+- Validation results:
+  - New tenant-user operational authorization contract: passed in a rolled-back local transaction.
+  - Updated equipment operations foundation contract: passed.
+  - Existing equipment-material integration contract: passed; its optional runtime fixture section was skipped because no suitable fixture was found.
+  - Local function apply: passed for all changed operational RPCs.
+  - Authenticated non-admin same-tenant execution save: passed.
+  - Authenticated non-admin material actual and equipment assignment saves: passed inside a rolled-back transaction.
+  - Authenticated non-admin equipment reservation save: passed and produced a draft inside a rolled-back transaction.
+  - Reservation transition reached reservation business validation rather than `BAD004`; the selected existing reservation was blocked because its linked batch was inactive.
+  - Intermediate-output and backflush RPC probes reached tenant-scoped `batch step not found` business errors rather than `BAD004`.
+  - Cross-tenant execution step id: blocked with `BSSE003: batch step not found`.
+  - SQL deploy safety dry-run and `git diff --check`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npm run lint -- --no-fix` in `beeradmin_tail`: failed with 2,982 pre-existing repository-wide errors; no frontend source files were changed.

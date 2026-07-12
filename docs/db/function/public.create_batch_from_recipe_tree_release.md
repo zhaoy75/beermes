@@ -22,12 +22,11 @@ public.create_batch_from_recipe_tree_release(
 - `p_doc.batch_template_key`: optional `registry_def(kind = 'batch_template').def_key` override for execution trace/data-capture resolution.
 
 ## Security / Validation
-- Require tenant-admin or release-gated authority while the feature remains hidden.
-- This is the hidden-validation authorization contract.
-- If tree release is promoted beyond tenant-admin users, this spec and SQL implementation must be updated together with an explicit permission decision.
-- Derive tenant server-side.
+- Allow authenticated tenant users to create a batch from an approved recipe.
+- Derive tenant server-side with `public._assert_tenant()` and never accept a client-provided tenant id.
+- Require tenant-admin authority when `allow_draft = true`.
 - Validate recipe and selected recipe version belong to tenant.
-- Require approved selected version unless `allow_draft = true` in a gated workflow.
+- Require approved selected version unless `allow_draft = true` in a tenant-admin workflow.
 - Validate `recipe_body_json.flow.process_tree[]` using the same rules as `public.recipe_process_tree_preview`.
 - Reject release when preview has release-blocking errors.
 

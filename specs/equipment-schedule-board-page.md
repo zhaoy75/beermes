@@ -15,6 +15,11 @@ This spec reflects the current board implementation using `vis-timeline`.
 - Recommended:
   - `/equipment-schedule`
 
+## Users and Permissions
+- Authenticated tenant users may view the board and create, edit, reserve, confirm, or cancel equipment reservations.
+- Tenant identity and actor identity are derived server-side; the client never supplies a tenant id.
+- Equipment master maintenance and lifecycle changes remain tenant-admin operations outside this page.
+
 ## Menu Placement
 - recommended sidebar group:
   - `製造管理 / Production`

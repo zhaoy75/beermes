@@ -1347,12 +1347,12 @@ declare
   v_tenant uuid;
   v_reservation_id uuid;
 begin
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
   v_reservation_id := nullif(btrim(coalesce(p_doc ->> 'reservation_id', '')), '')::uuid;
   return public._equipment_reservation_plan(v_tenant, p_doc, v_reservation_id);
 end;
 $$;
-comment on function public.equipment_reservation_preview(jsonb) is '{"version":3}';
+comment on function public.equipment_reservation_preview(jsonb) is '{"version":4}';
 
 create or replace function public.equipment_reservation_save(p_doc jsonb)
 returns jsonb
@@ -1377,7 +1377,7 @@ declare
   v_reservation_meta jsonb;
   v_result jsonb;
 begin
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
   v_actor := auth.uid();
   v_request_key := nullif(btrim(coalesce(p_doc ->> 'request_key', '')), '');
   v_reservation_id := nullif(btrim(coalesce(p_doc ->> 'reservation_id', '')), '')::uuid;
@@ -1480,7 +1480,7 @@ begin
   return public._equipment_command_finish(v_tenant, v_receipt_id, v_result, 'equipment_reservation', v_reservation_id);
 end;
 $$;
-comment on function public.equipment_reservation_save(jsonb) is '{"version":3}';
+comment on function public.equipment_reservation_save(jsonb) is '{"version":4}';
 
 create or replace function public._equipment_reservation_transition(
   p_reservation_id uuid,
@@ -1509,7 +1509,7 @@ declare
   v_action text;
   v_command text;
 begin
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
   v_actor := auth.uid();
   v_action := lower(p_action);
   v_command := 'equipment_reservation_' || v_action;
@@ -1595,25 +1595,25 @@ begin
   return public._equipment_command_finish(v_tenant, v_receipt_id, v_result, 'equipment_reservation', p_reservation_id);
 end;
 $$;
-comment on function public._equipment_reservation_transition(uuid, jsonb, text) is '{"version":2}';
+comment on function public._equipment_reservation_transition(uuid, jsonb, text) is '{"version":3}';
 
 create or replace function public.equipment_reservation_reserve(p_reservation_id uuid, p_doc jsonb)
 returns jsonb language sql security definer
 set search_path = public, mes, audit_internal, pg_temp
 as $$ select public._equipment_reservation_transition(p_reservation_id, p_doc, 'reserve') $$;
-comment on function public.equipment_reservation_reserve(uuid, jsonb) is '{"version":2}';
+comment on function public.equipment_reservation_reserve(uuid, jsonb) is '{"version":3}';
 
 create or replace function public.equipment_reservation_confirm(p_reservation_id uuid, p_doc jsonb)
 returns jsonb language sql security definer
 set search_path = public, mes, audit_internal, pg_temp
 as $$ select public._equipment_reservation_transition(p_reservation_id, p_doc, 'confirm') $$;
-comment on function public.equipment_reservation_confirm(uuid, jsonb) is '{"version":2}';
+comment on function public.equipment_reservation_confirm(uuid, jsonb) is '{"version":3}';
 
 create or replace function public.equipment_reservation_cancel(p_reservation_id uuid, p_doc jsonb)
 returns jsonb language sql security definer
 set search_path = public, mes, audit_internal, pg_temp
 as $$ select public._equipment_reservation_transition(p_reservation_id, p_doc, 'cancel') $$;
-comment on function public.equipment_reservation_cancel(uuid, jsonb) is '{"version":1}';
+comment on function public.equipment_reservation_cancel(uuid, jsonb) is '{"version":2}';
 
 revoke all on function public._equipment_command_begin(uuid, text, text, text) from public, anon, authenticated;
 revoke all on function public._equipment_command_finish(uuid, uuid, jsonb, text, uuid) from public, anon, authenticated;

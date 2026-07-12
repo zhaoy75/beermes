@@ -240,13 +240,13 @@
 
 ### Batch Step Execution
 - Actual inventory posting happens in `BatchStepExecution`.
-- The first release should follow the existing authorization model of the reused batch-step RPCs.
-- `public.batch_step_complete_backflush_release` and `public.batch_step_post_inventory_outputs` currently require tenant-admin authority; normal-operator promotion requires an explicit later release decision or a thin authorized wrapper that still delegates inventory posting to the existing function.
+- Authenticated tenant users may execute the reused batch-step RPCs; tenant and actor remain server-derived.
+- `public.batch_step_complete_backflush_release` and `public.batch_step_post_inventory_outputs` are normal operator paths with existing inventory, trace, and completion guards unchanged.
 - For `consume` actions:
   - user selects a `SHUBO` lot
   - user enters actual L quantity
   - UI saves actual rows through existing `public.batch_step_save_material_actuals`
-  - `public.batch_step_save_material_actuals` currently requires tenant-admin authority; normal-operator promotion requires an explicit later release decision or a thin authorized wrapper
+  - `public.batch_step_save_material_actuals` allows authenticated tenant users and retains tenant/lot/UOM/inventory validation
   - completion calls existing `public.batch_step_complete_backflush_release`
   - posted movement keeps existing `doc_type = production_issue` and `meta.source = batch_step_backflush`
   - `public.shubo_ledger_get` displays that movement as `SHUBO_PITCH` when the consumed material type is `SHUBO`

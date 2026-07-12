@@ -66,7 +66,7 @@ declare
   v_planned_qty numeric;
   v_exists_in_steps boolean;
 begin
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
   v_doc := coalesce(p_doc, '{}'::jsonb);
 
   if jsonb_typeof(v_doc) <> 'object' then
@@ -92,6 +92,10 @@ begin
   v_notes := nullif(v_doc ->> 'notes', '');
   v_allow_draft := lower(coalesce(v_doc ->> 'allow_draft', 'false')) = 'true';
   v_scale_factor := coalesce(nullif(btrim(coalesce(v_doc ->> 'scale_factor', '')), '')::numeric, 1);
+
+  if v_allow_draft then
+    perform public._assert_tenant_admin();
+  end if;
 
   if v_recipe_id is null then
     raise exception 'CBTR002: recipe_id is required or invalid';
@@ -1087,4 +1091,4 @@ end;
 $$;
 revoke execute on function public.create_batch_from_recipe_tree_release(jsonb) from public, anon;
 grant execute on function public.create_batch_from_recipe_tree_release(jsonb) to authenticated, service_role;
-comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":8}';
+comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":9}';

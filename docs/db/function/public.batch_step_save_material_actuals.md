@@ -27,8 +27,8 @@ public.batch_step_save_material_actuals(
 - `note`
 
 ## Security / Validation
-- Require tenant-admin authority with `public._assert_tenant_admin()` and derive tenant server-side.
-- Reject normal authenticated tenant users before reading or writing material actuals.
+- Allow authenticated tenant users and derive tenant server-side with `public._assert_tenant()`.
+- Never accept a client-provided tenant id.
 - Assert target step belongs to tenant.
 - Assert parent batch is live with `public._assert_live_batch_for_write`.
 - Reject material actual IDs that do not belong to the selected step.

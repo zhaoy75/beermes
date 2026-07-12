@@ -105,7 +105,7 @@
   - `intermediateInventory`
 - If the app keeps using the current `DEVELOPMENT_MODE_ENABLED` gate, do not replace it during the first implementation. Add narrower feature flags only when release needs differ by feature.
 - Page specs that list `Tenant User` access describe the post-promotion target behavior.
-- During hidden validation, recipe authoring, tree preview/release, step execution, and execution summary actions require development-mode plus tenant-admin or release-gated backend authorization.
+- During hidden validation, development-mode visibility remains in place. Authenticated tenant users may preview/release approved recipes, read execution summaries, and perform step execution; recipe authoring, draft release, manual step definition, and administrative rollback retain their separate authorization rules.
 
 ## Usability Review
 - Recipe editor:

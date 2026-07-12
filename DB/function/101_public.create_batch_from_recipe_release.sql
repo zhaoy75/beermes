@@ -21,7 +21,7 @@ declare
   v_batch_id uuid;
   v_first_step_id uuid;
 begin
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
   v_doc := coalesce(p_doc, '{}'::jsonb);
 
   if jsonb_typeof(v_doc) <> 'object' then
@@ -41,6 +41,10 @@ begin
   v_notes := nullif(v_doc ->> 'notes', '');
   v_allow_draft := coalesce((v_doc ->> 'allow_draft')::boolean, false);
   v_scale_factor := coalesce(nullif(btrim(coalesce(v_doc ->> 'scale_factor', '')), '')::numeric, 1);
+
+  if v_allow_draft then
+    perform public._assert_tenant_admin();
+  end if;
 
   if v_recipe_id is null then
     raise exception 'CBFR002: recipe_id is required';
@@ -165,4 +169,4 @@ end;
 $$;
 revoke execute on function public.create_batch_from_recipe_release(jsonb) from public, anon;
 grant execute on function public.create_batch_from_recipe_release(jsonb) to authenticated, service_role;
-comment on function public.create_batch_from_recipe_release(jsonb) is '{"version":3}';
+comment on function public.create_batch_from_recipe_release(jsonb) is '{"version":4}';

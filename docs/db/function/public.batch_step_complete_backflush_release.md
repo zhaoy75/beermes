@@ -13,8 +13,8 @@ public.batch_step_complete_backflush_release(
 ```
 
 ## Behavior
-- Requires tenant-admin authority with `public._assert_tenant_admin()` and derives tenant server-side.
-- Rejects normal authenticated tenant users before release-flow validation or backflush delegation.
+- Allows authenticated tenant users and derives tenant server-side with `public._assert_tenant()`.
+- Never accepts a client-provided tenant id.
 - Reads the current step and validates the patch payload.
 - Blocks completion when a required HACCP / CCP row has no result status.
 - Blocks completion when required trace captures or fields are missing, or numeric trace constraints are violated.

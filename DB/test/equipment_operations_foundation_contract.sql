@@ -36,13 +36,17 @@ begin
       when v_signature in (
         'public._equipment_command_begin(uuid,text,text,text)',
         'public._equipment_command_finish(uuid,uuid,jsonb,text,uuid)',
-        'public._equipment_operation_lock(uuid[])',
-        'public.equipment_reservation_cancel(uuid,jsonb)'
+        'public._equipment_operation_lock(uuid[])'
       ) then '{"version":1}'
       when v_signature in (
-        'public._equipment_reservation_plan(uuid,jsonb,uuid)',
         'public.equipment_reservation_preview(jsonb)',
         'public.equipment_reservation_save(jsonb)'
+      ) then '{"version":4}'
+      when v_signature in (
+        'public._equipment_reservation_plan(uuid,jsonb,uuid)',
+        'public._equipment_reservation_transition(uuid,jsonb,text)',
+        'public.equipment_reservation_reserve(uuid,jsonb)',
+        'public.equipment_reservation_confirm(uuid,jsonb)'
       ) then '{"version":3}'
       else '{"version":2}'
     end;
@@ -116,8 +120,9 @@ begin
     into v_definition;
   if position('perform public._equipment_operation_lock' in lower(v_definition)) = 0
      or position('input_row.status_text = ''in_use''' in lower(v_definition)) = 0
-     or position('v_tenant := public._assert_tenant_admin()' in lower(v_definition)) = 0
-     or obj_description('public.batch_step_save_equipment_assignments(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":4}' then
+     or position('v_tenant := public._assert_tenant()' in lower(v_definition)) = 0
+     or position('public._assert_tenant_admin()' in lower(v_definition)) > 0
+     or obj_description('public.batch_step_save_equipment_assignments(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":5}' then
     raise exception 'assignment shared-lock/actual-usage contract failed';
   end if;
 
@@ -148,7 +153,7 @@ begin
   select pg_get_functiondef('public.batch_step_post_inventory_outputs(uuid,jsonb)'::regprocedure)
     into v_definition;
   if position('perform public._equipment_operation_lock' in lower(v_definition)) = 0
-     or obj_description('public.batch_step_post_inventory_outputs(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":6}' then
+     or obj_description('public.batch_step_post_inventory_outputs(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":7}' then
     raise exception 'equipment output shared-lock contract failed';
   end if;
 end;

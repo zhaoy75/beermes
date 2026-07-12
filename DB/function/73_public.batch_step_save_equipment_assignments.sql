@@ -17,7 +17,7 @@ begin
     raise exception 'BSEA001: p_batch_step_id is required';
   end if;
 
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
   v_actor_user_id := auth.uid();
   p_rows := coalesce(p_rows, '[]'::jsonb);
 
@@ -339,7 +339,7 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_save_equipment_assignments(uuid, jsonb) is '{"version":4}';
+comment on function public.batch_step_save_equipment_assignments(uuid, jsonb) is '{"version":5}';
 
 revoke all on function public.batch_step_save_equipment_assignments(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_equipment_assignments(uuid, jsonb) to authenticated, service_role;

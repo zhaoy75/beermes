@@ -23,8 +23,8 @@ public.batch_step_save_execution(
 - `p_patch.auto_ready_next_step`: optional boolean, default `true`.
 
 ## Security / Validation
-- Require tenant-admin authority with `public._assert_tenant_admin()` and derive tenant server-side.
-- Reject normal authenticated tenant users before reading or writing execution data.
+- Allow authenticated tenant users and derive tenant server-side with `public._assert_tenant()`.
+- Never accept a client-provided tenant id.
 - Assert target step belongs to tenant.
 - Assert parent batch is live with `public._assert_live_batch_for_write`.
 - Lock the current step row during transition.

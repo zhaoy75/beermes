@@ -22,7 +22,7 @@ begin
     raise exception 'BSSMA001: p_batch_step_id is required';
   end if;
 
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
   v_actor_user_id := auth.uid();
   p_rows := coalesce(p_rows, '[]'::jsonb);
 
@@ -595,4 +595,4 @@ end;
 $$;
 revoke execute on function public.batch_step_save_material_actuals(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_material_actuals(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":8}';
+comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":9}';

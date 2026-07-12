@@ -12,10 +12,8 @@
 - Normal tenant users keep the existing production Batch Edit behavior.
 - While execution-detail features are hidden:
   - step execution status, execution summary navigation, and tree hierarchy display remain development-mode gated
-  - actions that call hidden execution RPCs require tenant-admin or release-gated validation access
-  - normal tenant users must not see hidden execution controls or call their RPCs directly
-- After execution features are promoted:
-  - Tenant User: edit allowed batch information according to the promoted backend policy
+  - authenticated tenant users may call the tenant-scoped execution read/write RPCs when the route is available
+  - administrative cancellation, rollback, and manual step-definition actions retain tenant-admin authorization
 
 ## Page Layout
 ### Header: バッチ管理
@@ -130,7 +128,7 @@
         - action column uses compact icon buttons
       do not show a dedicated large execution summary block
       source should be additive read model RPC `public.batch_execution_detail_get`
-      while hidden, this RPC requires tenant-admin or release-gated authorization; after promotion, tenant-user access requires an explicit backend permission update
+      this RPC allows authenticated tenant users and derives tenant identity server-side
       if steps were released from a nested process tree, show hierarchy context from:
         - `mes.batch_step.planned_params.hierarchy`
         - `mes.batch_step.snapshot_json.hierarchy`

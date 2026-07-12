@@ -19,7 +19,7 @@ begin
     raise exception 'BSBCR001: p_batch_step_id is required';
   end if;
 
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
   v_patch := coalesce(p_patch, '{}'::jsonb);
 
   if jsonb_typeof(v_patch) <> 'object' then
@@ -70,7 +70,7 @@ begin
   return public.batch_step_complete_backflush(p_batch_step_id, v_patch);
 end;
 $$;
-comment on function public.batch_step_complete_backflush_release(uuid, jsonb) is '{"version":3}';
+comment on function public.batch_step_complete_backflush_release(uuid, jsonb) is '{"version":4}';
 
 revoke execute on function public.batch_step_complete_backflush_release(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_complete_backflush_release(uuid, jsonb) to authenticated, service_role;

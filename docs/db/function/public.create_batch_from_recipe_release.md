@@ -21,13 +21,12 @@ public.create_batch_from_recipe_release(
 - `p_doc.allow_draft`: optional boolean, default `false`.
 
 ## Security / Validation
-- Require tenant-admin authority with `public._assert_tenant_admin()` and derive tenant server-side.
-- Reject normal authenticated tenant users while recipe-based release creation remains hidden.
-- This is the hidden-validation authorization contract.
-- If recipe-based release is promoted beyond tenant-admin users, this spec and SQL implementation must be updated together with an explicit permission decision.
+- Allow authenticated tenant users to create a batch from an approved recipe and derive tenant server-side with `public._assert_tenant()`.
+- Require tenant-admin authority when `allow_draft = true`.
+- Never accept a client-provided tenant id.
 - Validate recipe belongs to tenant.
 - By default require selected recipe version to be `approved`.
-- If `allow_draft = true`, allow draft/current-version workflows only for gated validation use.
+- If `allow_draft = true`, allow draft/current-version workflows only for tenant-admin validation use.
 
 ## Side Effects
 - Calls the existing `public.create_batch_from_recipe` with server-derived tenant id.

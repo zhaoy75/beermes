@@ -54,7 +54,7 @@ begin
     raise exception 'BSIO001: p_batch_step_id is required';
   end if;
 
-  v_tenant := public._assert_tenant_admin();
+  v_tenant := public._assert_tenant();
   v_actor := auth.uid();
 
   if p_rows is null then
@@ -557,4 +557,4 @@ $$;
 
 revoke execute on function public.batch_step_post_inventory_outputs(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_post_inventory_outputs(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_post_inventory_outputs(uuid, jsonb) is '{"version":6}';
+comment on function public.batch_step_post_inventory_outputs(uuid, jsonb) is '{"version":7}';

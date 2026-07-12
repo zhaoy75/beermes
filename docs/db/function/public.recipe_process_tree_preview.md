@@ -16,11 +16,9 @@ public.recipe_process_tree_preview(
 - `p_recipe_version_id`: required `mes.mst_recipe_version.id`.
 
 ## Security / Validation
-- Derive tenant server-side.
+- Allow authenticated tenant users to preview a process tree for batch creation.
+- Derive tenant server-side with `public._assert_tenant()` and never accept a client-provided tenant id.
 - Validate the recipe version belongs to the current tenant.
-- While the feature is hidden, require the same gated tenant-admin authority as other unreleased recipe execution RPCs.
-- This is the hidden-validation authorization contract.
-- If recipe preview is promoted to ordinary tenant users, this spec and SQL implementation must be updated together with an explicit permission decision.
 - Reject non-object `recipe_body_json`.
 - Require `recipe_body_json.flow.process_tree` to be an array for tree preview.
 

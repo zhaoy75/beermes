@@ -338,20 +338,6 @@ ALTER TABLE public.mst_equipment
     (record_status = 'archived' AND archived_at IS NOT NULL AND archive_reason IS NOT NULL)
   );
 
-DO $$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM public.mst_equipment equipment
-    GROUP BY equipment.tenant_id, lower(btrim(equipment.equipment_code))
-    HAVING count(*) > 1
-  ) THEN
-    RAISE EXCEPTION 'EOMD001: duplicate normalized equipment codes must be resolved before Phase 1A';
-  END IF;
-END $$;
-
-CREATE UNIQUE INDEX IF NOT EXISTS ux_mst_equipment_tenant_normalized_code
-  ON public.mst_equipment (tenant_id, lower(btrim(equipment_code)));
 
 CREATE OR REPLACE FUNCTION public.trg_mst_equipment_sync_compatibility()
 RETURNS trigger

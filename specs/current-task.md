@@ -1,5 +1,52 @@
 # Current Task
 
+## Active Implementation Task: MES App-Role Grant Hardening
+
+## Goal
+- Unblock guarded SQL deployment of `DB/ddl/mes_recipe.sql` without weakening the deploy safety check.
+- Replace broad app-role table privileges with the minimum existing browser access required by the MES RLS policies and current direct-write callers.
+
+## Scope
+- Keep owner and service-role administration privileges unchanged.
+- Remove all table privileges from `anon`; the MES policies are authenticated-only and provide no anonymous data access.
+- Grant `authenticated` only `SELECT`, `INSERT`, `UPDATE`, and `DELETE` across the existing MES tables, then retain the narrower command-only revocations already applied to equipment reservations and assignments.
+- Keep existing tenant RLS policies and schema usage grants unchanged.
+
+## Non-Goals
+- Do not weaken or bypass the high-risk SQL guard.
+- Do not redesign existing MES direct-write UI workflows or convert additional tables to command-only writes.
+- Do not change table structure, RLS policy predicates, stored functions, or owner/service-role privileges.
+
+## Affected Files
+- `specs/current-task.md`
+- `DB/ddl/mes_recipe.sql`
+
+## Data Model / API Changes
+- No data-model or API changes.
+- Database grants change only for the `anon` and `authenticated` roles: anonymous table privileges are removed, and authenticated access is limited to ordinary CRUD privileges subject to existing tenant RLS.
+
+## Validation Plan
+- Run the local SQL deploy dry-run from `main` and confirm the high-risk grant check passes.
+- Inspect effective privileges in a rollback-only/local PostgreSQL execution when available.
+- Run repository unit tests, lint, and type-check commands applicable to this project.
+- Run `git diff --check` for the touched files.
+
+## Final Decisions
+- Revoke all existing MES table grants from both app roles before applying the narrower grant so rerunning the DDL also removes legacy `TRUNCATE`, `REFERENCES`, and `TRIGGER` privileges.
+- Give `authenticated` ordinary `SELECT`, `INSERT`, `UPDATE`, and `DELETE` access, still constrained by the existing tenant RLS policies and the later command-only table revocations.
+- Give `anon` no MES table privileges; schema usage remains available, but every MES table policy is authenticated-only.
+- Preserve `ALL` table privileges for `postgres` and `service_role`.
+
+## Validation Results
+- `bash -n scripts/sql_deploy_local.sh`: passed.
+- `scripts/sql_deploy_local.sh --dry-run main`: passed; the high-risk SQL safety scan no longer blocks `DB/ddl/mes_recipe.sql`.
+- Static scan for `GRANT ALL` to `anon` or `authenticated` in `DB/ddl/mes_recipe.sql`: passed with no matches.
+- `npm run type-check` in `beeradmin_tail`: passed.
+- No unit-test script is defined in the repository package manifests; no unit test was applicable to this grant-only SQL change.
+- Repository-wide `npx eslint .`: attempted but remains red on 2,982 unrelated pre-existing findings, including generated `playwright-report` assets and legacy Vue files; neither changed file is linted by ESLint.
+- Rollback-only local PostgreSQL privilege inspection was attempted but could not run because the local Docker daemon was not running.
+- `git diff --check -- specs/current-task.md DB/ddl/mes_recipe.sql`: passed.
+
 ## Active Implementation Task: Equipment Operations Phase 1A Safety Foundation
 
 ## Goal

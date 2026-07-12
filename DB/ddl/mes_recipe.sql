@@ -1243,9 +1243,9 @@ BEGIN
 END $$;
 
 GRANT ALL ON ALL TABLES IN SCHEMA mes TO postgres;
-GRANT ALL ON ALL TABLES IN SCHEMA mes TO anon;
-GRANT ALL ON ALL TABLES IN SCHEMA mes TO authenticated;
 GRANT ALL ON ALL TABLES IN SCHEMA mes TO service_role;
+REVOKE ALL ON ALL TABLES IN SCHEMA mes FROM anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA mes TO authenticated;
 
 -- Reservation mutations are command-only after the Phase 1A caller cutover.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER

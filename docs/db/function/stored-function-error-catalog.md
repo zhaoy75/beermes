@@ -87,6 +87,7 @@ These codes have one clear user meaning. They can receive locale entries now. Co
 | `BLB001`-`BLB003` | `05_public._assert_live_batch_for_write.sql` | Ready | Live-batch write guard. `BLB003` blocks new history on archived/cancelled batches. |
 | `BSMC001`-`BSMC014` | `108_public.batch_step_manual_create.sql` | Ready / Ready + details | Manual batch process-step definition and material-plan creation. Material type/UOM lookup errors carry JSON `DETAIL`. |
 | `BSIO001`-`BSIO022` | `100_public.batch_step_post_inventory_outputs.sql` | Ready | Intermediate output destination, shared-lock, tank policy, capacity, status, and reservation validation. |
+| `BSOR001`-`BSOR007` | `113_public.batch_step_inventory_outputs_rollback.sql` | Ready | Intermediate-output rollback input, target/source, produced-lot graph, downstream usage, quantity/inventory, and duplicate-document validation. |
 | `BSTC001`-`BSTC008` | `06_public._assert_batch_step_trace_completion.sql` | Ready / Ready + details | Shared completion validation for required trace captures/fields and numeric constraints. Field/template codes and limits are carried in JSON `DETAIL`. |
 | `BSEA001`-`BSEA016` | `73_public.batch_step_save_equipment_assignments.sql` | Ready / Ready + details | Equipment assignment validation. `BSEA010`, `BSEA014`, `BSEA015` should eventually include equipment/time detail. |
 | `BSBC001`-`BSBC027` | `72_public.batch_step_complete_backflush.sql` | Ready / Ready + details | Backflush validation. Codes with lot/material placeholders should move values to JSON detail. |

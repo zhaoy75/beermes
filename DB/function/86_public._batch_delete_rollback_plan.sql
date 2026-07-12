@@ -97,7 +97,12 @@ begin
       m.doc_no,
       m.doc_type,
       m.status,
-      coalesce(m.meta ->> 'movement_intent', '') as movement_intent,
+      case
+        when m.doc_type::text = 'production_receipt'
+          and m.meta ->> 'source' = 'batch_step_intermediate_receipt'
+          then 'BATCH_STEP_INTERMEDIATE_OUTPUT'
+        else coalesce(m.meta ->> 'movement_intent', '')
+      end as movement_intent,
       m.meta,
       m.movement_at,
       m.created_at
@@ -130,11 +135,13 @@ begin
       case rm.movement_intent
         when 'BREW_PRODUCE' then 'product_produce_rollback'
         when 'PACKAGE_FILL' then 'product_filling_rollback'
+        when 'BATCH_STEP_INTERMEDIATE_OUTPUT' then 'batch_step_inventory_outputs_rollback'
         else 'product_move_rollback'
       end as rollback_rpc,
       case rm.movement_intent
         when 'BREW_PRODUCE' then 30
         when 'PACKAGE_FILL' then 20
+        when 'BATCH_STEP_INTERMEDIATE_OUTPUT' then 30
         else 10
       end as order_no
     from related_movements rm
@@ -143,7 +150,8 @@ begin
       and rm.movement_intent not in (
         'BREW_PRODUCE_ROLLBACK',
         'PACKAGE_FILL_ROLLBACK',
-        'PRODUCT_MOVE_ROLLBACK'
+        'PRODUCT_MOVE_ROLLBACK',
+        'BATCH_STEP_INTERMEDIATE_OUTPUT_ROLLBACK'
       )
       and rm.movement_intent <> 'PACKAGE_UNPACK'
       and not (
@@ -172,6 +180,18 @@ begin
               and e.movement_id = rm.id
               and e.edge_type = 'SPLIT'::public.lot_edge_type
               and e.from_lot_id is not null
+              and e.to_lot_id is not null
+          )
+        )
+        or (
+          rm.movement_intent = 'BATCH_STEP_INTERMEDIATE_OUTPUT'
+          and exists (
+            select 1
+            from public.lot_edge e
+            where e.tenant_id = v_tenant
+              and e.movement_id = rm.id
+              and e.edge_type = 'PRODUCE'::public.lot_edge_type
+              and e.from_lot_id is null
               and e.to_lot_id is not null
           )
         )
@@ -304,7 +324,8 @@ begin
           or rm.movement_intent in (
             'BREW_PRODUCE_ROLLBACK',
             'PACKAGE_FILL_ROLLBACK',
-            'PRODUCT_MOVE_ROLLBACK'
+            'PRODUCT_MOVE_ROLLBACK',
+            'BATCH_STEP_INTERMEDIATE_OUTPUT_ROLLBACK'
           )
       ),
       '[]'::jsonb
@@ -320,6 +341,9 @@ begin
             when rm.movement_intent = 'PACKAGE_UNPACK' then 'unsupported_movement_type'
             when rm.movement_intent = 'BREW_PRODUCE' then 'missing_produce_lot_edge'
             when rm.movement_intent = 'PACKAGE_FILL' then 'missing_filling_lot_edge'
+            when rm.doc_type::text = 'production_receipt'
+              and rm.meta ->> 'source' = 'batch_step_intermediate_receipt'
+              then 'missing_intermediate_output_lot_edge'
             when rm.movement_intent in (
               select movement_intent
               from supported_product_move_intents
@@ -334,7 +358,8 @@ begin
           and rm.movement_intent not in (
             'BREW_PRODUCE_ROLLBACK',
             'PACKAGE_FILL_ROLLBACK',
-            'PRODUCT_MOVE_ROLLBACK'
+            'PRODUCT_MOVE_ROLLBACK',
+            'BATCH_STEP_INTERMEDIATE_OUTPUT_ROLLBACK'
           )
           and pm.id is null
           and rc.id is null
@@ -578,4 +603,4 @@ begin
   );
 end;
 $$;
-comment on function public._batch_delete_rollback_plan(uuid) is '{"version":7}';
+comment on function public._batch_delete_rollback_plan(uuid) is '{"version":8}';

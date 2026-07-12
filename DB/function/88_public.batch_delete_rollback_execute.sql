@@ -140,6 +140,14 @@ begin
         'notes', 'Batch cancellation rollback',
         'meta', v_meta
       ));
+    elsif v_item.rollback_rpc = 'batch_step_inventory_outputs_rollback' then
+      v_rollback_movement_id := public.batch_step_inventory_outputs_rollback(jsonb_build_object(
+        'doc_no', v_doc_no,
+        'intermediate_output_movement_id', v_item.movement_id,
+        'reason', v_reason,
+        'notes', 'Batch cancellation rollback',
+        'meta', v_meta
+      ));
     elsif v_item.rollback_rpc = 'product_filling_rollback' then
       v_rollback_movement_id := public.product_filling_rollback(jsonb_build_object(
         'doc_no', v_doc_no,
@@ -221,4 +229,4 @@ begin
   return v_result;
 end;
 $$;
-comment on function public.batch_delete_rollback_execute(uuid, text, text) is '{"version":3}';
+comment on function public.batch_delete_rollback_execute(uuid, text, text) is '{"version":4}';

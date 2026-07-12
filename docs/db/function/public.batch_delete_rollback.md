@@ -33,6 +33,8 @@
   - the original raw-material inventory consumption remains posted
   - the batch can still be cancelled/archived
 - Ordinary movements are rollback targets only when they satisfy `product_move_rollback`'s source lot-edge contract.
+- Intermediate-output receipts created by `batch_step_post_inventory_outputs` are rollback targets when they retain their `PRODUCE` lot edges. They use `batch_step_inventory_outputs_rollback`, which reverses every output lot in the receipt and preserves its site/equipment position on rollback lines.
+- Intermediate-output rollback is blocked if any produced lot has a live downstream movement or no longer has the full posted quantity in the original site/equipment inventory position.
 - Ordinary movements must also have an explicit supported product movement intent:
   - `INTERNAL_TRANSFER`
   - `SHIP_DOMESTIC`
@@ -60,7 +62,7 @@
 - Calls rollback RPCs in dependency-safe order:
   - ordinary product movements first via `product_move_rollback`
   - filling movements via `product_filling_rollback`
-  - produce movements last via `product_produce_rollback`
+  - produce and intermediate-output movements last via `product_produce_rollback` and `batch_step_inventory_outputs_rollback`
 - Preserved posted material issue movements are not passed to any rollback RPC and are left live.
 - After successful rollback, sets:
   - `mes_batches.archived_at`

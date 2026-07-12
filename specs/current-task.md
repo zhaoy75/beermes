@@ -1,5 +1,61 @@
 # Current Task
 
+## Active Implementation Task: Batch Cancellation Intermediate-Output Rollback
+
+## Goal
+- Allow batch cancellation to safely reverse `IMRCV-*` intermediate-output receipts created by `batch_step_post_inventory_outputs` instead of reporting `unsupported_movement_type`.
+
+## Scope
+- Recognize posted `production_receipt` movements whose source is `batch_step_intermediate_receipt` as a dedicated rollback type.
+- Add a transactional rollback function that reverses every produced lot in a single intermediate-output movement, including multi-row and equipment-destination outputs.
+- Block rollback when any produced lot has downstream live movement history or insufficient projected inventory.
+- Integrate the new rollback type into batch-cancellation preview ordering and execution.
+- Update the batch-cancellation function documentation and focused SQL contract coverage.
+
+## Non-Goals
+- Do not treat arbitrary `production_receipt` movements as reversible.
+- Do not reuse the single-produced-lot `product_produce_rollback` contract for multi-output intermediate receipts.
+- Do not change posting behavior, lot identity, quantity/UOM rules, or cancellation authorization.
+- Do not make `PACKAGE_UNPACK` reversible.
+
+## Affected Files
+- `specs/current-task.md`
+- `docs/db/function/public.batch_delete_rollback.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `DB/function/86_public._batch_delete_rollback_plan.sql`
+- `DB/function/88_public.batch_delete_rollback_execute.sql`
+- `DB/function/113_public.batch_step_inventory_outputs_rollback.sql`
+- `DB/test/equipment_material_contract.sql`
+
+## Data Model / API Changes
+- Add `public.batch_step_inventory_outputs_rollback(p_doc jsonb) returns uuid` as an authenticated/service-role RPC with tenant-admin enforcement.
+- Add rollback-plan classification `rollback_rpc = batch_step_inventory_outputs_rollback` for exact `batch_step_intermediate_receipt` movements.
+- No table or column changes.
+
+## Validation Plan
+- Add static contracts for function versioning, exact source classification, multi-lot iteration, downstream-history rejection, inventory sufficiency, equipment-aware rollback lines, and batch-execute dispatch.
+- Run the rollback-only equipment material SQL contract when local PostgreSQL is available.
+- Run frontend type-check and repository lint as required by the project workflow.
+- Run `git diff --check` and stored-function version/comment checks.
+
+## Final Decisions
+- Classify only `doc_type = production_receipt` plus `meta.source = batch_step_intermediate_receipt` as `BATCH_STEP_INTERMEDIATE_OUTPUT`; unrelated receipts remain unsupported.
+- Use a dedicated multi-lot rollback instead of weakening `product_produce_rollback`'s single produced-lot contract.
+- Lock destination equipment before produced lots, reject any live downstream lot edge or movement line, and require the full produced quantity at the original site/equipment position before reversal.
+- Write one rollback line and `CONSUME` edge per produced lot, preserve the original destination equipment as the rollback source equipment, void the original receipt/lots, and rebuild inventory projections.
+- Keep intermediate-output rollback in the same final rollback tier as production receipts; dependency depth still causes supported downstream movements to reverse first.
+
+## Validation Results
+- `DB/test/equipment_material_contract.sql`: passed against local Supabase PostgreSQL in its rollback-only transaction, including the new definition/version/dispatch contracts.
+- The reported movement `IMRCV-BATCH_20260707_0005-593f92d1` was verified as a posted `batch_step_intermediate_receipt` with one 10-unit produced lot, 10 units of matching inventory, and no live downstream movement.
+- Loading the changed functions in a rollback-only transaction changed that movement's preview classification from `unsupported_movement_type` to `rollback_rpc = batch_step_inventory_outputs_rollback` and `movement_intent = BATCH_STEP_INTERMEDIATE_OUTPUT`.
+- Executing the new rollback against the reported movement inside a rollback-only transaction voided the movement, set its reversal link, changed the produced lot from quantity 10/active to 0/void, and changed its projected inventory from 10 to 0; the transaction was rolled back afterward.
+- `scripts/sql_deploy_local.sh --dry-run main`: passed.
+- `npm run type-check` in `beeradmin_tail`: passed.
+- Repository-wide `npx eslint . --quiet`: remains red on the existing 2,982 unrelated findings; no frontend source changed in this task.
+- Stored-function comments match versions 8 (`_batch_delete_rollback_plan`), 4 (`batch_delete_rollback_execute`), and 1 (`batch_step_inventory_outputs_rollback`).
+- `git diff --check`: passed.
+
 ## Active Implementation Task: MES App-Role Grant Hardening
 
 ## Goal

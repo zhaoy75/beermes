@@ -15,6 +15,8 @@ begin;
 \ir ../function/110_public.equipment_material_commands.sql
 \ir ../function/111_public.equipment_material_read_models.sql
 \ir ../function/112_public.equipment_operations_foundation.sql
+\ir ../function/113_public.batch_step_inventory_outputs_rollback.sql
+\ir ../function/88_public.batch_delete_rollback_execute.sql
 
 do $$
 declare
@@ -85,6 +87,34 @@ begin
      or position('BSIO020:' in v_definition) = 0
      or position('BSIO022:' in v_definition) = 0 then
     raise exception 'equipment-required output policy contract failed';
+  end if;
+
+  select pg_get_functiondef('public._batch_delete_rollback_plan(uuid)'::regprocedure)
+    into v_definition;
+  if position('batch_step_intermediate_receipt' in v_definition) = 0
+     or position('batch_step_inventory_outputs_rollback' in v_definition) = 0
+     or position('missing_intermediate_output_lot_edge' in v_definition) = 0
+     or obj_description('public._batch_delete_rollback_plan(uuid)'::regprocedure, 'pg_proc') <> '{"version":8}' then
+    raise exception 'intermediate-output batch-delete classification contract failed';
+  end if;
+
+  select pg_get_functiondef('public.batch_step_inventory_outputs_rollback(jsonb)'::regprocedure)
+    into v_definition;
+  if position('perform public._equipment_operation_lock' in lower(v_definition)) = 0
+     or position('perform public._lock_lots' in lower(v_definition)) = 0
+     or position('rollback blocked by downstream movement' in lower(v_definition)) = 0
+     or position('produced lot inventory is insufficient' in lower(v_definition)) = 0
+     or position('src_equipment_id' in lower(v_definition)) = 0
+     or position('for v_output in' in lower(v_definition)) = 0
+     or obj_description('public.batch_step_inventory_outputs_rollback(jsonb)'::regprocedure, 'pg_proc') <> '{"version":1}' then
+    raise exception 'intermediate-output multi-lot rollback contract failed';
+  end if;
+
+  select pg_get_functiondef('public.batch_delete_rollback_execute(uuid,text,text)'::regprocedure)
+    into v_definition;
+  if position('batch_step_inventory_outputs_rollback' in v_definition) = 0
+     or obj_description('public.batch_delete_rollback_execute(uuid,text,text)'::regprocedure, 'pg_proc') <> '{"version":4}' then
+    raise exception 'intermediate-output batch-delete execution contract failed';
   end if;
 
   select pg_get_functiondef('public._equipment_material_transfer_plan(uuid,jsonb,boolean)'::regprocedure)

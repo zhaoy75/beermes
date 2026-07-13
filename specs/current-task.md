@@ -80,6 +80,10 @@
 - The deploy-blocked `GRANT ALL` statements in `mes_batches.sql` were replaced with scoped authenticated CRUD and no anonymous table access.
 
 ## Validation Results
+- Review remediation applied `create_batch_from_recipe_release` version 6 locally; the release authorization contract verified the shared lock and pinned version-number delegation and passed with rollback.
+- Batch Add confirmation now performs tenant-scoped fresh header/current-version queries with active/approved filters; no cached recipe option can satisfy confirmation.
+- Batch Edit general-site loading is independent of brewery registry resolution, and brewery candidates resolve newest tenant override before newest system fallback.
+- Focused ESLint, full frontend type-check, production build, SQL deploy dry-run, and `git diff --check` passed for the remediation. The build retains the existing large-chunk advisory.
 - Applied the additive DDL and function versions locally, then reran the deployment successfully to verify idempotency. The first migration backfilled 52 local batch rows from valid same-tenant meta site references.
 - `DB/test/batch_manufacturing_site_contract.sql`: passed set/mirror/clear behavior and schema/FK/index assertions, then rolled back.
 - Batch recipe-release authorization, Phase 2 release blockers, tenant operational authorization, and equipment-operations contracts passed and rolled back.

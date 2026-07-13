@@ -27,7 +27,7 @@ DECLARE
   v_tenant uuid := COALESCE(
     NULLIF(current_setting('app.seed_tenant_id', true), '')::uuid,
     app_current_tenant_id(),
-    '2a231822-aa8d-452a-aa5f-9f5e4293cdaa'::uuid
+    '1e7a1240-e40f-4290-bbb9-752cc688b3fa'::uuid
   );
   v_industry_id uuid;
   v_recipe_id uuid;

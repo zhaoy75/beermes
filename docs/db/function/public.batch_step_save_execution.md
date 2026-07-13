@@ -21,6 +21,7 @@ public.batch_step_save_execution(
 - `p_patch.actual_params`: optional object saved to `mes.batch_step.actual_params`.
 - `p_patch.quality_checks_json`: optional array saved to `mes.batch_step.quality_checks_json`.
 - `p_patch.auto_ready_next_step`: optional boolean, default `true`.
+- `p_patch.expected_row_version`: required optimistic version from `mes.batch_step.row_version`.
 
 ## Security / Validation
 - Allow authenticated tenant users and derive tenant server-side with `public._assert_tenant()`.
@@ -28,6 +29,7 @@ public.batch_step_save_execution(
 - Assert target step belongs to tenant.
 - Assert parent batch is live with `public._assert_live_batch_for_write`.
 - Lock the current step row during transition.
+- Reject stale or missing `expected_row_version` values.
 - Reject invalid JSON shapes.
 - Reject invalid state transitions.
 - Reject transitions out of terminal statuses.
@@ -36,9 +38,15 @@ public.batch_step_save_execution(
 
 ## Side Effects
 - Updates `mes.batch_step`.
-- May update the next `open` step to `ready` when current step reaches `completed` or `skipped`.
+- May update the next `open` step to `ready` when current step reaches `completed`, `skipped`, or `cancelled`.
 - May update `public.mes_batches.status` to `in_progress`, `hold`, or `finished`.
 - Inserts one `mes.batch_execution_log` row for meaningful status changes.
+- Returns the authoritative incremented `row_version`.
 
 ## Compatibility
 - Additive function. Does not replace or modify current production functions.
+
+## Supporting Record Saves
+- `public.batch_step_save_execution_logs(uuid,jsonb)` and `public.batch_step_save_deviations(uuid,jsonb)` use `{ expected_row_version, rows }` replacement payloads.
+- Both commands enforce tenant/live-batch ownership, reject stale versions, derive actor fields server-side, and return the incremented parent-step `row_version`.
+- Authenticated clients have read-only table privileges for execution logs and deviations.

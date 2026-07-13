@@ -70,7 +70,7 @@ begin
   return public.batch_step_complete_backflush(p_batch_step_id, v_patch);
 end;
 $$;
-comment on function public.batch_step_complete_backflush_release(uuid, jsonb) is '{"version":4}';
+comment on function public.batch_step_complete_backflush_release(uuid, jsonb) is '{"version":5}';
 
 revoke execute on function public.batch_step_complete_backflush_release(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_complete_backflush_release(uuid, jsonb) to authenticated, service_role;

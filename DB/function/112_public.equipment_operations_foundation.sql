@@ -315,16 +315,6 @@ begin
     raise exception 'EOMS008: active equipment type not found in current tenant';
   end if;
 
-  if exists (
-    select 1
-    from public.mst_equipment duplicate
-    where duplicate.tenant_id = v_tenant
-      and lower(btrim(duplicate.equipment_code)) = lower(v_equipment_code)
-      and duplicate.id is distinct from v_equipment_id
-  ) then
-    raise exception 'EOMS009: equipment code already exists';
-  end if;
-
   if v_equipment_kind = 'tank' then
     if v_tank_doc is null or jsonb_typeof(v_tank_doc) <> 'object' then
       raise exception 'EOMS010: tank_profile object is required for tank equipment';
@@ -647,7 +637,7 @@ begin
   return public._equipment_command_finish(v_tenant, v_receipt_id, v_result, 'equipment', v_equipment_id);
 end;
 $$;
-comment on function public.equipment_master_save(jsonb) is '{"version":2}';
+comment on function public.equipment_master_save(jsonb) is '{"version":3}';
 
 create or replace function public.equipment_master_legacy_review_preview(p_equipment_id uuid)
 returns jsonb
@@ -1275,12 +1265,29 @@ begin
   end if;
 
   if v_requested_step_count > 0 then
-    select count(distinct step.id), min(step.step_no), max(step.step_no)
-      into v_matched_step_count, v_min_step_no, v_max_step_no
-    from mes.batch_step step
-    where step.tenant_id = p_tenant
-      and step.batch_id = v_batch_id
-      and step.id = any(v_step_ids);
+    with ordered_steps as (
+      select
+        step.id,
+        row_number() over (order by step.step_no, step.id)::integer as step_position
+      from mes.batch_step step
+      where step.tenant_id = p_tenant
+        and step.batch_id = v_batch_id
+    ), selected_steps as (
+      select ordered.id, ordered.step_position
+      from ordered_steps ordered
+      where ordered.id = any(v_step_ids)
+    )
+    select
+      count(*),
+      min(selected.step_position),
+      max(selected.step_position),
+      coalesce(array_agg(selected.id order by selected.step_position), '{}'::uuid[])
+      into v_matched_step_count, v_min_step_no, v_max_step_no, v_step_ids
+    from selected_steps selected;
+
+    if v_matched_step_count > 0 then
+      v_step_id := v_step_ids[1];
+    end if;
 
     if v_matched_step_count <> v_requested_step_count then
       v_blockers := v_blockers || jsonb_build_array(jsonb_build_object('code', 'batch_step_mismatch'));
@@ -1335,7 +1342,7 @@ begin
   );
 end;
 $$;
-comment on function public._equipment_reservation_plan(uuid, jsonb, uuid) is '{"version":3}';
+comment on function public._equipment_reservation_plan(uuid, jsonb, uuid) is '{"version":4}';
 
 create or replace function public.equipment_reservation_preview(p_doc jsonb)
 returns jsonb
@@ -1352,7 +1359,7 @@ begin
   return public._equipment_reservation_plan(v_tenant, p_doc, v_reservation_id);
 end;
 $$;
-comment on function public.equipment_reservation_preview(jsonb) is '{"version":4}';
+comment on function public.equipment_reservation_preview(jsonb) is '{"version":5}';
 
 create or replace function public.equipment_reservation_save(p_doc jsonb)
 returns jsonb
@@ -1480,7 +1487,7 @@ begin
   return public._equipment_command_finish(v_tenant, v_receipt_id, v_result, 'equipment_reservation', v_reservation_id);
 end;
 $$;
-comment on function public.equipment_reservation_save(jsonb) is '{"version":4}';
+comment on function public.equipment_reservation_save(jsonb) is '{"version":5}';
 
 create or replace function public._equipment_reservation_transition(
   p_reservation_id uuid,

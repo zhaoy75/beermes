@@ -379,6 +379,7 @@ CREATE TABLE IF NOT EXISTS mes.batch_step (
   started_at timestamptz NULL,
   ended_at timestamptz NULL,
   notes text NULL,
+  row_version bigint NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid NULL,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -388,12 +389,20 @@ CREATE TABLE IF NOT EXISTS mes.batch_step (
   CONSTRAINT batch_step_actual_params_object_ck CHECK (jsonb_typeof(actual_params) = 'object'),
   CONSTRAINT batch_step_quality_checks_array_ck CHECK (jsonb_typeof(quality_checks_json) = 'array'),
   CONSTRAINT batch_step_snapshot_object_ck CHECK (jsonb_typeof(snapshot_json) = 'object'),
+  CONSTRAINT batch_step_row_version_ck CHECK (row_version > 0),
   CONSTRAINT batch_step_time_range_ck CHECK (
     started_at IS NULL
     OR ended_at IS NULL
     OR started_at <= ended_at
   )
 );
+
+ALTER TABLE mes.batch_step
+  ADD COLUMN IF NOT EXISTS row_version bigint NOT NULL DEFAULT 1;
+
+ALTER TABLE mes.batch_step
+  DROP CONSTRAINT IF EXISTS batch_step_row_version_ck,
+  ADD CONSTRAINT batch_step_row_version_ck CHECK (row_version > 0);
 
 CREATE TABLE IF NOT EXISTS mes.batch_material_plan (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1026,6 +1035,22 @@ BEFORE UPDATE ON mes.batch_step
 FOR EACH ROW
 EXECUTE FUNCTION mes.trg_set_updated_at();
 
+CREATE OR REPLACE FUNCTION mes.trg_batch_step_bump_version()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.row_version := OLD.row_version + 1;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_batch_step_bump_version ON mes.batch_step;
+CREATE TRIGGER trg_batch_step_bump_version
+BEFORE UPDATE ON mes.batch_step
+FOR EACH ROW
+EXECUTE FUNCTION mes.trg_batch_step_bump_version();
+
 DROP TRIGGER IF EXISTS trg_batch_step_assert_parent_tenant ON mes.batch_step;
 CREATE TRIGGER trg_batch_step_assert_parent_tenant
 BEFORE INSERT OR UPDATE ON mes.batch_step
@@ -1254,6 +1279,22 @@ GRANT SELECT ON mes.equipment_reservation TO authenticated;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
   ON mes.batch_equipment_assignment FROM anon, authenticated;
 GRANT SELECT ON mes.batch_equipment_assignment TO authenticated;
+
+-- Execution mutations are command-only. Authenticated clients retain tenant-scoped reads.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON mes.batch_step,
+     mes.batch_material_plan,
+     mes.batch_material_actual,
+     mes.batch_execution_log,
+     mes.batch_deviation
+  FROM anon, authenticated;
+GRANT SELECT
+  ON mes.batch_step,
+     mes.batch_material_plan,
+     mes.batch_material_actual,
+     mes.batch_execution_log,
+     mes.batch_deviation
+  TO authenticated;
 
 DO $$
 BEGIN

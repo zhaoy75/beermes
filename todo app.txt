@@ -94,3 +94,189 @@ Notes
 - Stale todo.txt items were not counted as missing when current source already implements them.
 - LIA230, LIA240, and LIA250 XML generation exists, but full editor UI tabs/previews remain incomplete.
 - LIA010 declaration type support exists for on_time, late, and amended, but refund_claim remains unimplemented.
+
+
+
+Phase 2 review result
+Compared phase2 at 33156b22 with main from merge-base 791fc8a. The branch contains approximately 37 commits, 164 changed files, 49,503 additions, and 2,332 deletions.
+Phase 2 should not be released yet. The main blockers are authorization bypasses, unreconciled inventory balances, incorrect consecutive-step handling, and non-atomic batch creation.
+Release blockers
+P0 — Execution validation can be bypassed through direct table writes
+authenticated still has direct INSERT/UPDATE/DELETE access to important tables such as:
+mes.batch_step
+mes.batch_material_plan
+mes.batch_material_actual
+This bypasses the new stored-function validation, including material checks, HACCP/trace requirements, live-batch restrictions, and manual-step authorization.
+Equipment reservation and assignment tables were revoked, but the rest were not: [mes_recipe.sql (line 1215)](/Users/zhao/dev/other/beer/DB/ddl/mes_recipe.sql:1215).
+TODO:
+Revoke direct DML after migrating all callers to RPCs.
+Add database privilege contract tests for every Phase 2 table.
+Confirm that no frontend code directly writes these tables.
+
+P0 — Inventory cutover produces different balances from the existing system
+Phase 2 changes inventory display to movement-derived balances through [106_public.inventory_read_models.sql](/Users/zhao/dev/other/beer/DB/function/106_public.inventory_read_models.sql).
+Local reconciliation found:
+Tenant 1: 3 mismatched inventory positions, total absolute difference 2,955.
+Tenant 2: 6 mismatched positions, total absolute difference 231.
+Some ledger-derived balances are negative.
+Legacy/opening balances without movement history disappear completely.
+Examples include projection quantities of 2000 L, 945 L, and 10 L becoming zero in the new read model.
+TODO:
+Choose the authoritative inventory source.
+Backfill opening and legacy movements.
+Add a deployment reconciliation gate.
+Do not switch the UI until projection and ledger balances match.
+Display negative balances as problems instead of hiding them.
+Add deterministic reconciliation tests.
+
+P1 — Multiple consecutive equipment-reservation steps are incorrectly rejected
+The reservation planner defines consecutive steps using:
+max(step_no) - min(step_no) + 1 = count
+See [112_public.equipment_operations.sql (line 1277)](/Users/zhao/dev/other/beer/DB/function/112_public.equipment_operations.sql:1277).
+However, manually created steps use increments of 10 in [108_public.batch_step_manual_create.sql (line 155)](/Users/zhao/dev/other/beer/DB/function/108_public.batch_step_manual_create.sql:155). Therefore steps 10, 20, 30 are logically consecutive but rejected.
+The existing test uses 1, 2, 3, masking this defect.
+TODO:
+Determine adjacency from ordered batch steps, not arithmetic step numbers.
+Sort submitted IDs into actual step order.
+Test 10/20/30, reversed selection order, gaps, and mixed branches.
+
+P1 — Back-to-back equipment assignments falsely overlap
+Assignment conflict checks use inclusive time ranges, [], in [73_public.batch_equipment_assignment_replace.sql (line 223)](/Users/zhao/dev/other/beer/DB/function/73_public.batch_equipment_assignment_replace.sql:223).
+This rejects a new assignment starting exactly when the previous assignment ends. Reservation behavior and the specification use half-open ranges, [).
+TODO:
+Change assignment overlap checks to [start, end).
+Add exact-boundary tests.
+
+P1 — Duplicate equipment-code requirements are inconsistent
+The normalized-code deployment preflight was removed, but duplicates are still blocked in two places:
+Exact unique constraint on (tenant_id, industry_id, equipment_code) in [mst_equipment.sql (line 80)](/Users/zhao/dev/other/beer/DB/ddl/mst_equipment.sql:80).
+RPC-level normalized duplicate rejection in [112_public.equipment_operations.sql (line 318)](/Users/zhao/dev/other/beer/DB/function/112_public.equipment_operations.sql:318).
+Therefore the requirement that equipment_code may be duplicated within a tenant is not fully implemented.
+TODO:
+Remove or redefine both uniqueness checks.
+Use equipment UUID as identity.
+Define how duplicate codes are distinguished in selectors, probably by site/name/code.
+Update specifications and duplicate-code contract tests.
+
+High-priority functional degradation
+Batch creation is not atomic
+BatchList.vue sends source_site_id and manufacturing_site_id, but the release functions do not consume them. The UI subsequently updates the created batch directly: [BatchList.vue (line 1580)](/Users/zhao/dev/other/beer/beeradmin_tail/src/views/batches/BatchList.vue:1580).
+If that second write fails, the batch and steps remain created while the UI reports failure. Missing source-site data later causes errors such as BSBC011.
+TODO: accept all creation metadata in one server-side transaction and remove the post-creation direct update.
+
+Cancelling a step can stall batch execution
+[97_public.batch_step_execution_state_transition.sql (line 97)](/Users/zhao/dev/other/beer/DB/function/97_public.batch_step_execution_state_transition.sql:97) permits cancellation from active states, but only completed and skipped advance the next step or finish the batch.
+TODO: either disallow direct step cancellation or define cancellation as a terminal transition that advances/recalculates the workflow.
+
+Concurrent editing can silently overwrite newer data
+Execution, material-actual, and equipment-assignment saves lock rows, but do not require an expected version. A stale client can overwrite a more recent save, especially where omitted collection rows are deleted.
+TODO:
+Add row_version or an equivalent collection version.
+Reject stale writes.
+Add two-editor conflict tests.
+
+Normal users can open admin-only screens and actions
+Equipment inventory, movement, Shubo, and equipment-master routes generally require authentication only, while their backend functions require tenant admin. This produces runtime BAD004 errors.
+TODO:
+Mark genuinely administrative routes/actions as admin-only and hide them.
+Alternatively, introduce explicit operator permissions for operational functions.
+Add route-to-RPC authorization matrix tests.
+
+Output posting cannot handle additions or corrections
+Once a step has an output movement, [100_public.batch_step_output_post.sql (line 97)](/Users/zhao/dev/other/beer/DB/function/100_public.batch_step_output_post.sql:97) returns the existing movement for the whole step. Outputs added afterward are silently not posted.
+It also records movement/production time using now() rather than the execution timestamp.
+TODO:
+Make idempotency operate per output identity.
+Use the step completion/output timestamp.
+Implement explicit correction/additional-output behavior.
+Make reservation validation step-aware.
+
+Material allocation is validated too late
+Material-actual save validates allocation ownership and target, but not remaining allocated quantity. Invalid data can be saved and only fails during step completion.
+TODO: aggregate consumption by allocation and validate remaining quantity during save, while retaining the completion-time recheck.
+
+Performance degradation risks
+inventory_lot_balance_search recomputes balances from the full movement history and has no pagination.
+Batch execution detail uses several correlated subqueries per step.
+Equipment allocation reads perform correlated movement sums per allocation.
+JSON metadata lookups such as allocation IDs do not have suitable expression indexes.
+Tree preview/release functions are large and duplicate resolution work without production-sized benchmarks.
+TODO:
+Run EXPLAIN ANALYZE using production-scale data.
+Add pagination and suitable metadata indexes.
+Consider maintained balance projections or pre-aggregation.
+Add performance budgets for batch detail, inventory search, and recipe-tree release.
+Incomplete or explicitly deferred Phase 2 functions
+These are documented limitations rather than newly introduced defects:
+Shubo transfer and partial-split child-lot workflow.
+Shubo units other than liters.
+Tank blending and multiple simultaneously active lots.
+Cross-site equipment transfer.
+Waste/move-out equipment material operations.
+General output correction outside batch-cancellation rollback.
+Reservation in_progress and completed lifecycle commands.
+Dependency-aware or parallel recipe branches.
+Production backup/restore scheduling, retention, alerting, and deployment-lock integration.
+These should be converted into tracked backlog items with clear release boundaries.
+Testing and release hygiene
+Passed:
+Batch execution-detail contract.
+Recipe-release authorization contract.
+Tenant-user operational authorization contract.
+Equipment operations foundation contract.
+Equipment-material contract.
+Frontend type-check.
+SQL deployment dry-run from main.
+Important gaps:
+Equipment-material runtime assertions were skipped because no suitable fixture existed.
+The equipment concurrency test failed before testing locks because its dblink authentication setup does not work locally.
+Most batch release tests inspect definitions and grants rather than executing real release/scaling workflows.
+No strong runtime coverage exists for cancellation, flat/tree recipe release, read-model reconciliation, Shubo operations, or manual-step creation.
+git diff --check main fails because of trailing whitespace in todo.txt.
+Deployment is file-by-file rather than one atomic migration, so a failure can leave a partially deployed Phase 2.
+Inventory read-model documentation still describes older function versions and omits newer filters.
+Recommended release order
+Close direct-DML authorization bypasses.
+Reconcile and backfill inventory before enabling the new read model.
+Fix equipment-code duplication rules and consecutive-step handling.
+Make batch creation atomic.
+Fix assignment boundaries and cancellation state progression.
+Add deterministic runtime and concurrency tests.
+Benchmark the inventory and execution-detail queries.
+Run the complete deploy in a clean environment and repeat all contract, lint, type-check, and reconciliation checks.
+No source files were changed during this review.
+
+
+10:18 PM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 
+
+
+
+Approve for me
+
+5.6 SolHigh
+
+
+
+
+
+
+
+
+Work locallyLocal

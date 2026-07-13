@@ -77,12 +77,15 @@ CREATE TABLE IF NOT EXISTS mst_equipment (
   created_at         timestamptz NOT NULL DEFAULT now(),
   updated_at         timestamptz NOT NULL DEFAULT now(),
 
-  CONSTRAINT mst_equipment_uq_tenant_industry_code
-    UNIQUE (tenant_id, industry_id, equipment_code),
-
   CONSTRAINT mst_equipment_decom_chk
     CHECK (decommissioned_at IS NULL OR commissioned_at IS NULL OR decommissioned_at >= commissioned_at)
 );
+
+-- equipment_code is a non-unique business/display code; UUID is the equipment identity.
+ALTER TABLE public.mst_equipment
+  DROP CONSTRAINT IF EXISTS mst_equipment_uq_tenant_industry_code;
+
+DROP INDEX IF EXISTS public.ux_mst_equipment_tenant_normalized_code;
 
 CREATE INDEX IF NOT EXISTS ix_mst_equipment_lookup
   ON mst_equipment (tenant_id, industry_id, is_active, sort_order, equipment_code);

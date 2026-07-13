@@ -7,7 +7,9 @@ begin;
 \ir ../function/98_public.batch_step_save_material_actuals.sql
 \ir ../function/100_public.batch_step_post_inventory_outputs.sql
 \ir ../function/103_public.batch_step_complete_backflush_release.sql
+\ir ../function/108_public.batch_step_manual_create.sql
 \ir ../function/112_public.equipment_operations_foundation.sql
+\ir ../function/114_public.batch_step_save_supporting_records.sql
 
 do $$
 declare
@@ -18,17 +20,19 @@ begin
   for v_signature, v_expected_version in
     select *
     from (values
-      ('public.batch_step_save_equipment_assignments(uuid,jsonb)', '{"version":5}'),
-      ('public.batch_step_save_execution(uuid,jsonb)', '{"version":4}'),
-      ('public.batch_step_save_material_actuals(uuid,jsonb)', '{"version":9}'),
+      ('public.batch_step_save_equipment_assignments(uuid,jsonb)', '{"version":6}'),
+      ('public.batch_step_save_execution(uuid,jsonb)', '{"version":5}'),
+      ('public.batch_step_save_material_actuals(uuid,jsonb)', '{"version":10}'),
       ('public.batch_step_post_inventory_outputs(uuid,jsonb)', '{"version":7}'),
-      ('public.batch_step_complete_backflush_release(uuid,jsonb)', '{"version":4}'),
-      ('public.equipment_reservation_preview(jsonb)', '{"version":4}'),
-      ('public.equipment_reservation_save(jsonb)', '{"version":4}'),
+      ('public.batch_step_complete_backflush_release(uuid,jsonb)', '{"version":5}'),
+      ('public.equipment_reservation_preview(jsonb)', '{"version":5}'),
+      ('public.equipment_reservation_save(jsonb)', '{"version":5}'),
       ('public._equipment_reservation_transition(uuid,jsonb,text)', '{"version":3}'),
       ('public.equipment_reservation_reserve(uuid,jsonb)', '{"version":3}'),
       ('public.equipment_reservation_confirm(uuid,jsonb)', '{"version":3}'),
-      ('public.equipment_reservation_cancel(uuid,jsonb)', '{"version":2}')
+      ('public.equipment_reservation_cancel(uuid,jsonb)', '{"version":2}'),
+      ('public.batch_step_save_execution_logs(uuid,jsonb)', '{"version":1}'),
+      ('public.batch_step_save_deviations(uuid,jsonb)', '{"version":1}')
     ) expected(signature, version)
   loop
     select lower(pg_get_functiondef(v_signature::regprocedure))
@@ -61,7 +65,9 @@ begin
     'public.equipment_reservation_save(jsonb)',
     'public.equipment_reservation_reserve(uuid,jsonb)',
     'public.equipment_reservation_confirm(uuid,jsonb)',
-    'public.equipment_reservation_cancel(uuid,jsonb)'
+    'public.equipment_reservation_cancel(uuid,jsonb)',
+    'public.batch_step_save_execution_logs(uuid,jsonb)',
+    'public.batch_step_save_deviations(uuid,jsonb)'
   ] loop
     if has_function_privilege('anon', v_signature, 'EXECUTE')
        or not has_function_privilege('authenticated', v_signature, 'EXECUTE') then
@@ -72,6 +78,7 @@ begin
   foreach v_signature in array array[
     'public.equipment_master_save(jsonb)',
     'public.batch_step_manual_create(jsonb)',
+    'public.batch_step_manual_delete(uuid,jsonb)',
     'public.batch_delete_rollback_preview(uuid)',
     'public.batch_delete_rollback_execute(uuid,text,text)',
     'public.batch_step_inventory_outputs_rollback(jsonb)',

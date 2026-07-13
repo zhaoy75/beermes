@@ -348,6 +348,7 @@
 "public.lot","id","uuid","Primary key","","","CR","R","CR","R","CR","CR","R","CR","R","CR","R","","",""
 "public.lot","tenant_id","uuid","Tenant scope","","","CR","R","CR","R","CR","CR","R","CR","R","CR","R","","",""
 "public.lot","lot_no","text","business lot number (not unique; use id as canonical identifier)","","","CR","RU","CRU","RU","CR","CRU","RU","CRU","RU","CRU","RU","","",""
+"public.lot","root_lot_id","uuid","Ultimate original lot reference; NULL for roots and legacy-unassigned rows","","","R","R","R","R","R","CR","R","CRU","R","CRU","R","","",""
 "public.lot","material_id","uuid","FK to mst_materials (if defined)","","","CR","RU","CRU","RU","CR","CRU","RU","CRU","RU","CRU","RU","","",""
 "public.lot","package_id","uuid","FK to mst_package (if defined)","","","CR","RU","CRU","RU","CR","CRU","RU","CRU","RU","CRU","RU","","",""
 "public.lot","batch_id","uuid","FK to mes_batches (if defined)","","","CR","RU","CRU","RU","CR","CRU","RU","CRU","RU","CRU","RU","","",""

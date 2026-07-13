@@ -2770,7 +2770,10 @@
       "showNonPackage": "Show Non-Package"
     },
     "placeholders": {
-      "keyword": "Search by lot number, batch code, or beer name"
+      "keyword": "Search by current/root lot, batch code, or beer name"
+    },
+    "labels": {
+      "rootLot": "Root lot"
     },
     "defaults": {
       "allProducts": "All Products",

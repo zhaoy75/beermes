@@ -41,9 +41,10 @@ begin
       when v_signature in (
         'public.equipment_reservation_preview(jsonb)',
         'public.equipment_reservation_save(jsonb)'
-      ) then '{"version":4}'
+      ) then '{"version":5}'
+      when v_signature = 'public._equipment_reservation_plan(uuid,jsonb,uuid)' then '{"version":4}'
+      when v_signature = 'public.equipment_master_save(jsonb)' then '{"version":3}'
       when v_signature in (
-        'public._equipment_reservation_plan(uuid,jsonb,uuid)',
         'public._equipment_reservation_transition(uuid,jsonb,text)',
         'public.equipment_reservation_reserve(uuid,jsonb)',
         'public.equipment_reservation_confirm(uuid,jsonb)'
@@ -122,7 +123,7 @@ begin
      or position('input_row.status_text = ''in_use''' in lower(v_definition)) = 0
      or position('v_tenant := public._assert_tenant()' in lower(v_definition)) = 0
      or position('public._assert_tenant_admin()' in lower(v_definition)) > 0
-     or obj_description('public.batch_step_save_equipment_assignments(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":5}' then
+     or obj_description('public.batch_step_save_equipment_assignments(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":6}' then
     raise exception 'assignment shared-lock/actual-usage contract failed';
   end if;
 
@@ -171,14 +172,14 @@ begin
     raise exception 'command receipt unique request contract failed';
   end if;
 
-  if not exists (
+  if exists (
     select 1
     from pg_indexes
     where schemaname = 'public'
       and tablename = 'mst_equipment'
       and indexname = 'ux_mst_equipment_tenant_normalized_code'
   ) then
-    raise exception 'tenant normalized equipment code contract failed';
+    raise exception 'equipment code must not have a tenant normalized unique index';
   end if;
 
   if not exists (
@@ -222,8 +223,10 @@ do $$
 declare
   v_fixture record;
   v_master jsonb;
+  v_duplicate_master jsonb;
   v_master_id uuid;
   v_master_version bigint;
+  v_equipment_code text := 'CONTRACT-' || txid_current();
   v_archive_key text := 'contract-equipment-archive-' || txid_current();
   v_reservation_doc jsonb;
   v_reservation_result jsonb;
@@ -279,7 +282,7 @@ begin
   v_master := public.equipment_master_save(jsonb_build_object(
     'request_key', 'contract-equipment-master-' || txid_current(),
     'equipment', jsonb_build_object(
-      'equipment_code', 'CONTRACT-' || txid_current(),
+      'equipment_code', v_equipment_code,
       'name_i18n', jsonb_build_object('en', 'Rollback contract equipment'),
       'equipment_kind', 'other',
       'site_id', v_fixture.site_id,
@@ -289,6 +292,21 @@ begin
   ));
   v_master_id := (v_master -> 'equipment' ->> 'id')::uuid;
   v_master_version := (v_master -> 'equipment' ->> 'row_version')::bigint;
+
+  v_duplicate_master := public.equipment_master_save(jsonb_build_object(
+    'request_key', 'contract-equipment-duplicate-code-' || txid_current(),
+    'equipment', jsonb_build_object(
+      'equipment_code', v_equipment_code,
+      'name_i18n', jsonb_build_object('en', 'Rollback duplicate-code equipment'),
+      'equipment_kind', 'other',
+      'site_id', v_fixture.site_id,
+      'sort_order', 99998
+    ),
+    'tank_profile', null
+  ));
+  if (v_duplicate_master -> 'equipment' ->> 'id')::uuid = v_master_id then
+    raise exception 'duplicate equipment code did not create a distinct UUID identity';
+  end if;
 
   perform public.equipment_master_archive(v_master_id, jsonb_build_object(
     'request_key', v_archive_key,
@@ -361,59 +379,33 @@ begin
     raise exception 'reservation cancellation retention contract failed';
   end if;
 
-  select batch.id, steps.ids
-    into v_batch_id, v_step_ids
-  from public.mes_batches batch
-  join lateral (
-    select array[first_step.id, second_step.id, third_step.id] as ids
-    from mes.batch_step first_step
-    join mes.batch_step second_step
-      on second_step.tenant_id = first_step.tenant_id
-     and second_step.batch_id = first_step.batch_id
-     and second_step.step_no = first_step.step_no + 1
-    join mes.batch_step third_step
-      on third_step.tenant_id = first_step.tenant_id
-     and third_step.batch_id = first_step.batch_id
-     and third_step.step_no = first_step.step_no + 2
-    where first_step.tenant_id = batch.tenant_id
-      and first_step.batch_id = batch.id
-    order by first_step.step_no
-    limit 1
-  ) steps on true
-  where batch.tenant_id = v_fixture.tenant_id
-    and batch.archived_at is null
-  order by batch.created_at desc
-  limit 1;
+  insert into public.mes_batches (tenant_id, batch_code, batch_label, status)
+  values (
+    v_fixture.tenant_id,
+    'CONTRACT-MULTI-STEP-' || txid_current(),
+    'Rollback contract multi-step batch',
+    'planned'
+  )
+  returning id into v_batch_id;
 
-  if v_batch_id is null then
-    insert into public.mes_batches (tenant_id, batch_code, batch_label, status)
-    values (
-      v_fixture.tenant_id,
-      'CONTRACT-MULTI-STEP-' || txid_current(),
-      'Rollback contract multi-step batch',
-      'planned'
-    )
-    returning id into v_batch_id;
+  insert into mes.batch_step (tenant_id, batch_id, step_no, step_code, step_name)
+  values
+    (v_fixture.tenant_id, v_batch_id, 10, 'CONTRACT-STEP-10', 'Contract step 10'),
+    (v_fixture.tenant_id, v_batch_id, 20, 'CONTRACT-STEP-20', 'Contract step 20'),
+    (v_fixture.tenant_id, v_batch_id, 30, 'CONTRACT-STEP-30', 'Contract step 30');
 
-    insert into mes.batch_step (tenant_id, batch_id, step_no, step_code, step_name)
-    values
-      (v_fixture.tenant_id, v_batch_id, 1, 'CONTRACT-STEP-1', 'Contract step 1'),
-      (v_fixture.tenant_id, v_batch_id, 2, 'CONTRACT-STEP-2', 'Contract step 2'),
-      (v_fixture.tenant_id, v_batch_id, 3, 'CONTRACT-STEP-3', 'Contract step 3');
-
-    select array_agg(step.id order by step.step_no)
-      into v_step_ids
-    from mes.batch_step step
-    where step.tenant_id = v_fixture.tenant_id
-      and step.batch_id = v_batch_id;
-  end if;
+  select array_agg(step.id order by step.step_no)
+    into v_step_ids
+  from mes.batch_step step
+  where step.tenant_id = v_fixture.tenant_id
+    and step.batch_id = v_batch_id;
 
   v_multi_step_plan := public.equipment_reservation_preview(jsonb_build_object(
       'site_id', v_fixture.site_id,
       'equipment_id', v_fixture.equipment_id,
       'reservation_type', 'batch',
       'batch_id', v_batch_id,
-      'batch_step_ids', to_jsonb(v_step_ids),
+      'batch_step_ids', jsonb_build_array(v_step_ids[3], v_step_ids[2], v_step_ids[1]),
       'start_at', now() + interval '101 years',
       'end_at', now() + interval '101 years 1 hour'
     ));
@@ -428,7 +420,7 @@ begin
       'equipment_id', v_fixture.equipment_id,
       'reservation_type', 'batch',
       'batch_id', v_batch_id,
-      'batch_step_ids', to_jsonb(v_step_ids),
+      'batch_step_ids', jsonb_build_array(v_step_ids[3], v_step_ids[2], v_step_ids[1]),
       'start_at', now() + interval '101 years',
       'end_at', now() + interval '101 years 1 hour'
     ));

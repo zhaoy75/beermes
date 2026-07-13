@@ -28,6 +28,7 @@ declare
   v_source_lot_qty numeric;
   v_source_lot_uom uuid;
   v_source_lot_site uuid;
+  v_source_root_lot_id uuid;
   v_source_batch_id uuid;
   v_source_inv_qty numeric;
   v_total_qty numeric := 0;
@@ -175,8 +176,8 @@ begin
   end loop;
 
   -- Lock and validate source lot
-  select l.qty, l.uom_id, l.site_id
-    into v_source_lot_qty, v_source_lot_uom, v_source_lot_site
+  select l.qty, l.uom_id, l.site_id, l.root_lot_id
+    into v_source_lot_qty, v_source_lot_uom, v_source_lot_site, v_source_root_lot_id
   from public.lot l
   where l.tenant_id = v_tenant
     and l.id = v_from_lot_id
@@ -312,11 +313,12 @@ begin
     end if;
 
     insert into public.lot (
-      tenant_id, lot_no, material_id, package_id, batch_id, lot_tax_type, site_id,
+      tenant_id, lot_no, root_lot_id, material_id, package_id, batch_id, lot_tax_type, site_id,
       produced_at, expires_at, qty, unit, uom_id, status, meta, notes
     ) values (
       v_tenant,
       v_line_lot_no,
+      coalesce(v_source_root_lot_id, v_from_lot_id),
       v_zero_material_id,
       v_line_package_id,
       v_batch_id,
@@ -338,7 +340,7 @@ begin
 
     insert into public.inv_movement_lines (
       tenant_id, movement_id, line_no,
-      material_id, package_id, batch_id, qty, unit, tax_rate, uom_id, notes, meta
+      material_id, package_id, batch_id, lot_id, qty, unit, tax_rate, uom_id, notes, meta
     ) values (
       v_tenant,
       v_movement_id,
@@ -346,12 +348,16 @@ begin
       v_zero_material_id,
       v_line_package_id,
       v_batch_id,
+      v_to_lot_id,
       v_line_qty,
       v_line_unit,
       nullif(btrim(coalesce(v_line ->> 'tax_rate', v_line -> 'meta' ->> 'tax_rate', '')), '')::numeric,
       v_uom_id,
       v_line_notes,
-      v_line_meta
+      v_line_meta || jsonb_build_object(
+        'src_lot_id', v_from_lot_id,
+        'dst_lot_id', v_to_lot_id
+      )
     )
     returning id into v_movement_line_id;
 
@@ -392,7 +398,7 @@ begin
 
     insert into public.inv_movement_lines (
       tenant_id, movement_id, line_no,
-      material_id, package_id, batch_id, qty, unit, tax_rate, uom_id, notes, meta
+      material_id, package_id, batch_id, lot_id, qty, unit, tax_rate, uom_id, notes, meta
     ) values (
       v_tenant,
       v_movement_id,
@@ -400,6 +406,7 @@ begin
       v_zero_material_id,
       null,
       v_batch_id,
+      v_from_lot_id,
       v_loss_qty,
       null,
       null,
@@ -407,7 +414,9 @@ begin
       v_notes,
       jsonb_strip_nulls(jsonb_build_object(
         'line_role', 'LOSS',
-        'tank_id', v_tank_id
+        'tank_id', v_tank_id,
+        'src_lot_id', v_from_lot_id,
+        'inventory_direction', 'source_only'
       ))
     );
   end if;
@@ -482,4 +491,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_filling(jsonb) is '{"version":4}';
+comment on function public.product_filling(jsonb) is '{"version":6}';

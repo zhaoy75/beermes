@@ -170,7 +170,7 @@ begin
     v_doc_type_text::public.inv_doc_type,
     'posted',
     v_movement_at,
-    v_src_site_id,
+    null,
     v_dest_site_id,
     nullif(p_doc ->> 'reason', ''),
     v_meta || jsonb_build_object('movement_intent', 'BREW_PRODUCE'),
@@ -213,6 +213,16 @@ begin
     v_notes
   )
   returning id into v_lot_id;
+
+  update public.inv_movement_lines line
+     set lot_id = v_lot_id,
+         meta = coalesce(line.meta, '{}'::jsonb) || jsonb_build_object(
+           'lot_id', v_lot_id,
+           'dst_lot_id', v_lot_id,
+           'inventory_direction', 'destination_only'
+         )
+   where line.tenant_id = v_tenant
+     and line.id = v_movement_line_id;
 
   insert into public.lot_edge (
     tenant_id, movement_id, movement_line_id, edge_type,
@@ -291,4 +301,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_produce(jsonb) is '{"version":4}';
+comment on function public.product_produce(jsonb) is '{"version":5}';

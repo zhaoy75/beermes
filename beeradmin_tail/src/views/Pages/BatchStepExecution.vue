@@ -1137,6 +1137,7 @@ type BatchExecutionStepRow = {
   started_at: string | null
   ended_at: string | null
   notes: string | null
+  row_version: number
 }
 
 type BatchMaterialPlanRow = {
@@ -1864,7 +1865,7 @@ async function loadPage() {
       supabase.rpc('batch_get_detail', { p_batch_id: batchId.value }),
       mes
         .from('batch_step')
-        .select('id, step_no, step_code, step_name, step_template_code, planned_duration_sec, status, planned_params, actual_params, quality_checks_json, snapshot_json, started_at, ended_at, notes')
+        .select('id, step_no, step_code, step_name, step_template_code, planned_duration_sec, status, planned_params, actual_params, quality_checks_json, snapshot_json, started_at, ended_at, notes, row_version')
         .eq('batch_id', batchId.value)
         .eq('id', stepId.value)
         .maybeSingle(),
@@ -2011,6 +2012,7 @@ async function loadPage() {
       started_at: safeNullableText(stepResult.data.started_at),
       ended_at: safeNullableText(stepResult.data.ended_at),
       notes: safeNullableText(stepResult.data.notes),
+      row_version: Number(stepResult.data.row_version ?? 0),
     }
 
     initializeStepForms()
@@ -2282,6 +2284,7 @@ async function saveStepInputs() {
           actual_params: actualParams,
           quality_checks_json: qualityChecks,
           auto_ready_next_step: shouldReadyNextStep,
+          expected_row_version: step.value.row_version,
         },
       })
       if (error) throw toRpcUserError(error, { fallbackKey: 'batch.edit.stepSaveFailed' })
@@ -2291,7 +2294,7 @@ async function saveStepInputs() {
       return
     }
 
-    const { error } = await supabase.rpc('batch_step_save_execution', {
+    const { data, error } = await supabase.rpc('batch_step_save_execution', {
       p_batch_step_id: step.value.id,
       p_patch: {
         status: targetStatus,
@@ -2301,9 +2304,11 @@ async function saveStepInputs() {
         actual_params: actualParams,
         quality_checks_json: qualityChecks,
         auto_ready_next_step: shouldReadyNextStep,
+        expected_row_version: step.value.row_version,
       },
     })
     if (error) throw toRpcUserError(error, { fallbackKey: 'batch.edit.stepSaveFailed' })
+    const saveResult = asRecord(data)
     currentStepSaved = true
 
     step.value = {
@@ -2314,6 +2319,7 @@ async function saveStepInputs() {
       notes: nullableText(stepForm.notes),
       actual_params: actualParams,
       quality_checks_json: qualityChecks,
+      row_version: Number(saveResult?.row_version ?? step.value.row_version),
     }
     stepForm.status = targetStatus
     stepForm.ended_at = toDateTimeInputValue(endedAt)
@@ -2751,11 +2757,16 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
       }
     })
 
-    const { error } = await supabase.rpc('batch_step_save_material_actuals', {
+    const { data, error } = await supabase.rpc('batch_step_save_material_actuals', {
       p_batch_step_id: step.value.id,
-      p_rows: payloadRows,
+      p_rows: {
+        expected_row_version: step.value.row_version,
+        rows: payloadRows,
+      },
     })
     if (error) throw toRpcUserError(error, { fallbackKey: 'batch.edit.stepSectionSaveFailed' })
+    const saveResult = asRecord(data)
+    step.value.row_version = Number(saveResult?.row_version ?? step.value.row_version)
 
     if (reloadCollections) {
       await loadStepCollections(step.value.id)
@@ -2886,11 +2897,16 @@ async function saveEquipmentAssignments() {
   try {
     await ensureCurrentUser()
     const payloadRows = rows.map((row) => buildEquipmentAssignmentSaveRow(row))
-    const { error } = await supabase.rpc('batch_step_save_equipment_assignments', {
+    const { data, error } = await supabase.rpc('batch_step_save_equipment_assignments', {
       p_batch_step_id: step.value.id,
-      p_rows: payloadRows,
+      p_rows: {
+        expected_row_version: step.value.row_version,
+        rows: payloadRows,
+      },
     })
     if (error) throw toRpcUserError(error, { fallbackKey: 'batch.edit.stepSectionSaveFailed' })
+    const saveResult = asRecord(data)
+    step.value.row_version = Number(saveResult?.row_version ?? step.value.row_version)
 
     await loadStepCollections(step.value.id)
     equipmentState.success = t('common.saved')
@@ -2985,39 +3001,23 @@ async function saveExecutionLogs() {
 
   logState.saving = true
   try {
-    await ensureCurrentUser()
-    const mes = mesClient()
-    const existingIds = new Set(loadedExecutionLogIds.value)
-    const keptIds = new Set(rows.map((row) => row.id).filter((value): value is string => Boolean(value)))
-    const deleteIds = [...existingIds].filter((id) => !keptIds.has(id))
-
-    if (deleteIds.length) {
-      const { error } = await mes.from('batch_execution_log').delete().in('id', deleteIds)
-      if (error) throw error
-    }
-
-    for (const row of rows) {
-      const payload = {
-        tenant_id: batch.value.tenant_id,
-        batch_id: batch.value.id,
-        batch_step_id: step.value.id,
+      const payloadRows = rows.map((row) => ({
+        id: row.id,
         event_type: row.event_type,
         event_at: toIsoDateTime(row.event_at) ?? new Date().toISOString(),
         event_data: row.event_data ?? {},
         comment: nullableText(row.comment),
-      }
-
-      if (row.id) {
-        const { error } = await mes.from('batch_execution_log').update(payload).eq('id', row.id)
-        if (error) throw error
-      } else {
-        const { error } = await mes.from('batch_execution_log').insert({
-          ...payload,
-          actor_user_id: currentUserId.value,
-        })
-        if (error) throw error
-      }
-    }
+      }))
+    const { data, error } = await supabase.rpc('batch_step_save_execution_logs', {
+      p_batch_step_id: step.value.id,
+      p_doc: {
+        expected_row_version: step.value.row_version,
+        rows: payloadRows,
+      },
+    })
+    if (error) throw toRpcUserError(error, { fallbackKey: 'batch.edit.stepSectionSaveFailed' })
+    const saveResult = asRecord(data)
+    step.value.row_version = Number(saveResult?.row_version ?? step.value.row_version)
 
     await loadStepCollections(step.value.id)
     logState.success = t('common.saved')
@@ -3094,22 +3094,8 @@ async function saveDeviations() {
 
   deviationState.saving = true
   try {
-    await ensureCurrentUser()
-    const mes = mesClient()
-    const existingIds = new Set(loadedDeviationIds.value)
-    const keptIds = new Set(rows.map((row) => row.id).filter((value): value is string => Boolean(value)))
-    const deleteIds = [...existingIds].filter((id) => !keptIds.has(id))
-
-    if (deleteIds.length) {
-      const { error } = await mes.from('batch_deviation').delete().in('id', deleteIds)
-      if (error) throw error
-    }
-
-    for (const row of rows) {
-      const payload = {
-        tenant_id: batch.value.tenant_id,
-        batch_id: batch.value.id,
-        batch_step_id: step.value.id,
+      const payloadRows = rows.map((row) => ({
+        id: row.id,
         deviation_code: nullableText(row.deviation_code),
         summary: row.summary,
         severity: row.severity,
@@ -3120,21 +3106,17 @@ async function saveDeviations() {
         },
         opened_at: toIsoDateTime(row.opened_at) ?? new Date().toISOString(),
         closed_at: toIsoDateTime(row.closed_at),
-        closed_by: row.closed_at ? currentUserId.value : null,
-        updated_by: currentUserId.value,
-      }
-
-      if (row.id) {
-        const { error } = await mes.from('batch_deviation').update(payload).eq('id', row.id)
-        if (error) throw error
-      } else {
-        const { error } = await mes.from('batch_deviation').insert({
-          ...payload,
-          opened_by: currentUserId.value,
-        })
-        if (error) throw error
-      }
-    }
+      }))
+    const { data, error } = await supabase.rpc('batch_step_save_deviations', {
+      p_batch_step_id: step.value.id,
+      p_doc: {
+        expected_row_version: step.value.row_version,
+        rows: payloadRows,
+      },
+    })
+    if (error) throw toRpcUserError(error, { fallbackKey: 'batch.edit.stepSectionSaveFailed' })
+    const saveResult = asRecord(data)
+    step.value.row_version = Number(saveResult?.row_version ?? step.value.row_version)
 
     await loadStepCollections(step.value.id)
     deviationState.success = t('common.saved')
@@ -4375,7 +4357,7 @@ function formatDateTimeRangeLabel(startAt: unknown, endAt: unknown) {
 
 function isStepCompletionStatus(status: string | null | undefined) {
   const normalized = safeText(status)
-  return normalized === 'completed' || normalized === 'skipped'
+  return normalized === 'completed' || normalized === 'skipped' || normalized === 'cancelled'
 }
 
 function shouldMoveNextStepToReady(previousStatus: string | null | undefined, nextStatus: string | null | undefined) {

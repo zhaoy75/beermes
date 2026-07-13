@@ -251,6 +251,12 @@
                     <div v-if="row.mergedCount > 1" class="mt-1 text-[11px] text-gray-400">
                       {{ t('producedBeerInventory.merge.summary', { count: row.mergedCount }) }}
                     </div>
+                    <div
+                      v-if="row.rootLotNo && row.rootLotNo !== row.lotNo"
+                      class="mt-1 text-[11px] text-gray-400"
+                    >
+                      {{ t('producedBeerInventory.labels.rootLot') }}: {{ row.rootLotNo }}
+                    </div>
                   </td>
                   <td class="px-3 py-2 font-mono text-xs text-gray-600">
                     {{ lotTaxTypeLabel(row.lotTaxType) }}
@@ -322,7 +328,15 @@
                           </thead>
                           <tbody class="divide-y divide-gray-100 bg-white">
                             <tr v-for="detail in row.mergedDetails" :key="detail.id">
-                              <td class="px-3 py-2 font-mono text-gray-600">{{ detail.lotNo || '—' }}</td>
+                              <td class="px-3 py-2 font-mono text-gray-600">
+                                <div>{{ detail.lotNo || '—' }}</div>
+                                <div
+                                  v-if="detail.rootLotNo && detail.rootLotNo !== detail.lotNo"
+                                  class="text-[11px] text-gray-400"
+                                >
+                                  {{ t('producedBeerInventory.labels.rootLot') }}: {{ detail.rootLotNo }}
+                                </div>
+                              </td>
                               <td class="px-3 py-2 font-mono text-gray-600">{{ lotTaxTypeLabel(detail.lotTaxType) }}</td>
                               <td class="px-3 py-2 text-gray-500">{{ formatDate(detail.productionDate) }}</td>
                               <td class="px-3 py-2 text-right text-gray-700">{{ formatVolumeNumberValue(detail.qtyLiters) }}</td>

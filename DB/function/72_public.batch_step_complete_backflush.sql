@@ -69,6 +69,9 @@ declare
   v_candidate_take_qty numeric;
   v_inventory_remaining numeric;
   v_lot_remaining numeric;
+  v_expected_row_version bigint;
+  v_current_row_version bigint;
+  v_new_row_version bigint;
 begin
   if p_batch_step_id is null then
     raise exception 'BSBC001: p_batch_step_id is required';
@@ -80,6 +83,11 @@ begin
 
   if jsonb_typeof(v_patch) <> 'object' then
     raise exception 'BSBC002: p_patch must be a JSON object';
+  end if;
+
+  v_expected_row_version := nullif(btrim(coalesce(v_patch ->> 'expected_row_version', '')), '')::bigint;
+  if v_expected_row_version is null then
+    raise exception 'BSBC031: expected_row_version is required';
   end if;
 
   v_patch_status := nullif(btrim(coalesce(v_patch ->> 'status', '')), '');
@@ -109,6 +117,7 @@ begin
     s.notes,
     s.actual_params,
     s.quality_checks_json,
+    s.row_version,
     b.batch_code,
     coalesce(b.meta, '{}'::jsonb)
     into
@@ -121,6 +130,7 @@ begin
       v_notes,
       v_actual_params,
       v_quality_checks_json,
+      v_current_row_version,
       v_batch_code,
       v_batch_meta
   from mes.batch_step s
@@ -133,6 +143,10 @@ begin
 
   if not found then
     raise exception 'BSBC004: batch step not found';
+  end if;
+
+  if v_current_row_version <> v_expected_row_version then
+    raise exception 'BSBC409: stale batch step row version';
   end if;
 
   if v_step_status in ('skipped', 'cancelled') then
@@ -747,7 +761,8 @@ begin
          updated_by = v_actor_user_id,
          updated_at = now()
    where s.tenant_id = v_tenant
-     and s.id = p_batch_step_id;
+     and s.id = p_batch_step_id
+  returning s.row_version into v_new_row_version;
 
   if v_auto_ready_next_step then
     select
@@ -782,9 +797,10 @@ begin
     'source_site_id', v_source_site_id,
     'next_step_id', v_next_step_id,
     'next_step_status', v_next_step_status,
+    'row_version', v_new_row_version,
     'reused_existing_movement', v_existing_movement_id is not null,
     'consumed_lines', coalesce(v_consumed_lines, '[]'::jsonb)
   );
 end;
 $$;
-comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":9}';
+comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":10}';

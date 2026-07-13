@@ -25,7 +25,7 @@ Command results, state events, and business-audit entries reference the same rec
 - `equipment_master_archive_preview(uuid)` returns blockers without mutation.
 - `equipment_master_archive(uuid,jsonb)` archives an unused draft without physical deletion.
 
-Updates require `expected_row_version`. Equipment codes are normalized tenant-wide unique and immutable. Site/type/kind changes are rejected after stock, reservation, assignment, or movement history exists. Calibration points must be numeric, non-negative, depth-strictly-increasing, and volume-non-decreasing.
+Updates require `expected_row_version`. Equipment UUID is the identity; `equipment_code` is a non-unique display/business code and remains immutable for an existing equipment row. Site/type/kind changes are rejected after stock, reservation, assignment, or movement history exists. Calibration points must be numeric, non-negative, depth-strictly-increasing, and volume-non-decreasing.
 
 For an existing tank, capacity UOM cannot change after material history. Capacity or working-volume reduction is rejected when the resulting canonical-mL limit would be below current positive contents.
 
@@ -39,7 +39,9 @@ For an existing tank, capacity UOM cannot change after material history. Capacit
 
 Reservation commands allow authenticated tenant users. They derive tenant and actor server-side, use the shared equipment lock, apply optimistic row versions, and validate half-open `[start,end)` overlaps against active exclusive reservations and `in_use` assignment intervals. An `assigned` row is a selection and does not occupy the actual timeline. Phase 1A treats active exclusive reservations as `reserved`, `confirmed`, or `in_progress`; drafts do not block another plan until reserved.
 
-Batch-step assignment replacement allows authenticated tenant users as part of normal step execution. Equipment master/profile/lifecycle/archive commands remain tenant-admin-only. Condition transitions away from `serviceable` reject equipment with positive projected inventory or an effective active material allocation; allocation release remains available through the lock-only cleanup path.
+Multi-step batch reservations normalize selected step IDs into actual batch order and define adjacency by neighboring ordered batch rows. Sparse business numbering such as `10, 20, 30` is therefore consecutive; caller array order does not change the persisted first-step compatibility reference.
+
+Batch-step assignment replacement allows authenticated tenant users as part of normal step execution, requires the parent step's `expected_row_version`, and validates actual-use windows as half-open `[start,end)`. Equipment master/profile/lifecycle/archive commands remain tenant-admin-only. Condition transitions away from `serviceable` reject equipment with positive projected inventory or an effective active material allocation; allocation release remains available through the lock-only cleanup path.
 
 ## Deployment Order
 

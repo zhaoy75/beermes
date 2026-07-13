@@ -1,6 +1,6 @@
 create or replace function public.batch_step_save_material_actuals(
   p_batch_step_id uuid,
-  p_rows jsonb default '[]'::jsonb
+  p_rows jsonb default '{}'::jsonb
 )
 returns jsonb
 language plpgsql
@@ -17,6 +17,10 @@ declare
   v_equipment_source_site_id uuid;
   v_deleted_count integer := 0;
   v_saved_count integer := 0;
+  v_payload jsonb;
+  v_expected_row_version bigint;
+  v_current_row_version bigint;
+  v_new_row_version bigint;
 begin
   if p_batch_step_id is null then
     raise exception 'BSSMA001: p_batch_step_id is required';
@@ -24,10 +28,20 @@ begin
 
   v_tenant := public._assert_tenant();
   v_actor_user_id := auth.uid();
-  p_rows := coalesce(p_rows, '[]'::jsonb);
+  v_payload := coalesce(p_rows, '{}'::jsonb);
 
+  if jsonb_typeof(v_payload) <> 'object' then
+    raise exception 'BSSMA002: p_rows must be an object containing expected_row_version and rows';
+  end if;
+
+  v_expected_row_version := nullif(btrim(coalesce(v_payload ->> 'expected_row_version', '')), '')::bigint;
+  p_rows := coalesce(v_payload -> 'rows', '[]'::jsonb);
+
+  if v_expected_row_version is null then
+    raise exception 'BSSMA030: expected_row_version is required';
+  end if;
   if jsonb_typeof(p_rows) <> 'array' then
-    raise exception 'BSSMA002: p_rows must be a JSON array';
+    raise exception 'BSSMA002: rows must be a JSON array';
   end if;
 
   select
@@ -49,11 +63,16 @@ begin
 
   perform public._assert_live_batch_for_write(v_batch_id);
 
-  perform 1
+  select s.row_version
+    into v_current_row_version
   from mes.batch_step s
   where s.tenant_id = v_tenant
     and s.id = p_batch_step_id
   for update of s;
+
+  if v_current_row_version <> v_expected_row_version then
+    raise exception 'BSSMA409: stale batch step row version';
+  end if;
 
   v_source_site_id := coalesce(
     nullif(btrim(coalesce(v_batch_meta ->> 'manufacturing_site_id', '')), '')::uuid,
@@ -585,14 +604,22 @@ begin
     into v_saved_count
   from batch_step_material_actual_input;
 
+  update mes.batch_step step
+     set updated_by = v_actor_user_id,
+         updated_at = now()
+   where step.tenant_id = v_tenant
+     and step.id = p_batch_step_id
+  returning step.row_version into v_new_row_version;
+
   return jsonb_build_object(
     'batch_id', v_batch_id,
     'batch_step_id', p_batch_step_id,
     'saved_count', v_saved_count,
-    'deleted_count', v_deleted_count
+    'deleted_count', v_deleted_count,
+    'row_version', v_new_row_version
   );
 end;
 $$;
 revoke execute on function public.batch_step_save_material_actuals(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_material_actuals(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":9}';
+comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":10}';

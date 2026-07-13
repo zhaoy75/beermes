@@ -136,7 +136,7 @@
       state machine is not executed on this page
       when a step is completed or skipped on 工程実行 page, this page only reflects the updated step statuses
       show a compact link to the dedicated execution summary page only when development mode is on
-      Batch Edit may add a new process step and delete an existing process step.
+      Batch Edit may add a new process step and delete an existing process step through command RPCs. Deletion requires tenant-admin authorization plus the current step row version and rejects steps with execution, material, equipment, reservation, deviation, log, or inventory history.
       Adding a process step is a two-phase workflow:
         - only tenant admins can see or open the manual-step definition action while the feature is development-gated
         - `工程を追加` navigates to the same full process-step definition page source used by Recipe Edit's `工程ステップを編集`

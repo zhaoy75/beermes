@@ -64,6 +64,9 @@ Optional idempotency:
 5. Reject rollback when destination lots have downstream non-void use.
 6. Insert a posted adjustment movement with `movement_intent = PRODUCT_MOVE_ROLLBACK`.
 7. Insert rollback movement lines.
+   - destination identity is the original source lot (`lot_id` / `meta.dst_lot_id`).
+   - source identity is the original destination lot (`meta.src_lot_id`) when one exists.
+   - consume-style reversals are destination-only receipts.
 8. Do not insert rollback `lot_edge` rows:
    - rollback audit is stored on the adjustment movement lines.
    - adding incoming rollback edges to existing source lots would change `lot_effective_created_at` and break chronology checks.
@@ -75,6 +78,7 @@ Optional idempotency:
    - decrement destination lot
    - increment source lot and reactivate it when it was consumed
 11. Mark the original movement `void` and set `meta.reversed_by_movement_id`.
+   - movement-led readers retain this original because the named posted reversal exists; original and inverse therefore net to the same current balance as the projection updates.
 12. Return rollback movement id.
 
 ## Batch Cancellation Integration

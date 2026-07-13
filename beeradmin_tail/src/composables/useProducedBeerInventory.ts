@@ -51,6 +51,8 @@ interface InventoryRow {
   lotIds: string[]
   mergedCount: number
   lotNo: string | null
+  rootLotId: string | null
+  rootLotNo: string | null
   lotTaxType: string | null
   batchId: string | null
   batchCode: string | null
@@ -82,6 +84,8 @@ interface InventoryMergedDetail {
   id: string
   lotId: string
   lotNo: string | null
+  rootLotId: string | null
+  rootLotNo: string | null
   lotTaxType: string | null
   productionDate: string | null
   qtyPackages: number | null
@@ -602,7 +606,7 @@ export function useProducedBeerInventory() {
 
       const { data: lots, error: lotError } = await supabase
         .from('lot')
-        .select('id, lot_no, lot_tax_type, batch_id, package_id, produced_at, qty, unit, uom_id, status, meta')
+        .select('id, lot_no, root_lot_id, lot_tax_type, batch_id, package_id, produced_at, qty, unit, uom_id, status, meta')
         .eq('tenant_id', tenant)
         .in('id', lotIds)
         .neq('status', 'void')
@@ -616,6 +620,28 @@ export function useProducedBeerInventory() {
       if (lotMap.size === 0) {
         inventoryRows.value = []
         return
+      }
+
+      const rootLotIds = Array.from(
+        new Set(
+          Array.from(lotMap.values())
+            .map((row) => toStringOrNull(row.root_lot_id))
+            .filter((value): value is string => Boolean(value)),
+        ),
+      )
+      const rootLotNoMap = new Map<string, string>()
+      if (rootLotIds.length) {
+        const { data: rootLots, error: rootLotError } = await supabase
+          .from('lot')
+          .select('id, lot_no')
+          .eq('tenant_id', tenant)
+          .in('id', rootLotIds)
+        if (rootLotError) throw rootLotError
+        ;((rootLots ?? []) as JsonMap[]).forEach((row) => {
+          const rootLotId = toStringOrNull(row.id)
+          const rootLotNo = toStringOrNull(row.lot_no)
+          if (rootLotId && rootLotNo) rootLotNoMap.set(rootLotId, rootLotNo)
+        })
       }
 
       const packageIds = Array.from(
@@ -644,6 +670,8 @@ export function useProducedBeerInventory() {
         siteIds: Set<string>
         siteLabels: Set<string>
         lotNo: string | null
+        rootLotId: string | null
+        rootLotNo: string | null
         lotTaxType: string | null
         batchId: string | null
         batchCode: string | null
@@ -679,6 +707,8 @@ export function useProducedBeerInventory() {
 
         const packageId = toStringOrNull(lot.package_id)
         const batchId = toStringOrNull(lot.batch_id)
+        const rootLotId = toStringOrNull(lot.root_lot_id)
+        const rootLotNo = rootLotId ? (rootLotNoMap.get(rootLotId) ?? null) : toStringOrNull(lot.lot_no)
         const pkgInfo = packageId ? packageInfoMap.get(packageId) : undefined
         const batchInfo = batchId ? batchInfoMap.get(batchId) : undefined
         const lotMeta =
@@ -699,8 +729,9 @@ export function useProducedBeerInventory() {
         const packageGroupKey = pkgInfo?.packageId ?? `label:${pkgInfo?.packageTypeLabel ?? ''}`
         const batchGroupKey = batchId ?? ''
         const lotNoGroupKey = String(lot.lot_no ?? '')
+        const rootLotGroupKey = rootLotId ?? String(lot.id)
         const lotTaxTypeGroupKey = String(lot.lot_tax_type ?? '')
-        const key = `${batchGroupKey}__${lotNoGroupKey}__${lotTaxTypeGroupKey}__${packageGroupKey}__${siteId}`
+        const key = `${batchGroupKey}__${rootLotGroupKey}__${lotNoGroupKey}__${lotTaxTypeGroupKey}__${packageGroupKey}__${siteId}`
         const detailKey = `${lot.id}__${siteId}`
         if (!accum.has(key)) {
           const siteName = siteLabel(siteId)
@@ -708,6 +739,7 @@ export function useProducedBeerInventory() {
           const keywordParts = new Set<string>()
 
           pushKeyword(keywordParts, lot.lot_no)
+          pushKeyword(keywordParts, rootLotNo)
           pushKeyword(keywordParts, lot.lot_tax_type)
           pushKeyword(keywordParts, lot.id)
           pushKeyword(keywordParts, batchInfo?.batchCode)
@@ -727,6 +759,8 @@ export function useProducedBeerInventory() {
             siteIds: new Set([siteId]),
             siteLabels: new Set(siteName && siteName !== '—' ? [siteName] : []),
             lotNo: toStringOrNull(lot.lot_no),
+            rootLotId,
+            rootLotNo,
             lotTaxType: toStringOrNull(lot.lot_tax_type),
             batchId,
             batchCode: batchInfo?.batchCode ?? null,
@@ -762,6 +796,7 @@ export function useProducedBeerInventory() {
         entry.qtyLiters += qtyLiters
         if (qtyPackages != null && Number.isFinite(qtyPackages)) entry.qtyPackages += qtyPackages
         pushKeyword(entry.keywordParts, lot.id)
+        pushKeyword(entry.keywordParts, rootLotNo)
         const producedAt = toStringOrNull(lot.produced_at)
         if (!entry.productionDate && producedAt) entry.productionDate = producedAt
         if (siteTypeKey(siteId) === 'TAX_STORAGE') {
@@ -785,6 +820,8 @@ export function useProducedBeerInventory() {
             id: detailKey,
             lotId: String(lot.id),
             lotNo: toStringOrNull(lot.lot_no),
+            rootLotId,
+            rootLotNo,
             lotTaxType: toStringOrNull(lot.lot_tax_type),
             productionDate: producedAt,
             qtyPackages: qtyPackages != null && qtyPackages > 0 ? qtyPackages : null,
@@ -802,6 +839,8 @@ export function useProducedBeerInventory() {
           lotIds: Array.from(row.lotIds),
           mergedCount: row.detailMap.size,
           lotNo: row.lotNo,
+          rootLotId: row.rootLotId,
+          rootLotNo: row.rootLotNo,
           lotTaxType: row.lotTaxType,
           batchId: row.batchId,
           batchCode: row.batchCode,

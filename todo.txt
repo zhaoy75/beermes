@@ -1432,4 +1432,19 @@ for process step edit page, please refine the material output section,
    the step requirement and the equipment status. user can select one or more equipment from the list 
    and assign to the process step execution. 
 
-   
+Equipment related bugs, please fix it
+- 設備予約登録 modal dialog show all batch including that has been delete (archieved)
+- 設備予約登録 modal dialog user can register multiply consective step on time.
+- for 工程実行 page 設備割当 section, UI/UX should be more friendly.
+- for 工程実行 page 原材料計画 / 実績 should changed to 材料計画 / 実績 
+- for 工程実行 page 原材料計画 / 実績 -> 出力, 　UI of table should be clean. eg, change to one line instead two lines
+- for 工程実行 page 設備割当 section, delete header show 必要数, 予約数, 使用中, 不一致
+- for 工程実行 page 設備割当 section, 割当役割 should be hidden, 割当終了 should be default to 割当開始 + 1 day
+- for 工程実行 page 設備割当 section, I want to decrease height of the section. 割当メモ input field size should be limited.
+
+WBS
+
+◻︎納品物チェック　　　　　7/13
+◻︎Phase2機能一覧作成.   7/13
+◻︎Phase2Desgin作成.    7/13
+◻︎WBS作成              7/14

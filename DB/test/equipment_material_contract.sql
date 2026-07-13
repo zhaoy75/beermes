@@ -2,6 +2,7 @@
 
 begin;
 
+\ir ../ddl/lot.sql
 \ir ../ddl/mes_equipment_material_allocation.sql
 \ir ../function/44_public.product_move.sql
 \ir ../function/48_public.product_move_rollback.sql
@@ -35,10 +36,10 @@ begin
     raise exception 'equipment compatibility contract failed for product_move_rollback';
   end if;
 
-  if obj_description('public.product_move(jsonb)'::regprocedure, 'pg_proc') <> '{"version":9}' then
+  if obj_description('public.product_move(jsonb)'::regprocedure, 'pg_proc') <> '{"version":11}' then
     raise exception 'unexpected product_move function version';
   end if;
-  if obj_description('public.product_move_rollback(jsonb)'::regprocedure, 'pg_proc') <> '{"version":4}' then
+  if obj_description('public.product_move_rollback(jsonb)'::regprocedure, 'pg_proc') <> '{"version":5}' then
     raise exception 'unexpected product_move_rollback function version';
   end if;
 

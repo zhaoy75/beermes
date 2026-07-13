@@ -66,6 +66,7 @@ declare
   v_source_lot_tax_type text;
   v_source_lot_status text;
   v_source_lot_no text;
+  v_source_root_lot_id uuid;
   v_source_material_id uuid;
   v_source_package_id uuid;
   v_source_batch_id uuid;
@@ -289,6 +290,7 @@ begin
     l.lot_tax_type,
     l.status,
     l.lot_no,
+    l.root_lot_id,
     l.material_id,
     l.package_id,
     l.batch_id,
@@ -303,6 +305,7 @@ begin
       v_source_lot_tax_type,
       v_source_lot_status,
       v_source_lot_no,
+      v_source_root_lot_id,
       v_source_material_id,
       v_source_package_id,
       v_source_batch_id,
@@ -767,11 +770,12 @@ begin
       end if;
 
       insert into public.lot (
-        tenant_id, lot_no, material_id, package_id, batch_id, lot_tax_type, site_id,
+        tenant_id, lot_no, root_lot_id, material_id, package_id, batch_id, lot_tax_type, site_id,
         produced_at, expires_at, qty, unit, uom_id, status, meta, notes
       ) values (
         v_tenant,
         v_dest_lot_no,
+        coalesce(v_source_root_lot_id, v_src_lot_id),
         coalesce(v_source_material_id, v_zero_material_id),
         v_source_package_id,
         v_source_batch_id,
@@ -796,6 +800,7 @@ begin
     else
       update public.lot l
          set qty = l.qty + v_qty,
+             root_lot_id = coalesce(l.root_lot_id, v_source_root_lot_id, v_src_lot_id),
              unit = case
                when v_unit is not null then coalesce(l.unit, 0) + v_unit
                else l.unit
@@ -811,6 +816,16 @@ begin
        where l.id = v_to_lot_id;
     end if;
   end if;
+
+  update public.inv_movement_lines line
+     set lot_id = case when v_edge_type = 'CONSUME' then v_src_lot_id else v_to_lot_id end,
+         meta = coalesce(line.meta, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object(
+           'src_lot_id', v_src_lot_id,
+           'dst_lot_id', case when v_edge_type = 'CONSUME' then null else v_to_lot_id end,
+           'inventory_direction', case when v_edge_type = 'CONSUME' then 'source_only' else null end
+         ))
+   where line.tenant_id = v_tenant
+     and line.id = v_movement_line_id;
 
   insert into public.lot_edge (
     tenant_id, movement_id, movement_line_id, edge_type,
@@ -955,4 +970,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_move(jsonb) is '{"version":9}';
+comment on function public.product_move(jsonb) is '{"version":11}';

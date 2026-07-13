@@ -23,16 +23,19 @@ public.inventory_movement_ledger_get(
 
 ## Behavior
 - Requires an authenticated tenant context via `public._assert_tenant()`.
-- Reads only posted `public.inv_movements`.
-- Resolves lot identity from `inv_movement_lines.lot_id` first, then `inv_movement_lines.meta.lot_id`.
+- Reads posted movements plus void originals that identify an existing posted reversal. This retains the original/inverse pair; unrelated void movements remain excluded.
+- Resolves source and destination lot identity independently from `meta.src_lot_id` / `meta.dst_lot_id`, with canonical line/legacy metadata fallback.
+- Emits separate `source` and `destination` rows when one movement line transforms lot identity, including same-site filling and rollback.
+- Honors `meta.inventory_direction = source_only|destination_only` for one-sided movements.
+- Legacy `LOSS`, `FILLING_LOSS_ROLLBACK`, product rollback IDs, and `lot_edge` lineage are normalized to the same two-sided model.
 - Derives `business_date` with `(movement_at AT TIME ZONE 'Asia/Tokyo')::date`.
 - Date filters use JST day bounds with an exclusive upper bound.
 - Computes `receipt_qty`, `issue_qty`, `signed_qty`, and material/UOM-level `balance_after`.
-- For global ledgers, site-to-site transfers net to zero. With `site_id`, transfers are shown as receipt or issue for that site.
+- `inventory_side` identifies which side produced the row. Source and destination rows net to zero for a same-material global transfer; site/lot/equipment filters retain only the matching side.
 
 ## Returns
 - JSON object with `rows`.
 - Each row includes movement, line, lot, material, source/destination site, quantity, UOM, metadata, and balance fields.
 
 ## Version
-- `{"version":2}`
+- `{"version":4}`

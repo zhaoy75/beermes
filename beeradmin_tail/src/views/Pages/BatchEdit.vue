@@ -925,6 +925,7 @@ type BatchExecutionStepRow = {
   started_at: string | null
   ended_at: string | null
   notes: string | null
+  row_version: number
   planned_material_count: number
   quality_check_count: number
   equipment_assignment_count: number
@@ -1815,6 +1816,7 @@ async function loadBatchExecution(batchUuid: string) {
       started_at: row.started_at ?? null,
       ended_at: row.ended_at ?? null,
       notes: row.notes ?? null,
+      row_version: Number(row.row_version ?? 0),
       planned_material_count: Number(row.material_plan_count ?? row.planned_material_count ?? 0),
       quality_check_count: asArray(row.quality_checks_json).length,
       equipment_assignment_count: Number(row.equipment_assignment_count ?? 0),
@@ -2380,10 +2382,10 @@ async function deleteProcessStep(step: BatchExecutionStepRow) {
 
   try {
     executionLoading.value = true
-    const { error } = await mesClient()
-      .from('batch_step')
-      .delete()
-      .eq('id', step.id)
+    const { error } = await supabase.rpc('batch_step_manual_delete', {
+      p_batch_step_id: step.id,
+      p_doc: { expected_row_version: step.row_version },
+    })
     if (error) throw error
     await loadBatchExecution(batchId.value)
     toast.success(t('batch.edit.processStepDeleted'))

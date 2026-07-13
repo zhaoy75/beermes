@@ -89,8 +89,14 @@ These codes have one clear user meaning. They can receive locale entries now. Co
 | `BSIO001`-`BSIO022` | `100_public.batch_step_post_inventory_outputs.sql` | Ready | Intermediate output destination, shared-lock, tank policy, capacity, status, and reservation validation. |
 | `BSOR001`-`BSOR007` | `113_public.batch_step_inventory_outputs_rollback.sql` | Ready | Intermediate-output rollback input, target/source, produced-lot graph, downstream usage, quantity/inventory, and duplicate-document validation. |
 | `BSTC001`-`BSTC008` | `06_public._assert_batch_step_trace_completion.sql` | Ready / Ready + details | Shared completion validation for required trace captures/fields and numeric constraints. Field/template codes and limits are carried in JSON `DETAIL`. |
-| `BSEA001`-`BSEA016` | `73_public.batch_step_save_equipment_assignments.sql` | Ready / Ready + details | Equipment assignment validation. `BSEA010`, `BSEA014`, `BSEA015` should eventually include equipment/time detail. |
-| `BSBC001`-`BSBC027` | `72_public.batch_step_complete_backflush.sql` | Ready / Ready + details | Backflush validation. Codes with lot/material placeholders should move values to JSON detail. |
+| `BSEA001`-`BSEA017`, `BSEA409` | `73_public.batch_step_save_equipment_assignments.sql` | Ready / Ready + details | Equipment assignment validation and optimistic-write conflict. `BSEA010`, `BSEA014`, `BSEA015` should eventually include equipment/time detail. |
+| `BSBC001`-`BSBC031`, `BSBC409` | `72_public.batch_step_complete_backflush.sql` | Ready / Ready + details | Backflush validation and optimistic-write conflict. Codes with lot/material placeholders should move values to JSON detail. |
+| `BSSE001`-`BSSE011`, `BSSE409` | `97_public.batch_step_save_execution.sql` | Ready | Step execution state, completion-gate, and optimistic-write validation. |
+| `BSSMA001`-`BSSMA030`, `BSSMA409` | `98_public.batch_step_save_material_actuals.sql` | Ready / Ready + details | Material-actual replacement, inventory/allocation, and optimistic-write validation. |
+| `BSLOG001`-`BSLOG008`, `BSLOG409`; `BSDEV001`-`BSDEV009`, `BSDEV409` | `114_public.batch_step_save_supporting_records.sql` | Ready | Command-only log/deviation replacement and optimistic-write validation. |
+| `BSMD001`-`BSMD006`, `BSMD409` | `108_public.batch_step_manual_create.sql` | Ready | Command-only manual step deletion, history guard, and optimistic-write validation. |
+| `INVRC001`, `INVRC101`-`INVRC108`, `INVRC409` | `106_public.inventory_read_models.sql` / `115_public.inventory_reconciliation_commands.sql` | Ready | Inventory reconciliation input, deterministic preview, stale/idempotency/repair guards, and cutover gate. |
+| `LROOT001`-`LROOT006` | `DB/ddl/lot.sql` | Ready | Root-lot identity is immutable after assignment and must reference an existing, same-tenant, ultimate root other than itself; a referenced root cannot later become a descendant. |
 | `CBTR001`-`CBTR008`, `CBTR020`-`CBTR026`, `CBTR029` | `105_public.create_batch_from_recipe_tree_release.sql` | Ready / Ready + details | Nested process-tree release validation. `CBTR006` carries preview detail; material/UOM, batch-template, and trace-template errors carry JSON `DETAIL`. |
 | `DRC001`, `DRC002`, `DRC004`-`DRC008` | `70_public.domestic_removal_complete.sql` | Ready / Ready + details | Domestic removal checks. `DRC006`, `DRC008` need details for status/tax type. |
 | `EMA001`-`EMA018` | `110_public.equipment_material_commands.sql` | Ready | Equipment material allocation save/release validation and idempotency. |
@@ -308,8 +314,8 @@ These exceptions need stable codes before they can participate in the translatio
 | `85_public.batch_archive_or_delete.sql` | `BAD001`, `BAD002`, `BAD004`, `BAD005` | batch id required; batch not found; tenant admin required; history-bearing batches must use controlled cancellation | Ready |
 | `87_public.batch_delete_rollback_preview.sql`, `88_public.batch_delete_rollback_execute.sql` | `BAD001`-`BAD006` | batch id required; batch not found; reason required; tenant admin required; expected plan hash required | Ready |
 | `05_public._assert_live_batch_for_write.sql` | `BLB001`-`BLB003` | batch id required; batch not found; archived batch cannot accept new history | Ready |
-| `73_public.batch_step_save_equipment_assignments.sql` | `BSEA001`-`BSEA016` | assignment payload, status, date range, duplicate, ownership, shared-lock lifecycle, overlap errors | Ready / Ready + details |
-| `72_public.batch_step_complete_backflush.sql:69-568` | `BSBC001`-`BSBC027` | backflush payload, status, source site, explicit lot, FIFO lot, stock errors | Ready / Ready + details |
+| `73_public.batch_step_save_equipment_assignments.sql` | `BSEA001`-`BSEA017`, `BSEA409` | assignment payload, status, date range, duplicate, ownership, shared-lock lifecycle, overlap, stale-version errors | Ready / Ready + details |
+| `72_public.batch_step_complete_backflush.sql` | `BSBC001`-`BSBC031`, `BSBC409` | backflush payload, status, source site, explicit lot, FIFO lot, stock, stale-version errors | Ready / Ready + details |
 
 ### Supporting Domain Functions
 

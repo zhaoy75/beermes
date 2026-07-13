@@ -387,7 +387,7 @@ begin
 
     insert into public.inv_movement_lines (
       tenant_id, movement_id, line_no,
-      material_id, package_id, batch_id, qty, unit, tax_rate, uom_id, notes, meta
+      material_id, package_id, batch_id, lot_id, qty, unit, tax_rate, uom_id, notes, meta
     ) values (
       v_tenant,
       v_rollback_movement_id,
@@ -395,6 +395,7 @@ begin
       coalesce(v_edge.material_id, v_zero_material_id),
       v_edge.package_id,
       v_edge.batch_id,
+      v_edge.from_lot_id,
       v_edge.qty,
       v_edge.unit,
       v_edge.tax_rate,
@@ -405,7 +406,10 @@ begin
         'rollback_of_movement_id', v_target_movement_id,
         'rollback_of_edge_id', v_edge.id,
         'rollback_of_from_lot_id', v_edge.from_lot_id,
-        'rollback_of_to_lot_id', v_edge.to_lot_id
+        'rollback_of_to_lot_id', v_edge.to_lot_id,
+        'src_lot_id', v_edge.to_lot_id,
+        'dst_lot_id', v_edge.from_lot_id,
+        'inventory_direction', case when v_edge.to_lot_id is null then 'destination_only' else null end
       )
     )
     returning id into v_rollback_line_id;
@@ -559,4 +563,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_move_rollback(jsonb) is '{"version":4}';
+comment on function public.product_move_rollback(jsonb) is '{"version":5}';

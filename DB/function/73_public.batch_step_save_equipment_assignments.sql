@@ -1,6 +1,6 @@
 create or replace function public.batch_step_save_equipment_assignments(
   p_batch_step_id uuid,
-  p_rows jsonb default '[]'::jsonb
+  p_rows jsonb default '{}'::jsonb
 )
 returns jsonb
 language plpgsql
@@ -12,6 +12,10 @@ declare
   v_actor_user_id uuid;
   v_batch_id uuid;
   v_saved_count integer := 0;
+  v_payload jsonb;
+  v_expected_row_version bigint;
+  v_current_row_version bigint;
+  v_new_row_version bigint;
 begin
   if p_batch_step_id is null then
     raise exception 'BSEA001: p_batch_step_id is required';
@@ -19,10 +23,20 @@ begin
 
   v_tenant := public._assert_tenant();
   v_actor_user_id := auth.uid();
-  p_rows := coalesce(p_rows, '[]'::jsonb);
+  v_payload := coalesce(p_rows, '{}'::jsonb);
 
+  if jsonb_typeof(v_payload) <> 'object' then
+    raise exception 'BSEA002: p_rows must be an object containing expected_row_version and rows';
+  end if;
+
+  v_expected_row_version := nullif(btrim(coalesce(v_payload ->> 'expected_row_version', '')), '')::bigint;
+  p_rows := coalesce(v_payload -> 'rows', '[]'::jsonb);
+
+  if v_expected_row_version is null then
+    raise exception 'BSEA017: expected_row_version is required';
+  end if;
   if jsonb_typeof(p_rows) <> 'array' then
-    raise exception 'BSEA002: p_rows must be a JSON array';
+    raise exception 'BSEA002: rows must be a JSON array';
   end if;
 
   select s.batch_id
@@ -37,8 +51,8 @@ begin
 
   perform public._assert_live_batch_for_write(v_batch_id);
 
-  select s.batch_id
-    into v_batch_id
+  select s.batch_id, s.row_version
+    into v_batch_id, v_current_row_version
   from mes.batch_step s
   where s.tenant_id = v_tenant
     and s.id = p_batch_step_id
@@ -46,6 +60,10 @@ begin
 
   if v_batch_id is null then
     raise exception 'BSEA003: batch step not found';
+  end if;
+
+  if v_current_row_version <> v_expected_row_version then
+    raise exception 'BSEA409: stale batch step row version';
   end if;
 
   if exists (
@@ -237,8 +255,8 @@ begin
      and left_row.equipment_id = right_row.equipment_id
     where left_row.status_text = 'in_use'
       and right_row.status_text = 'in_use'
-      and tstzrange(left_row.assigned_at, left_row.released_at, '[]')
-          && tstzrange(right_row.assigned_at, right_row.released_at, '[]')
+      and tstzrange(left_row.assigned_at, left_row.released_at, '[)')
+          && tstzrange(right_row.assigned_at, right_row.released_at, '[)')
   ) then
     raise exception 'BSEA014: equipment assignment windows overlap within the same save payload';
   end if;
@@ -259,8 +277,8 @@ begin
      and existing.equipment_id = input_row.equipment_id
      and existing.batch_step_id is distinct from p_batch_step_id
      and existing.status::text <> 'cancelled'
-     and tstzrange(existing.assigned_at, coalesce(existing.released_at, 'infinity'::timestamptz), '[]')
-         && tstzrange(input_row.assigned_at, input_row.released_at, '[]')
+     and tstzrange(existing.assigned_at, coalesce(existing.released_at, 'infinity'::timestamptz), '[)')
+         && tstzrange(input_row.assigned_at, input_row.released_at, '[)')
     where input_row.status_text = 'in_use'
       and existing.status::text = 'in_use'
   ) then
@@ -333,13 +351,21 @@ begin
     into v_saved_count
   from batch_step_equipment_assignment_input;
 
+  update mes.batch_step step
+     set updated_by = v_actor_user_id,
+         updated_at = now()
+   where step.tenant_id = v_tenant
+     and step.id = p_batch_step_id
+  returning step.row_version into v_new_row_version;
+
   return jsonb_build_object(
     'batch_step_id', p_batch_step_id,
-    'saved_count', v_saved_count
+    'saved_count', v_saved_count,
+    'row_version', v_new_row_version
   );
 end;
 $$;
-comment on function public.batch_step_save_equipment_assignments(uuid, jsonb) is '{"version":5}';
+comment on function public.batch_step_save_equipment_assignments(uuid, jsonb) is '{"version":6}';
 
 revoke all on function public.batch_step_save_equipment_assignments(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_equipment_assignments(uuid, jsonb) to authenticated, service_role;

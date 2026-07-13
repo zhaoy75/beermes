@@ -71,7 +71,7 @@ Optional fields:
 2. Reuse an existing posted movement when `meta.idempotency_key` matches.
 3. Lock and validate the live batch row.
 4. Insert one row into `inv_movements`:
-   - `src_site_id = NULL` or provided manufacturing site
+   - `src_site_id = NULL` (production is a destination-only receipt)
    - `dest_site_id = p_doc.dest_site_id`
    - `doc_type = BREW_PRODUCE`
    - `status = posted`
@@ -80,6 +80,7 @@ Optional fields:
    - `material_id = '00000000-0000-0000-0000-000000000000'::uuid`
    - `batch_id = p_doc.batch_id`
    - `qty = p_doc.qty`, `uom_id = p_doc.uom_id`
+   - after lot creation, set `lot_id` and `meta.dst_lot_id` to the new lot and mark the line `destination_only`
 6. Create one new lot in `lot`:
    - `lot_no`, `material_id='00000000-0000-0000-0000-000000000000'::uuid`, `batch_id`, `site_id = dest_site_id`,`lot_tax_type = TAX_SUSPENDED`
    - `produced_at`, `expires_at`, `qty`, `uom_id`, `status = active`
@@ -132,3 +133,4 @@ Support optional `idempotency_key` in `p_doc.meta`:
 - Function should run in a single transaction and rely on RLS tenant defaults/policies already defined in DDL.
 - This function is the server-side guard for BatchEdit actual-yield registration and must not accept non-manufacturing sites even if the caller bypasses UI validation.
 - Downstream UI/search flows must treat `lot.id` as the canonical key and `lot_no` as a non-unique display/search attribute.
+- `product_produce_rollback` emits the inverse `source_only` line for the produced lot so reversal remains ledger-reconcilable.

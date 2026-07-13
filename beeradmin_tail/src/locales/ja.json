@@ -2765,7 +2765,10 @@
       "showNonPackage": "非パッケージを表示"
     },
     "placeholders": {
-      "keyword": "ロットコード、バッチコード、銘柄名などで検索"
+      "keyword": "現在または元のロットコード、バッチコード、銘柄名などで検索"
+    },
+    "labels": {
+      "rootLot": "元ロット"
     },
     "defaults": {
       "allProducts": "すべての製品",

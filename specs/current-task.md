@@ -1,5 +1,261 @@
 # Current Task
 
+## Active Implementation Task: Durable Root-Lot Identity
+
+## Goal
+- Preserve an immutable, directly searchable reference from every generated child lot to its ultimate original/root lot.
+- Let users find generated lots by either the current `lot_no` or the root lot's `lot_no` without changing existing lot-code generation or UUID identity.
+- Introduce the field without rewriting existing production rows or breaking current callers.
+
+## Scope
+- Add nullable `public.lot.root_lot_id`; `NULL` means a root lot or a legacy row not yet backfilled.
+- Enforce immutable, same-tenant ultimate-root references for newly assigned roots, serialize concurrent lineage assignment, and index `(tenant_id, root_lot_id)`.
+- Populate child roots as `coalesce(source.root_lot_id, source.id)` in filling, product movement, and unpacking.
+- Keep produce, raw-material receipt, and intermediate-output lots as roots with `root_lot_id = NULL`.
+- Return `root_lot_id` / `root_lot_no` from `inventory_lot_balance_search` and match root lot numbers in its keyword filter.
+- Include root lot numbers in produced-beer inventory and inventory-search keyword indexes.
+- Add rollback-only contract coverage for schema integrity, root propagation, and root-code search.
+
+## Non-Goals
+- Do not change current automatic `lot_no` suffix generation.
+- Do not make `root_lot_id` mandatory.
+- Do not bulk-backfill all historical rows during deployment.
+- Do not replace immediate parent/child traceability in `lot_edge`.
+- Do not use `lot_no` as system identity; `lot.id` remains canonical.
+
+## Affected Files
+- `specs/current-task.md`
+- `DB/ddl/lot.sql`
+- `DB/ddl/lot_root_lot_index.sql`
+- `DB/function/43_public.product_filling.sql`
+- `DB/function/44_public.product_move.sql`
+- `DB/function/71_public.product_unpacking.sql`
+- `DB/function/106_public.inventory_read_models.sql`
+- `DB/test/root_lot_identity_contract.sql`
+- `DB/test/inventory_reconciliation_contract.sql`
+- `DB/test/equipment_material_contract.sql`
+- `DB/test/phase2_release_blockers_contract.sql`
+- `beeradmin_tail/src/composables/useProducedBeerInventory.ts`
+- `beeradmin_tail/src/views/Pages/ProducedBeerInventory.vue`
+- `beeradmin_tail/src/components/inventory/InventorySearchModal.vue`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
+- `docs/db/function/ProductFilling.md`
+- `docs/db/function/ProductMove.md`
+- `docs/db/function/ProductUnpacking.md`
+- `docs/db/function/public.inventory_lot_balance_search.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `docs/db_table_crud_matrix.csv`
+
+## Data Model / API Changes
+- `public.lot.root_lot_id uuid NULL` references another `public.lot.id`; a trigger enforces same-tenant, ultimate-root, and immutability rules.
+- Root/original lots store `NULL`; generated descendants store the ultimate root UUID, never merely the immediate parent.
+- `inventory_lot_balance_search(jsonb)` rows add nullable `root_lot_id` and `root_lot_no`; keyword matching includes `root_lot_no`.
+
+## Validation Plan
+- Apply the additive DDL, concurrent partial index, and changed functions to local PostgreSQL.
+- Run rollback-only root-lot, reconciliation, equipment-material, Phase 2, and authorization SQL contracts.
+- Verify a generated child inherits an existing source root and root-code keyword search returns the child.
+- Run focused frontend lint, type-check, production build, deployment dry-run, and touched-file whitespace checks.
+
+## Final Decisions
+- `lot.id` remains the canonical identity and current `lot_no` generation is unchanged. `root_lot_id` is an additional durable search/lineage field.
+- Root lots and untouched historical rows keep `root_lot_id = NULL`; no deployment-time backfill or table rewrite is performed.
+- Filling, movement, and unpacking descendants store the ultimate original UUID with `coalesce(source.root_lot_id, source.id)`. Immediate parentage remains in `lot_edge`.
+- Once non-null, root identity is immutable. It must reference an existing same-tenant root, cannot reference itself or a descendant, and a referenced root cannot later be promoted into a descendant.
+- Advisory transaction locks serialize child attachment with legacy-row root assignment so concurrent writes cannot violate ultimate-root identity.
+- The foreign key and self-check are installed `NOT VALID`: new writes are enforced without scanning or rejecting legacy rows during deployment.
+- The partial `(tenant_id, root_lot_id)` lookup index is deployed separately with `CREATE INDEX CONCURRENTLY` to avoid blocking normal lot writes during its build.
+- Inventory search returns both current and root lot fields and matches either lot number. Produced-beer inventory displays the root lot only when it differs from the current lot.
+
+## Validation Results
+- Applied `lot.sql`, the concurrent root-lot index, and function versions `product_filling` 6, `product_move` 11, `product_unpacking` 4, and `inventory_lot_balance_search` 5 to local Supabase PostgreSQL.
+- `DB/test/root_lot_identity_contract.sql`: passed with missing/self/cross-tenant/non-root references, immutability, referenced-root promotion, and root-code search coverage.
+- Inventory reconciliation, Phase 2 release blocker, equipment material, equipment operations, and tenant authorization rollback-only contracts passed. The equipment-material runtime fixture retained its existing skip because no suitable local fixture exists.
+- Both local administrator tenants remain reconciled with `mismatch_count = 0`; no inventory adjustment or lot backfill was posted.
+- Concurrent index inspection reports `indisvalid = true` and `indisready = true`.
+- Focused frontend ESLint, frontend type-check, and production build passed; the build retains only the existing large-chunk advisory.
+- SQL deployment dry-run from `main` and touched-file `git diff --check` passed.
+- No frontend unit-test script exists in `beeradmin_tail/package.json`; changed behavior is covered by the SQL contract and frontend static/build checks.
+
+## Active Implementation Task: Legacy Produced-Lot Ledger Reconciliation
+
+## Goal
+- Prevent produced-beer and packaged-lot inventory from existing only in `lot` / `inv_inventory` projections.
+- Make future brew-production and filling movements carry enough canonical lineage for movement-derived balances.
+- Provide auditable, hash-reviewed adjustment commands for genuine historical differences after lineage/status normalization.
+
+## Scope
+- Update the movement-led read model to recognize optional line metadata `src_lot_id` and `dst_lot_id`, while retaining `inv_movement_lines.lot_id` / legacy `meta.lot_id` fallback compatibility.
+- Update `product_produce(jsonb)` so a production receipt has no source site and its line carries the newly created lot ID canonically.
+- Update `product_filling(jsonb)` so output lines identify the consumed source lot and produced destination lot separately; loss lines are source-only.
+- Update production/filling rollback movements with the inverse source/destination lot lineage so rollback cannot reintroduce ledger drift.
+- Update product-move and product-move rollback lines with destination/source lot lineage; legacy movement destinations remain derivable from their `lot_edge` links.
+- Compare only inventory-counting sites during reconciliation, matching the durable `inv_inventory` projection rule.
+- Treat a `void` movement as ledger-effective only when it names an existing posted reversal; this preserves the original-plus-inverse pair while excluding ordinary void records.
+- Resolve legacy loss/rollback line roles and lot metadata (`restore_to_source_lot_id`, rollback lot IDs) before falling back to `lot_edge` and canonical line identity.
+- Update the movement-led ledger detail to emit distinct source and destination rows when a transformation changes lot identity at one site.
+- Add tenant-admin reconciliation preview/execute commands with a deterministic preview hash, required reason/request key, idempotency, row locks, and adjustment movements that move the ledger to the reviewed `inv_inventory` projection.
+- Reuse the existing reconciliation report and require an exact fresh preview hash before repair.
+- Re-run the reviewed local tenant after status/lineage correction; post no reconciliation adjustment when the corrected ledger already matches the projection, and verify the cutover gate passes.
+- Add rollback-only SQL coverage for production/filling lineage and reconciliation command safety.
+
+## Non-Goals
+- Do not infer or rewrite the original historical production/filling movements.
+- Do not change current lot or projection quantities during reconciliation; adjustment movements bring the ledger to the reviewed projection.
+- Do not perform UOM conversion.
+- Do not treat intermediate-output status as the cause of these legacy rows.
+- Do not auto-repair every tenant during deployment.
+
+## Affected Files
+- `specs/current-task.md`
+- `DB/function/42_public.product_produce.sql`
+- `DB/function/43_public.product_filling.sql`
+- `DB/function/45_public.product_produce_rollback.sql`
+- `DB/function/47_public.product_filling_rollback.sql`
+- `DB/function/44_public.product_move.sql`
+- `DB/function/48_public.product_move_rollback.sql`
+- `DB/function/106_public.inventory_read_models.sql`
+- `DB/function/115_public.inventory_reconciliation_commands.sql`
+- `DB/test/inventory_reconciliation_contract.sql`
+- `DB/test/phase2_release_blockers_contract.sql`
+- `DB/test/equipment_material_contract.sql`
+- `docs/db/function/public.inventory_lot_balance_search.md`
+- `docs/db/function/public.inventory_movement_ledger_get.md`
+- `docs/db/function/public.inventory_reconciliation_get.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `docs/db/function/ProductProduce.md`
+- `docs/db/function/ProductFilling.md`
+- `docs/db/function/ProductMove.md`
+- `docs/db/function/ProductMoveRollback.md`
+
+## Data Model / API Changes
+- No new physical table is required.
+- Movement lines may carry UUID strings in `meta.src_lot_id` and `meta.dst_lot_id`; `meta.inventory_direction = source_only|destination_only` suppresses the opposite side when needed.
+- `inventory_reconciliation_preview(jsonb)` returns mismatch rows plus `preview_hash`.
+- `inventory_reconciliation_execute(jsonb)` requires `preview_hash`, `request_key`, and `reason`, posts idempotent adjustment movements, refreshes no projection quantities, and returns the post-repair reconciliation result.
+
+## Validation Plan
+- Apply changed functions to local PostgreSQL.
+- Run the new rollback-only reconciliation contract plus existing Phase 2, equipment, and authorization contracts.
+- Verify new production/filling movement lines resolve the correct source/destination lots.
+- Re-run the local reviewed preview and verify `inventory_cutover_assert_reconciled()` succeeds without posting an adjustment when no genuine difference remains.
+- Run SQL deployment dry-run and touched-file whitespace/version checks.
+
+## Final Decisions
+- The original mismatch was not caused by intermediate batch status and did not require historical inventory mutation.
+- A void movement remains ledger-effective only when `meta.reversed_by_movement_id` resolves to an existing posted reversal. The original and compensating movement are then both counted; arbitrary void records remain excluded.
+- Legacy movement sides resolve from explicit `src_lot_id` / `dst_lot_id`, legacy rollback/loss keys, `lot_edge`, then canonical/legacy line lot identity.
+- Reconciliation only compares inventory-counting sites, matching the `inv_inventory` projection boundary.
+- Future produce, filling, move, and rollback commands persist explicit side lineage and one-sided direction metadata where applicable.
+- The admin preview/execute command remains available for genuine drift, but no local adjustment was posted because the corrected ledger reconciled exactly.
+
+## Validation Results
+- `DB/test/inventory_reconciliation_contract.sql`: passed, including stale-hash rejection, idempotent execution, projection immutability, legacy edge derivation, one-sided lineage, and void-original/posted-reversal pairing.
+- `DB/test/phase2_release_blockers_contract.sql`: passed.
+- `DB/test/equipment_material_contract.sql`: passed static coverage; the pre-existing runtime section skipped because no suitable fixture was available.
+- `DB/test/equipment_operations_foundation_contract.sql`: passed.
+- `DB/test/tenant_user_operational_authorization_contract.sql`: passed.
+- Both local tenants that previously reported drift now return `mismatch_count = 0`; `inventory_cutover_assert_reconciled()` passes for both.
+- Confirmed that no `INVENTORY_RECONCILIATION` adjustment was posted for the local legacy repair request.
+- Focused frontend ESLint, frontend type-check, and production build passed; the build retains only the existing large-chunk advisory.
+- SQL deployment dry-run, shell syntax check, and touched-file `git diff --check` passed.
+- No frontend unit-test script exists in `beeradmin_tail/package.json`; rollback-only SQL contracts provide the changed-behavior coverage.
+
+## Active Implementation Task: Phase 2 Release-Blocker Remediation
+
+## Goal
+- Close the Phase 2 release blockers found by the `phase2` versus `main` review.
+- Prevent authenticated clients from bypassing execution RPC validation.
+- Make reservation adjacency, assignment timing, equipment-code identity, step cancellation, and concurrent editing follow their documented contracts.
+- Prevent inventory-ledger cutover when projection and movement-derived balances have not been reconciled.
+
+## Scope
+- Add a positive `row_version` to `mes.batch_step`, bump it for every step mutation, expose it to the execution page, and require `expected_row_version` for execution, material-actual replacement, and equipment-assignment replacement saves.
+- Return the new authoritative `row_version` from all three save RPCs and refresh the execution-page version after every successful write.
+- Revoke authenticated direct INSERT/UPDATE/DELETE privileges on execution-owned tables after confirming current frontend callers use RPCs for mutation; retain tenant-scoped SELECT access.
+- Validate multi-step reservation adjacency by the ordered position of steps within the batch, not by arithmetic differences between `step_no` values; normalize persisted step IDs into batch order.
+- Use half-open `[start,end)` ranges for equipment-assignment overlap validation.
+- Allow duplicate `equipment_code` values within a tenant by removing both the table uniqueness constraint and normalized RPC duplicate rejection; equipment UUID remains the identity.
+- Treat `cancelled` as a terminal execution transition that records an end timestamp, optionally readies the next ordered step, and finishes the batch when every step is terminal.
+- Add a tenant-scoped inventory reconciliation read model that reports projection-versus-ledger differences and a cutover assertion that fails while drift exists.
+- Add deterministic SQL contract coverage for privileges, non-unit step numbering, reversed reservation input order, half-open boundaries, duplicate equipment codes, cancellation progression, and stale-write rejection.
+
+## Non-Goals
+- Do not silently manufacture historical inventory movements or choose correction quantities on behalf of operators.
+- Do not change quantity/UOM semantics or permit implicit UOM conversion.
+- Do not redesign reservation persistence into one row per step.
+- Do not add optimistic versions to unrelated master or batch tables.
+- Do not refactor unrelated Phase 2 functions or frontend sections.
+
+## Affected Files
+- `specs/current-task.md`
+- `DB/ddl/mes_recipe.sql`
+- `DB/ddl/mst_equipment.sql`
+- `DB/function/72_public.batch_step_complete_backflush.sql`
+- `DB/function/73_public.batch_step_save_equipment_assignments.sql`
+- `DB/function/97_public.batch_step_save_execution.sql`
+- `DB/function/98_public.batch_step_save_material_actuals.sql`
+- `DB/function/103_public.batch_step_complete_backflush_release.sql`
+- `DB/function/106_public.inventory_read_models.sql`
+- `DB/function/108_public.batch_step_manual_create.sql`
+- `DB/function/112_public.equipment_operations_foundation.sql`
+- `DB/function/114_public.batch_step_save_supporting_records.sql`
+- `DB/test/tenant_user_operational_authorization_contract.sql`
+- `DB/test/equipment_operations_foundation_contract.sql`
+- `DB/test/phase2_release_blockers_contract.sql`
+- `docs/db/function/public.batch_step_save_execution.md`
+- `docs/db/function/public.batch_step_save_material_actuals.md`
+- `docs/db/function/public.equipment-operations-foundation.md`
+- `docs/db/function/public.inventory_lot_balance_search.md`
+- `docs/db/function/public.inventory_reconciliation_get.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `beeradmin_tail/src/views/Pages/BatchEdit.vue`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+
+## Data Model / API Changes
+- `mes.batch_step.row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0)` is added and automatically incremented on updates.
+- `batch_step_save_execution(uuid,jsonb)` requires `p_patch.expected_row_version` and returns `row_version`.
+- `batch_step_save_material_actuals(uuid,jsonb)` and `batch_step_save_equipment_assignments(uuid,jsonb)` now require an object payload shaped as `{ "expected_row_version": number, "rows": [] }` and return `row_version`.
+- `inventory_reconciliation_get(jsonb)` reports ledger/projection drift without mutating inventory.
+- `inventory_cutover_assert_reconciled()` rejects cutover while projection/ledger mismatches remain; balance reads remain available for diagnosis and explicit remediation.
+- `batch_step_save_execution_logs(uuid,jsonb)` and `batch_step_save_deviations(uuid,jsonb)` replace the final direct execution-page writes and participate in batch-step optimistic versioning.
+- `batch_step_manual_delete(uuid,jsonb)` replaces direct step deletion, requires tenant admin plus `expected_row_version`, and rejects history-bearing steps.
+- `equipment_code` is a non-unique display/business code; `mst_equipment.id` remains the stable identifier.
+
+## Validation Plan
+- Apply the changed DDL/functions to local PostgreSQL.
+- Run rollback-only authorization, equipment foundation, equipment material, and Phase 2 blocker contracts.
+- Verify authenticated mutation privileges are absent and SELECT privileges remain.
+- Run focused frontend ESLint, frontend type-check, and production build.
+- Run the SQL deployment dry-run from `main` and `git diff --check` on touched files.
+- Update this section with final implementation decisions and exact validation results.
+
+## Final Decisions
+- `mes.batch_step.row_version` is the shared optimistic concurrency token for step execution plus replace-all material, assignment, log, and deviation collections. Every successful collection write bumps and returns it.
+- Backflush completion requires the same expected version so the completion path cannot bypass stale-editor detection.
+- Browser roles are read-only for step execution, plan/actual, assignment/reservation, log, and deviation tables. The remaining direct step-delete and log/deviation callers were migrated to command RPCs before revocation.
+- Manual step deletion is tenant-admin-only, versioned, and limited to `open`/`ready` steps without execution or inventory history; deleting the current ready step promotes the next open step.
+- Reservation adjacency uses ordered-row position and normalizes caller IDs, so sparse `10/20/30` numbering and reversed selection order are supported.
+- Equipment assignment occupancy uses half-open `[start,end)` ranges, allowing exact back-to-back use.
+- Equipment codes are non-unique display/business values. Both the exact table constraint and legacy normalized unique index/RPC check are removed; UUID remains identity.
+- Cancellation records an end timestamp, readies the next ordered open step when requested, and participates in all-terminal batch completion.
+- Inventory reconciliation is read-only and tenant-admin-scoped. Cutover must call `inventory_cutover_assert_reconciled()`; corrections remain explicit audited inventory transactions rather than synthetic migration history.
+
+## Validation Results
+- Applied all changed DDL/functions successfully to local Supabase PostgreSQL.
+- `DB/test/phase2_release_blockers_contract.sql`: passed with runtime coverage for read-only authenticated privileges, optimistic conflicts across execution/material/assignment collections, half-open assignment boundaries, command-only log/deviation saves, command-only step deletion, cancellation progression/batch finish, and inventory cutover assertion.
+- `DB/test/equipment_operations_foundation_contract.sql`: passed, including duplicate equipment codes, sparse `10/20/30` steps, reversed selection normalization, persistence, and non-consecutive rejection.
+- `DB/test/tenant_user_operational_authorization_contract.sql`: passed.
+- `DB/test/equipment_material_contract.sql`: passed static checks; its pre-existing runtime section skipped because no suitable local fixture was available.
+- Focused ESLint for `BatchEdit.vue` and `BatchStepExecution.vue`: passed.
+- Frontend type-check and production build: passed; build retains only the existing large-chunk advisory.
+- SQL deployment dry-run from `main`: passed.
+- Touched-file `git diff --check`: passed.
+- No frontend unit-test script exists in `beeradmin_tail/package.json`.
+- Repository-wide ESLint still fails on the existing baseline of 2,982 errors, dominated by generated `playwright-report` assets and unrelated legacy files; changed Vue files pass focused lint.
+- Local inventory cutover remains intentionally blocked: reconciliation reports 3 legacy positions totaling 2,955 L of projection-versus-ledger difference (`BBTEST_002`, `B0001_001`, `BBTEST`). No inventory quantities were mutated by this task.
+
 ## Active Implementation Task: Equipment Reservation And Step Execution UX Fixes
 
 ## Goal

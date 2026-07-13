@@ -31,6 +31,7 @@ declare
   v_tank_no text;
 
   v_source_lot_no text;
+  v_source_root_lot_id uuid;
   v_source_material_id uuid;
   v_source_package_id uuid;
   v_source_batch_id uuid;
@@ -142,6 +143,7 @@ begin
 
   select
     l.lot_no,
+    l.root_lot_id,
     l.material_id,
     l.package_id,
     l.batch_id,
@@ -156,6 +158,7 @@ begin
     l.expires_at
     into
       v_source_lot_no,
+      v_source_root_lot_id,
       v_source_material_id,
       v_source_package_id,
       v_source_batch_id,
@@ -391,11 +394,12 @@ begin
   returning id into v_recovered_line_id;
 
   insert into public.lot (
-    tenant_id, lot_no, material_id, package_id, batch_id, lot_tax_type, site_id,
+    tenant_id, lot_no, root_lot_id, material_id, package_id, batch_id, lot_tax_type, site_id,
     produced_at, expires_at, qty, unit, uom_id, status, meta, notes
   ) values (
     v_tenant,
     format('%s%s', v_lot_no_base, lpad(v_next_lot_seq::text, 3, '0')),
+    coalesce(v_source_root_lot_id, v_src_lot_id),
     coalesce(v_source_material_id, v_zero_material_id),
     null,
     v_target_batch_id,
@@ -563,4 +567,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_unpacking(jsonb) is '{"version":3}';
+comment on function public.product_unpacking(jsonb) is '{"version":4}';

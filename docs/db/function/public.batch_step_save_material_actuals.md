@@ -8,13 +8,14 @@
 ```sql
 public.batch_step_save_material_actuals(
   p_batch_step_id uuid,
-  p_rows jsonb default '[]'::jsonb
+  p_rows jsonb default '{}'::jsonb
 ) returns jsonb
 ```
 
 ## Inputs
 - `p_batch_step_id`: target `mes.batch_step.id`.
-- `p_rows`: array of material actual row objects.
+- `p_rows.expected_row_version`: required optimistic version from `mes.batch_step.row_version`.
+- `p_rows.rows`: array of material actual row objects.
 
 ## Row Fields
 - `id`
@@ -31,6 +32,7 @@ public.batch_step_save_material_actuals(
 - Never accept a client-provided tenant id.
 - Assert target step belongs to tenant.
 - Assert parent batch is live with `public._assert_live_batch_for_write`.
+- Reject stale or missing `expected_row_version` values before replacing rows.
 - Reject material actual IDs that do not belong to the selected step.
 - Validate material, lot, and UOM ownership.
 - Validate lot/material/UOM consistency when a lot is selected.
@@ -42,6 +44,7 @@ public.batch_step_save_material_actuals(
 - Updates existing rows that belong to the selected step.
 - Inserts new rows for the selected step.
 - Does not post inventory movements in this slice.
+- Bumps and returns the parent step's authoritative `row_version`.
 
 ## Compatibility
 - Additive function. Does not modify existing production inventory or backflush functions.

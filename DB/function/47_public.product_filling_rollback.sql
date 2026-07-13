@@ -302,7 +302,7 @@ begin
 
     insert into public.inv_movement_lines (
       tenant_id, movement_id, line_no,
-      material_id, package_id, batch_id, qty, uom_id, notes, meta
+      material_id, package_id, batch_id, lot_id, qty, uom_id, notes, meta
     ) values (
       v_tenant,
       v_rollback_movement_id,
@@ -310,6 +310,7 @@ begin
       coalesce(v_filled_lot_material_id, v_zero_material_id),
       v_filled_lot_package_id,
       v_filled_lot_batch_id,
+      v_source_lot_id,
       v_edge.qty,
       v_edge.uom_id,
       v_notes,
@@ -317,7 +318,9 @@ begin
         'line_role', 'FILLING_ROLLBACK',
         'rollback_of_movement_id', v_target_movement_id,
         'rollback_of_filled_lot_id', v_edge.to_lot_id,
-        'restore_to_source_lot_id', v_source_lot_id
+        'restore_to_source_lot_id', v_source_lot_id,
+        'src_lot_id', v_edge.to_lot_id,
+        'dst_lot_id', v_source_lot_id
       )
     )
     returning id into v_rollback_line_id;
@@ -374,20 +377,23 @@ begin
 
     insert into public.inv_movement_lines (
       tenant_id, movement_id, line_no,
-      material_id, batch_id, qty, uom_id, notes, meta
+      material_id, batch_id, lot_id, qty, uom_id, notes, meta
     ) values (
       v_tenant,
       v_rollback_movement_id,
       v_line_no,
       v_zero_material_id,
       null,
+      v_source_lot_id,
       v_loss_qty,
       v_source_uom_id,
       v_notes,
       jsonb_build_object(
         'line_role', 'FILLING_LOSS_ROLLBACK',
         'rollback_of_movement_id', v_target_movement_id,
-        'restore_to_source_lot_id', v_source_lot_id
+        'restore_to_source_lot_id', v_source_lot_id,
+        'dst_lot_id', v_source_lot_id,
+        'inventory_direction', 'destination_only'
       )
     );
   end if;
@@ -449,4 +455,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_filling_rollback(jsonb) is '{"version":3}';
+comment on function public.product_filling_rollback(jsonb) is '{"version":4}';

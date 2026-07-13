@@ -202,20 +202,23 @@ begin
 
   insert into public.inv_movement_lines (
     tenant_id, movement_id, line_no,
-    material_id, batch_id, qty, uom_id, notes, meta
+    material_id, batch_id, lot_id, qty, uom_id, notes, meta
   ) values (
     v_tenant,
     v_rollback_movement_id,
     1,
     v_zero_material_id,
     v_produced_batch_id,
+    v_produced_lot_id,
     v_produced_qty,
     v_produced_uom_id,
     v_notes,
     jsonb_build_object(
       'line_role', 'ROLLBACK',
       'rollback_of_movement_id', v_target_movement_id,
-      'rollback_of_lot_id', v_produced_lot_id
+      'rollback_of_lot_id', v_produced_lot_id,
+      'src_lot_id', v_produced_lot_id,
+      'inventory_direction', 'source_only'
     )
   )
   returning id into v_rollback_line_id;
@@ -285,4 +288,4 @@ exception
     end if;
 end;
 $$;
-comment on function public.product_produce_rollback(jsonb) is '{"version":3}';
+comment on function public.product_produce_rollback(jsonb) is '{"version":4}';

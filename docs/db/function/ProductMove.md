@@ -123,7 +123,7 @@ Not accepted from UI:
    - movement timestamp
    - `movement_intent`, `tax_decision_code`, derived `tax_event`, derived `tax_rate` in `meta`.
 3. Insert one line in `inv_movement_lines`:
-   - `src_lot_id`, `qty`, `unit`, derived `tax_rate`, `uom_id`
+   - `meta.src_lot_id`, `qty`, `unit`, derived `tax_rate`, `uom_id`
    - include rule snapshot in `meta` (rule version + matched rule keys)
    - include resolved `beer_category` and `tax_category_code` in `meta` when taxable derivation runs.
 4. Apply lot movement:
@@ -131,10 +131,12 @@ Not accepted from UI:
    - If `unit` is provided, decrease source lot `unit` consistently.
    - If destination lot is required:
      - create destination lot or reuse mapped destination lot
+     - preserve the ultimate original lot as `root_lot_id = coalesce(source.root_lot_id, source.id)`; a reused destination receives this value only when its root is still unassigned
      - destination lot will inherit src lot package information
      - if auto-created, destination `lot_no` should prefer src `lot_no` and may apply suffixing to reduce ambiguity
      - if `unit` is provided, set/increase destination lot `unit` consistently
      - set `lot_tax_type` to derived `result_lot_tax_type` when rule changes tax type.
+   - update the movement line with destination `lot_id` / `meta.dst_lot_id`; consume-style lines retain the source lot and are marked `source_only`.
 5. Insert `lot_edge`:
    - `edge_type = 'MOVE'` for lot-to-lot movement.
    - `from_lot_id = src_lot_id`.
@@ -197,3 +199,4 @@ Not accepted from UI:
 - Destination lot creation and destination `inv_inventory` are not the same guarantee. Some destination site types keep lot lineage but suppress `inv_inventory`; rollback must reverse the destination lot and only inspect/update destination inventory when the destination site type maintains inventory rows.
 - `lot_no` is a non-unique business-visible label; the function and downstream UI must use `src_lot_id` / `lot.id` as the canonical identifier.
 - When UI searches by `lot_no`, duplicate candidates must be explicitly disambiguated by additional attributes and final selection must bind by `lot.id`.
+- `root_lot_id` is a durable search aid, not the immediate edge parent. Immediate movement ancestry remains in `lot_edge`.

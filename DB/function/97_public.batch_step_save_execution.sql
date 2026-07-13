@@ -27,6 +27,9 @@ declare
   v_next_step_status text;
   v_all_steps_terminal boolean;
   v_event_type mes.execution_event_type;
+  v_expected_row_version bigint;
+  v_current_row_version bigint;
+  v_new_row_version bigint;
 begin
   if p_batch_step_id is null then
     raise exception 'BSSE001: p_batch_step_id is required';
@@ -38,6 +41,11 @@ begin
 
   if jsonb_typeof(v_patch) <> 'object' then
     raise exception 'BSSE002: p_patch must be a JSON object';
+  end if;
+
+  v_expected_row_version := nullif(btrim(coalesce(v_patch ->> 'expected_row_version', '')), '')::bigint;
+  if v_expected_row_version is null then
+    raise exception 'BSSE011: expected_row_version is required';
   end if;
 
   select s.batch_id
@@ -62,7 +70,8 @@ begin
     s.actual_params,
     s.quality_checks_json,
     s.snapshot_json,
-    s.planned_params
+    s.planned_params,
+    s.row_version
     into
       v_batch_id,
       v_step_no,
@@ -73,7 +82,8 @@ begin
       v_actual_params,
       v_quality_checks_json,
       v_snapshot_json,
-      v_planned_params
+      v_planned_params,
+      v_current_row_version
   from mes.batch_step s
   where s.tenant_id = v_tenant
     and s.id = p_batch_step_id
@@ -81,6 +91,10 @@ begin
 
   if not found then
     raise exception 'BSSE003: batch step not found';
+  end if;
+
+  if v_current_row_version <> v_expected_row_version then
+    raise exception 'BSSE409: stale batch step row version';
   end if;
 
   v_target_status := coalesce(nullif(btrim(coalesce(v_patch ->> 'status', '')), ''), v_previous_status);
@@ -146,7 +160,7 @@ begin
     v_started_at := now();
   end if;
 
-  if v_target_status in ('completed', 'skipped') and v_ended_at is null then
+  if v_target_status in ('completed', 'skipped', 'cancelled') and v_ended_at is null then
     v_ended_at := now();
   end if;
 
@@ -187,11 +201,12 @@ begin
          updated_by = v_actor_user_id,
          updated_at = now()
    where s.tenant_id = v_tenant
-     and s.id = p_batch_step_id;
+     and s.id = p_batch_step_id
+  returning s.row_version into v_new_row_version;
 
   if v_auto_ready_next_step
      and v_previous_status not in ('completed', 'skipped', 'cancelled')
-     and v_target_status in ('completed', 'skipped') then
+     and v_target_status in ('completed', 'skipped', 'cancelled') then
     select s.id, s.status::text
       into v_next_step_id, v_next_step_status
     from mes.batch_step s
@@ -224,7 +239,7 @@ begin
      where b.tenant_id = v_tenant
        and b.id = v_batch_id
        and b.status <> 'finished';
-  elsif v_target_status in ('completed', 'skipped') then
+  elsif v_target_status in ('completed', 'skipped', 'cancelled') then
     select not exists (
       select 1
       from mes.batch_step s
@@ -282,10 +297,11 @@ begin
     'previous_status', v_previous_status,
     'status', v_target_status,
     'next_step_id', v_next_step_id,
-    'next_step_status', v_next_step_status
+    'next_step_status', v_next_step_status,
+    'row_version', v_new_row_version
   );
 end;
 $$;
-comment on function public.batch_step_save_execution(uuid, jsonb) is '{"version":4}';
+comment on function public.batch_step_save_execution(uuid, jsonb) is '{"version":5}';
 revoke execute on function public.batch_step_save_execution(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_execution(uuid, jsonb) to authenticated, service_role;

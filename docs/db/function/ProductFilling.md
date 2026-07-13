@@ -66,6 +66,8 @@ Optional header fields:
 - `lot_edge.to_lot_id = <new_filled_lot_id>`
 
 ## Lot Lineage And Lot Numbering
+- Every new filled lot stores `root_lot_id = coalesce(source.root_lot_id, source.id)`. The field therefore points directly to the ultimate original lot even after multiple filling, movement, or unpacking generations.
+- Root identity is independent of the visible `lot_no`; changing or suffixing a child lot number does not lose original-lot searchability.
 - `product_filling` derives the root lot number by walking upstream from `p_doc.from_lot_id` through `lot_edge.to_lot_id -> lot_edge.from_lot_id`.
 - The upstream walk is used only to generate default destination filled lot numbers when `lines[].lot_no` is not provided.
 - The upstream walk must be cycle-safe:
@@ -116,8 +118,9 @@ Optional header fields:
 8. For each `lines[]` row:
    - Determine `line_no`.
    - Generate `lot_no` from root lot when the line does not provide one.
-   - Create destination filled lot in `lot` with line qty and line unit. lot_tax_type set to TAX_SUSPENDED.
+   - Create destination filled lot in `lot` with line qty, line unit, and ultimate `root_lot_id`. lot_tax_type set to TAX_SUSPENDED.
    - Insert one `inv_movement_lines` row with `qty`, `unit`, optional `tax_rate`, `uom_id`.
+   - Set line `lot_id`/`meta.dst_lot_id` to the filled lot and `meta.src_lot_id` to the consumed source lot.
    - Insert one `lot_edge` row with `edge_type = SPLIT` from source lot to destination lot.
    - Upsert inventory:
      - increment destination inventory `(dest_site_id, new_lot_id, uom_id)`
@@ -126,10 +129,13 @@ Optional header fields:
    - Insert one `inv_movement_lines` row.
    - meta.line_role: `LOSS`
    - meta.tank_id: `tank_id`
+   - set `meta.src_lot_id` to the source lot and mark the line `source_only`
 10. Decrement source inventory `(src_site_id, from_lot_id, uom_id)` by `sum(lines.qty) + loss_qty`.
 11. Decrease source lot qty by `sum(lines.qty) + loss_qty`.
 12. If source lot qty reaches `0`, set source lot `status = consumed`.
 13. Return `<movement_id>`.
+
+`product_filling_rollback` writes the inverse lineage: filled child lot as `src_lot_id`, restored source lot as `dst_lot_id`, and loss restoration as a destination-only receipt.
 
 ## Suggested Return
 Return `movement_id uuid`.

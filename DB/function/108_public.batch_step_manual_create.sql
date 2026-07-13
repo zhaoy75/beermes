@@ -355,3 +355,79 @@ $$;
 comment on function public.batch_step_manual_create(jsonb) is '{"version":2}';
 revoke execute on function public.batch_step_manual_create(jsonb) from public, anon;
 grant execute on function public.batch_step_manual_create(jsonb) to authenticated, service_role;
+
+create or replace function public.batch_step_manual_delete(
+  p_batch_step_id uuid,
+  p_doc jsonb default '{}'::jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, mes, audit_internal, pg_temp
+as $$
+declare
+  v_tenant uuid;
+  v_batch_id uuid;
+  v_step_no integer;
+  v_status text;
+  v_row_version bigint;
+  v_expected_version bigint;
+  v_next_step_id uuid;
+begin
+  if p_batch_step_id is null then raise exception 'BSMD001: batch step id is required'; end if;
+  if jsonb_typeof(coalesce(p_doc, '{}'::jsonb)) <> 'object' then raise exception 'BSMD002: payload must be an object'; end if;
+
+  v_tenant := public._assert_tenant_admin();
+  v_expected_version := nullif(btrim(coalesce(p_doc ->> 'expected_row_version', '')), '')::bigint;
+  if v_expected_version is null then raise exception 'BSMD003: expected_row_version is required'; end if;
+
+  select step.batch_id, step.step_no, step.status::text, step.row_version
+    into v_batch_id, v_step_no, v_status, v_row_version
+  from mes.batch_step step
+  where step.tenant_id = v_tenant and step.id = p_batch_step_id
+  for update;
+  if not found then raise exception 'BSMD004: batch step not found'; end if;
+  perform public._assert_live_batch_for_write(v_batch_id);
+  if v_row_version <> v_expected_version then raise exception 'BSMD409: stale batch step row version'; end if;
+  if v_status not in ('open', 'ready') then raise exception 'BSMD005: only open or ready steps can be deleted'; end if;
+
+  if exists (select 1 from mes.batch_material_actual row where row.tenant_id = v_tenant and row.batch_step_id = p_batch_step_id)
+     or exists (select 1 from mes.batch_equipment_assignment row where row.tenant_id = v_tenant and row.batch_step_id = p_batch_step_id)
+     or exists (select 1 from mes.equipment_reservation row where row.tenant_id = v_tenant and row.batch_step_id = p_batch_step_id)
+     or exists (select 1 from mes.batch_execution_log row where row.tenant_id = v_tenant and row.batch_step_id = p_batch_step_id)
+     or exists (select 1 from mes.batch_deviation row where row.tenant_id = v_tenant and row.batch_step_id = p_batch_step_id)
+     or exists (
+       select 1 from public.inv_movements movement
+       where movement.tenant_id = v_tenant
+         and movement.meta ->> 'batch_step_id' = p_batch_step_id::text
+     ) then
+    raise exception 'BSMD006: history-bearing batch step cannot be deleted';
+  end if;
+
+  if v_status = 'ready' then
+    select step.id into v_next_step_id
+    from mes.batch_step step
+    where step.tenant_id = v_tenant
+      and step.batch_id = v_batch_id
+      and step.step_no > v_step_no
+      and step.status = 'open'
+    order by step.step_no
+    limit 1
+    for update;
+  end if;
+
+  delete from mes.batch_step step
+  where step.tenant_id = v_tenant and step.id = p_batch_step_id;
+
+  if v_next_step_id is not null then
+    update mes.batch_step step
+       set status = 'ready', updated_by = auth.uid(), updated_at = now()
+     where step.tenant_id = v_tenant and step.id = v_next_step_id;
+  end if;
+
+  return jsonb_build_object('batch_id', v_batch_id, 'batch_step_id', p_batch_step_id, 'deleted', true, 'next_step_id', v_next_step_id);
+end;
+$$;
+comment on function public.batch_step_manual_delete(uuid, jsonb) is '{"version":1}';
+revoke execute on function public.batch_step_manual_delete(uuid, jsonb) from public, anon;
+grant execute on function public.batch_step_manual_delete(uuid, jsonb) to authenticated, service_role;

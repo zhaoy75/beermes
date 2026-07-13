@@ -284,6 +284,12 @@
                             </button>
                           </div>
                           <div class="text-[11px] text-gray-400">{{ rowDisambiguationText(row) }}</div>
+                          <div
+                            v-if="row.rootLotNo && row.rootLotNo !== row.lotNo"
+                            class="text-[11px] text-gray-400"
+                          >
+                            {{ t('producedBeerInventory.labels.rootLot') }}: {{ row.rootLotNo }}
+                          </div>
                         </td>
                         <td class="px-3 py-2 font-mono text-xs text-gray-600">
                           {{ lotTaxTypeLabel(row.lotTaxType) }}

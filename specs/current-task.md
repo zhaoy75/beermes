@@ -10,9 +10,12 @@
 ## Scope
 - Remove recipe category, industry, and schema-key inputs from the New Recipe modal; new recipes continue to use the existing craft-beer industry and `recipe_body_v2` schema defaults, with no category.
 - Filter the Batch Add recipe selector to active recipes whose current version is approved and repeat that approval check immediately before creation.
+- Never satisfy the confirmation-time approval check from the cached selector options; refetch the active recipe header and its exact current version from the tenant-scoped recipe tables.
+- Lock and pin the approved flat-recipe version selected by `create_batch_from_recipe_release` so the delegated legacy release cannot resolve a different current version during the same transaction.
 - Add nullable `public.mes_batches.manufacturing_site_id`, tenant-safe site validation, compatibility backfill from existing batch meta, a foreign key, and a tenant/site lookup index.
 - Persist the selected site through both recipe-release functions, the Batch Add compatibility update, `batch_save`, and the actual-yield save path.
 - Add a manufacturing/source-site selector to Batch Edit and prefer the canonical column in batch execution/material consumers while retaining legacy meta fallback.
+- Load the general Batch Edit active-site selector independently from the brewery site-type definition; resolve system/tenant brewery definitions deterministically only for the actual-yield selector.
 - Update current UI/function documentation and contract coverage.
 
 ## Non-Goals
@@ -57,6 +60,7 @@
 - `public.mes_batches.manufacturing_site_id uuid NULL` references `public.mst_sites(id)`; existing valid same-tenant UUID values are copied from batch meta without making deployment depend on every legacy meta value being valid.
 - `batch_save(uuid, jsonb)` accepts `manufacturing_site_id`, validates a changed non-null value as an active tenant-owned site, preserves unchanged historical references to sites later deactivated, and supports explicitly clearing it with JSON null.
 - Both JSON recipe-release RPCs accept `manufacturing_site_id` (with `source_site_id` as an input alias), validate it within the tenant, and persist it in both the canonical column and compatibility meta.
+- The flat recipe-release RPC locks the selected recipe header/version and passes the validated `version_no` to the legacy release function, guaranteeing that approval validation and released snapshot refer to the same version.
 - Backflush, material-actual, output-posting, and frontend site resolution prefer the canonical column, then fall back to compatible meta keys.
 
 ## Validation Plan
@@ -68,9 +72,11 @@
 ## Final Decisions
 - New Recipe exposes only recipe code and name. Category is stored as `NULL`; craft-beer industry and `recipe_body_v2` remain explicit internal defaults. Copy/edit workflows retain their metadata controls.
 - Batch Add lists only active recipe headers whose current version is approved, and confirmation refetch/validation rejects a stale or newly unapproved selection before release.
+- Flat release holds a shared lock on the selected recipe header/version and delegates using the validated version number, preventing current-version races.
 - `mes_batches.manufacturing_site_id` is the nullable canonical batch site. Existing valid same-tenant meta site references are backfilled; the foreign key is `NOT VALID` so deployment does not scan/reject unrelated legacy rows.
 - New site selections must be active and tenant-owned. An unchanged historical site remains saveable after deactivation and is shown as inactive on Batch Edit; users may replace or clear it.
 - Recipe release, batch editing, actual-yield registration, backflush, material actuals, intermediate outputs, step execution, and packing now prefer the canonical column. Meta site keys remain synchronized compatibility mirrors/fallbacks.
+- Batch Edit always loads its general active-site choices even when the brewery type definition is missing or ambiguous; brewery-only choices use a deterministic tenant override/system fallback.
 - The deploy-blocked `GRANT ALL` statements in `mes_batches.sql` were replaced with scoped authenticated CRUD and no anonymous table access.
 
 ## Validation Results

@@ -792,17 +792,16 @@ function asRecord(value: unknown): Record<string, any> | null {
 }
 
 async function resolveRecipeOption(recipeId: string): Promise<RecipeOption | null> {
-  const existing = recipes.value.find((recipe) => recipe.id === recipeId)
-  if (existing?.currentVersionId) return existing
-
   const tenant = await ensureTenant()
   const { data: recipeRow, error: recipeError } = await mesClient()
     .from('mst_recipe')
     .select('id, recipe_name, recipe_code, current_version_id, status')
     .eq('tenant_id', tenant)
     .eq('id', recipeId)
-    .single()
-  if (recipeError || !recipeRow) throw recipeError ?? new Error(t('batch.create.recipeRequired'))
+    .eq('status', 'active')
+    .maybeSingle()
+  if (recipeError) throw recipeError
+  if (!recipeRow) return null
 
   const currentVersionId = String((recipeRow as any).current_version_id ?? '').trim()
   if (!currentVersionId) return null
@@ -810,10 +809,13 @@ async function resolveRecipeOption(recipeId: string): Promise<RecipeOption | nul
   const { data: versionRow, error: versionError } = await mesClient()
     .from('mst_recipe_version')
     .select('id, version_no, status, schema_code, recipe_body_json')
+    .eq('tenant_id', tenant)
+    .eq('recipe_id', recipeId)
     .eq('id', currentVersionId)
-    .single()
-  if (versionError || !versionRow) throw versionError
-  if (String((versionRow as any).status ?? '').toLowerCase() !== 'approved') return null
+    .eq('status', 'approved')
+    .maybeSingle()
+  if (versionError) throw versionError
+  if (!versionRow) return null
 
   return {
     id: String((recipeRow as any).id),

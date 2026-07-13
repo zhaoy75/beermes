@@ -56,6 +56,8 @@
       optional active tenant-site selector
       saved to `mes_batches.manufacturing_site_id`
       mirrored to batch meta compatibility keys
+      active site choices must load independently from the `BREWERY_MANUFACTUR` registry lookup
+      the brewery-type lookup is used only to filter the actual-yield site selector and resolves tenant override before system fallback
 	　actual_yield 
       can only be input when batch status is 製造中 or 完了
       must be greater than 0 and must not exceed 1000000

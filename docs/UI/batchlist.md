@@ -96,7 +96,7 @@
     - call `recipe_process_tree_preview`
     - block release if preview returns release-blocking errors
     - show flattened executable step order and hierarchy path when validation warnings exist
-  if the current recipe list state does not include schema/body-shape data, confirm must refetch the selected current version before choosing a release RPC
+  confirm must always refetch the active recipe header and exact current version, require that version to remain approved, and use the refreshed schema/body shape before choosing a release RPC
   active batch attribute fields should be shown and saved to `entity_attr` after the batch is created
   at create time, do not force any batch attribute as required
   when a manufacturing/source site is selected, store it canonically in `mes_batches.manufacturing_site_id`

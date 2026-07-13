@@ -1667,14 +1667,6 @@ async function loadBatchStatusOptions() {
 async function loadSites() {
   try {
     const tenant = await ensureTenant()
-    const { data: siteTypeRow, error: siteTypeError } = await supabase
-      .from('registry_def')
-      .select('def_id')
-      .eq('kind', 'site_type')
-      .eq('def_key', MANUFACTURING_SITE_TYPE_KEY)
-      .eq('is_active', true)
-      .maybeSingle()
-    if (siteTypeError) throw siteTypeError
     const { data, error } = await supabase
       .from('mst_sites')
       .select('id, name, site_type_id')
@@ -1688,11 +1680,30 @@ async function loadSites() {
       siteTypeId: row.site_type_id,
     }))
     batchSiteOptions.value = options.map(({ value, label }) => ({ value, label }))
-    siteOptions.value = siteTypeRow?.def_id
-      ? options.filter((row) => row.siteTypeId === siteTypeRow.def_id).map(({ value, label }) => ({ value, label }))
-      : []
+
+    try {
+      const { data: siteTypeRows, error: siteTypeError } = await supabase
+        .from('registry_def')
+        .select('def_id, scope, owner_id, updated_at')
+        .eq('kind', 'site_type')
+        .eq('def_key', MANUFACTURING_SITE_TYPE_KEY)
+        .eq('is_active', true)
+        .order('updated_at', { ascending: false })
+      if (siteTypeError) throw siteTypeError
+
+      const candidates = siteTypeRows ?? []
+      const siteTypeId = candidates.find((row: any) => row.scope === 'tenant' && row.owner_id === tenant)?.def_id
+        ?? candidates.find((row: any) => row.scope === 'system')?.def_id
+        ?? null
+      siteOptions.value = siteTypeId
+        ? options.filter((row) => row.siteTypeId === siteTypeId).map(({ value, label }) => ({ value, label }))
+        : []
+    } catch (err) {
+      console.warn('Failed to resolve manufacturing site type', err)
+      siteOptions.value = []
+    }
   } catch (err) {
-    console.error(err)
+    console.error('Failed to load batch sites', err)
     siteOptions.value = []
     batchSiteOptions.value = []
   }

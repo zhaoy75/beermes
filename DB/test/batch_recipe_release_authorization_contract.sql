@@ -32,8 +32,10 @@ begin
   if position('v_tenant := public._assert_tenant();' in v_definition) = 0
      or position('if v_allow_draft then' in v_definition) = 0
      or position('perform public._assert_tenant_admin();' in v_definition) = 0
+     or position('for share of r, rv' in v_definition) = 0
+     or position('v_selected_version_no' in v_definition) = 0
      or position('manufacturing_site_id = v_manufacturing_site_id' in v_definition) = 0
-     or obj_description('public.create_batch_from_recipe_release(jsonb)'::regprocedure, 'pg_proc') <> '{"version":5}' then
+     or obj_description('public.create_batch_from_recipe_release(jsonb)'::regprocedure, 'pg_proc') <> '{"version":6}' then
     raise exception 'flat recipe release tenant-user authorization contract failed';
   end if;
 

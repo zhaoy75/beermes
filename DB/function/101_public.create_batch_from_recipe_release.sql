@@ -18,6 +18,7 @@ declare
   v_scale_factor numeric := 1;
   v_manufacturing_site_id uuid;
   v_selected_version_id uuid;
+  v_selected_version_no integer;
   v_selected_version_status text;
   v_batch_id uuid;
   v_first_step_id uuid;
@@ -79,8 +80,8 @@ begin
     raise exception 'CBFR008: manufacturing_site_id must reference an active tenant site';
   end if;
 
-  select rv.id, rv.status::text
-    into v_selected_version_id, v_selected_version_status
+  select rv.id, rv.version_no, rv.status::text
+    into v_selected_version_id, v_selected_version_no, v_selected_version_status
   from mes.mst_recipe r
   join mes.mst_recipe_version rv
     on rv.tenant_id = r.tenant_id
@@ -106,7 +107,8 @@ begin
       )
     )
   order by rv.version_no desc
-  limit 1;
+  limit 1
+  for share of r, rv;
 
   if v_selected_version_id is null then
     raise exception 'CBFR004: recipe version not found';
@@ -121,7 +123,7 @@ begin
     v_recipe_id::text,
     v_batch_code,
     v_planned_start,
-    v_process_version,
+    v_selected_version_no,
     v_notes
   );
 
@@ -202,4 +204,4 @@ end;
 $$;
 revoke execute on function public.create_batch_from_recipe_release(jsonb) from public, anon;
 grant execute on function public.create_batch_from_recipe_release(jsonb) to authenticated, service_role;
-comment on function public.create_batch_from_recipe_release(jsonb) is '{"version":5}';
+comment on function public.create_batch_from_recipe_release(jsonb) is '{"version":6}';

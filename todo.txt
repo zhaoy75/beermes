@@ -1445,6 +1445,9 @@ Equipment related bugs, please fix it
 WBS
 
 ◻︎納品物チェック　　　　　7/13
-◻︎Phase2機能一覧作成.   7/13
+◻︎Phase2機能一覧作成(初版).   7/13
 ◻︎Phase2Desgin作成.    7/13
+◻︎Phase2業務フロー作成　　
 ◻︎WBS作成              7/14
+
+

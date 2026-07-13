@@ -27,11 +27,13 @@ public.create_batch_from_recipe_release(
 - Never accept a client-provided tenant id.
 - Validate recipe belongs to tenant.
 - By default require selected recipe version to be `approved`.
+- Lock the selected recipe header/version for the transaction and delegate with its validated `version_no`; do not let the legacy release function re-resolve a different current version.
 - Validate the selected manufacturing/source site belongs to the tenant and is active.
 - If `allow_draft = true`, allow draft/current-version workflows only for tenant-admin validation use.
 
 ## Side Effects
 - Calls the existing `public.create_batch_from_recipe` with server-derived tenant id.
+- Passes the exact validated recipe version number to the compatibility function.
 - Sets first created step to `ready` and later `open` steps remain `open`.
 - Optionally sets batch status to `ready` when a recipe-backed batch has steps.
 - Persists the selected site in `mes_batches.manufacturing_site_id` and mirrors it to the compatible batch-meta site keys.

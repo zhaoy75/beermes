@@ -106,13 +106,11 @@
 - Fields:
   - `Recipe Code` required
   - `Recipe Name` required
-  - `Recipe Category` optional
-  - `Industry Type` optional
-  - `Schema Key` required
-- Default schema choice:
-  - keep `recipe_body_v1` available for flat recipes
-  - allow `recipe_body_v2` for nested process-tree recipes
-  - do not silently upgrade existing flat recipes on create/copy
+- Internal defaults (not user-entered in this dialog):
+  - `recipe_category = null`
+  - `industry_type = craft_beer`
+  - `schema_key = recipe_body_v2`
+- Existing flat recipes and the Copy Recipe dialog retain their current metadata behavior.
 - Save behavior:
   - create `mes.mst_recipe`
   - create initial `mes.mst_recipe_version`
@@ -184,6 +182,7 @@
 - New recipe defaults are craft-beer focused:
   - `industry_type = craft_beer`
   - `schema_key = recipe_body_v2`
+  - these values are applied internally and are not shown as fields in the New Recipe dialog
 - For a new craft-beer `recipe_body_v2`, the initial recipe body must copy the active system `craft_beer_process_v1` template:
   - copy `spec.process_tree[]` into `flow.process_tree[]`
   - resolve embedded `definitions.step_templates[]` into concrete node fields such as `parameters[]`, `quality_checks[]`, and `completion_rules`

@@ -22,6 +22,7 @@ declare
   v_batch_id uuid;
   v_batch_code text;
   v_batch_meta jsonb;
+  v_batch_manufacturing_site_id uuid;
   v_step_no integer;
   v_step_code text;
   v_step_status text;
@@ -119,6 +120,7 @@ begin
     s.quality_checks_json,
     s.row_version,
     b.batch_code,
+    b.manufacturing_site_id,
     coalesce(b.meta, '{}'::jsonb)
     into
       v_batch_id,
@@ -132,6 +134,7 @@ begin
       v_quality_checks_json,
       v_current_row_version,
       v_batch_code,
+      v_batch_manufacturing_site_id,
       v_batch_meta
   from mes.batch_step s
   join public.mes_batches b
@@ -269,6 +272,7 @@ begin
   if v_existing_movement_id is null then
     v_source_site_id := coalesce(
       v_patch_source_site_id,
+      v_batch_manufacturing_site_id,
       nullif(btrim(coalesce(v_batch_meta ->> 'manufacturing_site_id', '')), '')::uuid,
       nullif(btrim(coalesce(v_batch_meta ->> 'manufacture_site_id', '')), '')::uuid,
       nullif(btrim(coalesce(v_batch_meta ->> 'brew_site_id', '')), '')::uuid,
@@ -803,4 +807,4 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":10}';
+comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":11}';

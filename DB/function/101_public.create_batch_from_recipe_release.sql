@@ -16,6 +16,7 @@ declare
   v_notes text;
   v_allow_draft boolean;
   v_scale_factor numeric := 1;
+  v_manufacturing_site_id uuid;
   v_selected_version_id uuid;
   v_selected_version_status text;
   v_batch_id uuid;
@@ -41,6 +42,16 @@ begin
   v_notes := nullif(v_doc ->> 'notes', '');
   v_allow_draft := coalesce((v_doc ->> 'allow_draft')::boolean, false);
   v_scale_factor := coalesce(nullif(btrim(coalesce(v_doc ->> 'scale_factor', '')), '')::numeric, 1);
+  begin
+    v_manufacturing_site_id := nullif(btrim(coalesce(
+      v_doc ->> 'manufacturing_site_id',
+      v_doc ->> 'source_site_id',
+      ''
+    )), '')::uuid;
+  exception
+    when invalid_text_representation then
+      raise exception 'CBFR007: manufacturing_site_id is invalid';
+  end;
 
   if v_allow_draft then
     perform public._assert_tenant_admin();
@@ -56,6 +67,16 @@ begin
 
   if v_scale_factor <= 0 then
     raise exception 'CBFR006: scale_factor must be greater than 0';
+  end if;
+
+  if v_manufacturing_site_id is not null and not exists (
+    select 1
+    from public.mst_sites s
+    where s.id = v_manufacturing_site_id
+      and s.tenant_id = v_tenant
+      and s.active = true
+  ) then
+    raise exception 'CBFR008: manufacturing_site_id must reference an active tenant site';
   end if;
 
   select rv.id, rv.status::text
@@ -135,6 +156,18 @@ begin
        and b.id = v_batch_id;
   end if;
 
+  update public.mes_batches b
+     set manufacturing_site_id = v_manufacturing_site_id,
+         meta = case
+           when v_manufacturing_site_id is null then coalesce(b.meta, '{}'::jsonb)
+           else coalesce(b.meta, '{}'::jsonb) || jsonb_build_object(
+             'manufacturing_site_id', v_manufacturing_site_id,
+             'source_site_id', v_manufacturing_site_id
+           )
+         end
+   where b.tenant_id = v_tenant
+     and b.id = v_batch_id;
+
   select s.id
     into v_first_step_id
   from mes.batch_step s
@@ -169,4 +202,4 @@ end;
 $$;
 revoke execute on function public.create_batch_from_recipe_release(jsonb) from public, anon;
 grant execute on function public.create_batch_from_recipe_release(jsonb) to authenticated, service_role;
-comment on function public.create_batch_from_recipe_release(jsonb) is '{"version":4}';
+comment on function public.create_batch_from_recipe_release(jsonb) is '{"version":5}';

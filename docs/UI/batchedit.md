@@ -52,6 +52,10 @@
       changing status should show a confirmation dialog before the selected value is accepted
       if the user cancels the confirmation dialog, restore the previous status value
     product_name 
+	製造拠点 / 移動元拠点
+      optional active tenant-site selector
+      saved to `mes_batches.manufacturing_site_id`
+      mirrored to batch meta compatibility keys
 	　actual_yield 
       can only be input when batch status is 製造中 or 完了
       must be greater than 0 and must not exceed 1000000
@@ -247,6 +251,7 @@
 
 ## Data Handling
 - batch basic information stored in mes_batches
+- manufacturing/source site is read from `mes_batches.manufacturing_site_id` first, with legacy batch-meta fallback
 - other attribute stored in entity_attr
 - batch relation stored in mes_batch_relation
 - released recipe snapshot stored in `mes_batches.recipe_json` and `mes_batches.released_reference_json`

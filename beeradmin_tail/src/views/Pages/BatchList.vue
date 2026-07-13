@@ -813,6 +813,7 @@ async function resolveRecipeOption(recipeId: string): Promise<RecipeOption | nul
     .eq('id', currentVersionId)
     .single()
   if (versionError || !versionRow) throw versionError
+  if (String((versionRow as any).status ?? '').toLowerCase() !== 'approved') return null
 
   return {
     id: String((recipeRow as any).id),
@@ -864,9 +865,10 @@ async function fetchRecipes() {
       }
     }
 
-    recipes.value = recipeRows.map((row: any) => {
+    recipes.value = recipeRows.flatMap((row: any) => {
       const version = versionMap.get(String(row.current_version_id))
-      return {
+      if (String(version?.status ?? '').toLowerCase() !== 'approved') return []
+      return [{
         id: String(row.id),
         name: String(row.recipe_name ?? row.recipe_code ?? row.id),
         code: String(row.recipe_code ?? ''),
@@ -875,7 +877,7 @@ async function fetchRecipes() {
         versionStatus: version?.status ?? null,
         schemaCode: version?.schema_code ?? null,
         hasProcessTree: isProcessTreeRecipeBody(version?.recipe_body_json, version?.schema_code),
-      }
+      }]
     })
   } catch (err) {
     console.error(err)
@@ -1559,7 +1561,9 @@ async function handleCreate(payload: BatchCreatePayload) {
     let createdBatchId = ''
     if (showRecipeSelection && payload.recipeId) {
       const selectedRecipe = await resolveRecipeOption(payload.recipeId)
-      if (!selectedRecipe?.currentVersionId) throw new Error(t('batch.create.recipeRequired'))
+      if (!selectedRecipe?.currentVersionId || selectedRecipe.versionStatus !== 'approved') {
+        throw new Error(t('batch.create.recipeApprovedRequired'))
+      }
 
       if (selectedRecipe.hasProcessTree) {
         const { data: previewData, error: previewError } = await supabase.rpc('recipe_process_tree_preview', {
@@ -1626,6 +1630,7 @@ async function handleCreate(payload: BatchCreatePayload) {
     const updatePayload: Record<string, unknown> = {
       batch_label: label || null,
       scale_factor: scaleFactor,
+      manufacturing_site_id: payload.manufacturingSiteId,
     }
     if (Object.keys(meta).length > 0) updatePayload.meta = meta
     if (payload.plannedEnd) {

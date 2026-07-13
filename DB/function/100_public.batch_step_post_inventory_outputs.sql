@@ -15,6 +15,7 @@ declare
   v_batch_id uuid;
   v_batch_code text;
   v_batch_meta jsonb;
+  v_batch_manufacturing_site_id uuid;
   v_step_no integer;
   v_step_code text;
   v_step_actual_params jsonb;
@@ -71,6 +72,7 @@ begin
     s.actual_params,
     s.snapshot_json,
     b.batch_code,
+    b.manufacturing_site_id,
     coalesce(b.meta, '{}'::jsonb)
     into
       v_batch_id,
@@ -79,6 +81,7 @@ begin
       v_step_actual_params,
       v_step_snapshot_json,
       v_batch_code,
+      v_batch_manufacturing_site_id,
       v_batch_meta
   from mes.batch_step s
   join public.mes_batches b
@@ -129,6 +132,7 @@ begin
   end if;
 
   v_dest_site_id := coalesce(
+    v_batch_manufacturing_site_id,
     nullif(btrim(coalesce(v_batch_meta ->> 'manufacturing_site_id', '')), '')::uuid,
     nullif(btrim(coalesce(v_batch_meta ->> 'manufacture_site_id', '')), '')::uuid,
     nullif(btrim(coalesce(v_batch_meta ->> 'brew_site_id', '')), '')::uuid,
@@ -557,4 +561,4 @@ $$;
 
 revoke execute on function public.batch_step_post_inventory_outputs(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_post_inventory_outputs(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_post_inventory_outputs(uuid, jsonb) is '{"version":7}';
+comment on function public.batch_step_post_inventory_outputs(uuid, jsonb) is '{"version":8}';

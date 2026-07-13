@@ -9,6 +9,8 @@ as $$
 declare
   v_tenant uuid;
   v_batch public.mes_batches%rowtype;
+  v_manufacturing_site_id uuid;
+  v_next_meta jsonb;
 begin
   if p_batch_id is null then
     raise exception 'p_batch_id is required';
@@ -22,6 +24,54 @@ begin
 
   v_tenant := public._assert_tenant();
 
+  select b.*
+    into v_batch
+  from public.mes_batches b
+  where b.id = p_batch_id
+    and b.tenant_id = v_tenant
+  for update;
+
+  if not found then
+    raise exception 'Batch not found: %', p_batch_id;
+  end if;
+
+  v_next_meta := coalesce(p_patch -> 'meta', v_batch.meta, '{}'::jsonb);
+  if jsonb_typeof(v_next_meta) <> 'object' then
+    raise exception 'meta must be a JSON object';
+  end if;
+
+  if p_patch ? 'manufacturing_site_id' then
+    begin
+      v_manufacturing_site_id := nullif(btrim(coalesce(p_patch ->> 'manufacturing_site_id', '')), '')::uuid;
+    exception
+      when invalid_text_representation then
+        raise exception 'manufacturing_site_id is invalid';
+    end;
+
+    if v_manufacturing_site_id is not null
+       and v_manufacturing_site_id is distinct from v_batch.manufacturing_site_id
+       and not exists (
+      select 1
+      from public.mst_sites s
+      where s.id = v_manufacturing_site_id
+        and s.tenant_id = v_tenant
+        and s.active = true
+    ) then
+      raise exception 'manufacturing_site_id must reference an active tenant site';
+    end if;
+
+    if v_manufacturing_site_id is null then
+      v_next_meta := v_next_meta - 'manufacturing_site_id' - 'source_site_id';
+    else
+      v_next_meta := v_next_meta || jsonb_build_object(
+        'manufacturing_site_id', v_manufacturing_site_id,
+        'source_site_id', v_manufacturing_site_id
+      );
+    end if;
+  else
+    v_manufacturing_site_id := v_batch.manufacturing_site_id;
+  end if;
+
   update public.mes_batches b
      set batch_code = case
            when p_patch ? 'batch_code' then btrim(p_patch ->> 'batch_code')
@@ -34,7 +84,8 @@ begin
          actual_start = coalesce(nullif(p_patch ->> 'actual_start','')::date::timestamptz, b.actual_start),
          actual_end = coalesce(nullif(p_patch ->> 'actual_end','')::date::timestamptz, b.actual_end),
          notes = coalesce(p_patch ->> 'notes', b.notes),
-         meta = coalesce(p_patch -> 'meta', b.meta),
+         meta = v_next_meta,
+         manufacturing_site_id = v_manufacturing_site_id,
          status = coalesce((p_patch ->> 'status')::mes_batch_status, b.status),
          product_name = coalesce(p_patch ->> 'product_name', b.product_name),
          actual_yield = coalesce(nullif(p_patch ->> 'actual_yield','')::numeric, b.actual_yield),
@@ -77,7 +128,7 @@ begin
   return p_batch_id;
 end;
 $$;
-comment on function public.batch_save(uuid, jsonb) is '{"version":3}';
+comment on function public.batch_save(uuid, jsonb) is '{"version":4}';
 
 create or replace function public.batch_attr_save(
   p_batch_id uuid,

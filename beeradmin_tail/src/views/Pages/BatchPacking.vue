@@ -2547,6 +2547,7 @@ async function saveActualYieldDialog() {
     const patch: Record<string, any> = {
       actual_yield: qty,
       actual_yield_uom: uomId,
+      manufacturing_site_id: siteId,
       meta: {
         ...(batch.value?.meta && typeof batch.value.meta === 'object' && !Array.isArray(batch.value.meta) ? batch.value.meta : {}),
         manufacturing_site_id: siteId,
@@ -2570,6 +2571,7 @@ async function saveActualYieldDialog() {
     batchForm.actual_yield_uom = uomId
     batch.value.actual_yield = qty
     batch.value.actual_yield_uom = uomId
+    batch.value.manufacturing_site_id = siteId
     batch.value.meta = patch.meta
     if (patch.actual_start) {
       batchForm.actual_start = patch.actual_start
@@ -4216,6 +4218,7 @@ function resolveProduceSiteId(source: any) {
     ? source.meta as Record<string, any>
     : {}
   const candidates = [
+    source.manufacturing_site_id,
     meta.manufacturing_site_id,
     meta.manufacture_site_id,
     meta.brew_site_id,

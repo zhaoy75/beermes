@@ -40,6 +40,7 @@ create table if not exists public.mes_batches (
 	product_name text NULL,
 	actual_yield numeric NULL,
 	actual_yield_uom uuid NULL,
+	manufacturing_site_id uuid NULL,
 	mes_recipe_id uuid NULL,
 	recipe_version_id uuid NULL,
 	released_reference_json jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -56,9 +57,9 @@ create index if not exists idx_mes_batches_tenant_batch_code ON public.mes_batch
 
 ALTER TABLE public.mes_batches OWNER TO postgres;
 GRANT ALL ON TABLE public.mes_batches TO postgres;
-GRANT ALL ON TABLE public.mes_batches TO anon;
-GRANT ALL ON TABLE public.mes_batches TO authenticated;
 GRANT ALL ON TABLE public.mes_batches TO service_role;
+REVOKE ALL ON TABLE public.mes_batches FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.mes_batches TO authenticated;
 
 
 alter table public.mes_batches
@@ -82,6 +83,7 @@ alter table public.mes_batches
   add column if not exists product_name text,
   add column if not exists actual_yield numeric,
   add column if not exists actual_yield_uom uuid,
+  add column if not exists manufacturing_site_id uuid,
   add column if not exists mes_recipe_id uuid,
   add column if not exists recipe_version_id uuid,
   add column if not exists released_reference_json jsonb not null default '{}'::jsonb,
@@ -113,6 +115,29 @@ alter table public.mes_batches
   add constraint fk_mes_batches_actual_yield_uom
   foreign key (actual_yield_uom) references public.mst_uom(id)
   not valid;
+
+update public.mes_batches b
+   set manufacturing_site_id = s.id
+  from public.mst_sites s
+ where b.manufacturing_site_id is null
+   and s.tenant_id = b.tenant_id
+   and s.id::text = coalesce(
+     b.meta ->> 'manufacturing_site_id',
+     b.meta ->> 'source_site_id',
+     ''
+   );
+
+alter table public.mes_batches
+  drop constraint if exists mes_batches_manufacturing_site_id_fkey;
+
+alter table public.mes_batches
+  add constraint mes_batches_manufacturing_site_id_fkey
+  foreign key (manufacturing_site_id) references public.mst_sites(id)
+  on delete restrict
+  not valid;
+
+comment on column public.mes_batches.manufacturing_site_id is
+  'Canonical manufacturing/source site for the batch; legacy meta site keys remain compatibility mirrors.';
 
 alter table public.mes_batches
   drop constraint if exists mes_batches_recipe_id_fkey;
@@ -189,6 +214,9 @@ create index if not exists idx_mes_batches_tenant_recipe_status
   on public.mes_batches (tenant_id, recipe_id, status);
 create index if not exists idx_mes_batches_tenant_mes_recipe_version_status
   on public.mes_batches (tenant_id, mes_recipe_id, recipe_version_id, status);
+create index if not exists idx_mes_batches_tenant_manufacturing_site
+  on public.mes_batches (tenant_id, manufacturing_site_id)
+  where manufacturing_site_id is not null;
 create index if not exists idx_mes_batches_recipe_version_id
   on public.mes_batches (recipe_version_id);
 create index if not exists idx_mes_batches_planned_start

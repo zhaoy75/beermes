@@ -64,6 +64,16 @@
             <input id="batchProductName" v-model.trim="batchForm.product_name" type="text" class="w-full h-[40px] border rounded px-3" />
           </div>
           <div>
+            <label class="block text-sm text-gray-600 mb-1" for="batchManufacturingSite">{{ t('batch.edit.manufacturingSite') }}</label>
+            <select id="batchManufacturingSite" v-model="batchForm.manufacturing_site_id" class="w-full h-[40px] border rounded px-3 bg-white">
+              <option value="">{{ t('batch.edit.manufacturingSitePlaceholder') }}</option>
+              <option v-if="batchManufacturingSiteMissing" :value="batchForm.manufacturing_site_id" disabled>
+                {{ t('batch.edit.inactiveManufacturingSite', { id: batchForm.manufacturing_site_id }) }}
+              </option>
+              <option v-for="option in batchSiteOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </select>
+          </div>
+          <div>
             <label class="block text-sm text-gray-600 mb-1">{{ t('batch.edit.actualYield') }}</label>
             <div class="w-full h-[40px] border rounded px-3 bg-gray-50 text-gray-700 flex items-center justify-end">
               {{ batchActualYieldText }}
@@ -687,6 +697,7 @@ const batchForm = reactive({
   batch_label: '',
   status: '',
   product_name: '',
+  manufacturing_site_id: '',
   actual_yield: '',
   actual_yield_uom: '',
   planned_start: '',
@@ -835,6 +846,11 @@ type PackingEvent = {
 
 const packageCategories = ref<PackageCategoryOption[]>([])
 const siteOptions = ref<SiteOption[]>([])
+const batchSiteOptions = ref<SiteOption[]>([])
+const batchManufacturingSiteMissing = computed(() => {
+  const siteId = batchForm.manufacturing_site_id.trim()
+  return Boolean(siteId && !batchSiteOptions.value.some((option) => option.value === siteId))
+})
 const beerCategories = ref<BeerCategoryOption[]>([])
 const beerCategoryLabelMap = computed(() => {
   const map = new Map<string, string>()
@@ -1245,6 +1261,7 @@ async function fetchBatch() {
       batchForm.batch_label = header.batch_label ?? resolveMetaLabel(header.meta) ?? ''
       batchForm.status = header.status ?? ''
       batchForm.product_name = header.product_name ?? ''
+      batchForm.manufacturing_site_id = resolveProduceSiteId(header) ?? ''
       batchForm.actual_yield = header.actual_yield != null ? String(header.actual_yield) : ''
       batchForm.actual_yield_uom = header.actual_yield_uom ?? ''
       batchForm.planned_start = toInputDate(header.planned_start)
@@ -1658,23 +1675,26 @@ async function loadSites() {
       .eq('is_active', true)
       .maybeSingle()
     if (siteTypeError) throw siteTypeError
-    if (!siteTypeRow?.def_id) {
-      siteOptions.value = []
-      return
-    }
     const { data, error } = await supabase
       .from('mst_sites')
-      .select('id, name')
+      .select('id, name, site_type_id')
       .eq('tenant_id', tenant)
-      .eq('site_type_id', siteTypeRow.def_id)
+      .eq('active', true)
       .order('name')
     if (error) throw error
-    siteOptions.value = (data ?? []).map((row: any) => ({
+    const options = (data ?? []).map((row: any) => ({
       value: row.id,
       label: row.name ?? row.id,
+      siteTypeId: row.site_type_id,
     }))
+    batchSiteOptions.value = options.map(({ value, label }) => ({ value, label }))
+    siteOptions.value = siteTypeRow?.def_id
+      ? options.filter((row) => row.siteTypeId === siteTypeRow.def_id).map(({ value, label }) => ({ value, label }))
+      : []
   } catch (err) {
     console.error(err)
+    siteOptions.value = []
+    batchSiteOptions.value = []
   }
 }
 
@@ -1973,6 +1993,7 @@ async function saveBatch() {
       status: batchForm.status || null,
       batch_label: trimmedBatchLabel || null,
       product_name: batchForm.product_name.trim() || null,
+      manufacturing_site_id: batchForm.manufacturing_site_id || null,
       actual_yield: toNumber(batchForm.actual_yield),
       actual_yield_uom: batchForm.actual_yield_uom || null,
       planned_start: fromInputDate(batchForm.planned_start),
@@ -2232,6 +2253,7 @@ async function saveActualYieldDialog() {
     const patch: Record<string, any> = {
       actual_yield: qty,
       actual_yield_uom: uomId,
+      manufacturing_site_id: siteId,
       meta: {
         ...(batch.value?.meta && typeof batch.value.meta === 'object' && !Array.isArray(batch.value.meta) ? batch.value.meta : {}),
         manufacturing_site_id: siteId,
@@ -2252,8 +2274,10 @@ async function saveActualYieldDialog() {
 
     batchForm.actual_yield = String(qty)
     batchForm.actual_yield_uom = uomId
+    batchForm.manufacturing_site_id = siteId
     batch.value.actual_yield = qty
     batch.value.actual_yield_uom = uomId
+    batch.value.manufacturing_site_id = siteId
     batch.value.meta = patch.meta
     if (patch.actual_start) {
       batchForm.actual_start = patch.actual_start
@@ -2884,6 +2908,7 @@ function resolveProduceSiteId(source: any) {
     ? source.meta as Record<string, any>
     : {}
   const candidates = [
+    source.manufacturing_site_id,
     meta.manufacturing_site_id,
     meta.manufacture_site_id,
     meta.brew_site_id,
@@ -2922,6 +2947,15 @@ function buildBatchMeta(meta: unknown) {
   const related = batchForm.related_batch_id
   if (related) base.related_batch_id = related
   else delete base.related_batch_id
+
+  const manufacturingSiteId = batchForm.manufacturing_site_id.trim()
+  if (manufacturingSiteId) {
+    base.manufacturing_site_id = manufacturingSiteId
+    base.source_site_id = manufacturingSiteId
+  } else {
+    delete base.manufacturing_site_id
+    delete base.source_site_id
+  }
   return base
 }
 

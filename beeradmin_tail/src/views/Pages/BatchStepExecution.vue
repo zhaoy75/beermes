@@ -1119,6 +1119,7 @@ type BatchHeaderRow = {
   recipe_version_id: string | null
   released_reference_json: Record<string, any>
   recipe_json: Record<string, any>
+  manufacturing_site_id: string | null
   meta: Record<string, any>
 }
 
@@ -1932,6 +1933,7 @@ async function loadPage() {
       recipe_version_id: safeNullableText(batchHeader.recipe_version_id),
       released_reference_json: asRecord(batchHeader.released_reference_json) ?? {},
       recipe_json: asRecord(batchHeader.recipe_json) ?? {},
+      manufacturing_site_id: safeNullableText(batchHeader.manufacturing_site_id),
       meta: asRecord(batchHeader.meta) ?? {},
     }
 
@@ -4473,6 +4475,7 @@ function resolveProduceSiteId(source: BatchHeaderRow | null | undefined) {
     ? source.meta as Record<string, any>
     : {}
   const candidates = [
+    source.manufacturing_site_id,
     meta.manufacturing_site_id,
     meta.manufacture_site_id,
     meta.brew_site_id,

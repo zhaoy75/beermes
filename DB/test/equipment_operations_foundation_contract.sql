@@ -154,7 +154,7 @@ begin
   select pg_get_functiondef('public.batch_step_post_inventory_outputs(uuid,jsonb)'::regprocedure)
     into v_definition;
   if position('perform public._equipment_operation_lock' in lower(v_definition)) = 0
-     or obj_description('public.batch_step_post_inventory_outputs(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":7}' then
+     or obj_description('public.batch_step_post_inventory_outputs(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":8}' then
     raise exception 'equipment output shared-lock contract failed';
   end if;
 end;

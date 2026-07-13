@@ -97,7 +97,8 @@ These codes have one clear user meaning. They can receive locale entries now. Co
 | `BSMD001`-`BSMD006`, `BSMD409` | `108_public.batch_step_manual_create.sql` | Ready | Command-only manual step deletion, history guard, and optimistic-write validation. |
 | `INVRC001`, `INVRC101`-`INVRC108`, `INVRC409` | `106_public.inventory_read_models.sql` / `115_public.inventory_reconciliation_commands.sql` | Ready | Inventory reconciliation input, deterministic preview, stale/idempotency/repair guards, and cutover gate. |
 | `LROOT001`-`LROOT006` | `DB/ddl/lot.sql` | Ready | Root-lot identity is immutable after assignment and must reference an existing, same-tenant, ultimate root other than itself; a referenced root cannot later become a descendant. |
-| `CBTR001`-`CBTR008`, `CBTR020`-`CBTR026`, `CBTR029` | `105_public.create_batch_from_recipe_tree_release.sql` | Ready / Ready + details | Nested process-tree release validation. `CBTR006` carries preview detail; material/UOM, batch-template, and trace-template errors carry JSON `DETAIL`. |
+| `CBFR001`-`CBFR008` | `101_public.create_batch_from_recipe_release.sql` | Ready | Flat recipe release payload, approval, scale, and manufacturing/source-site validation. |
+| `CBTR001`-`CBTR008`, `CBTR020`-`CBTR026`, `CBTR029`-`CBTR031` | `105_public.create_batch_from_recipe_tree_release.sql` | Ready / Ready + details | Nested process-tree release validation. `CBTR006` carries preview detail; material/UOM, batch-template, and trace-template errors carry JSON `DETAIL`; `CBTR030`-`CBTR031` validate the manufacturing/source site. |
 | `DRC001`, `DRC002`, `DRC004`-`DRC008` | `70_public.domestic_removal_complete.sql` | Ready / Ready + details | Domestic removal checks. `DRC006`, `DRC008` need details for status/tax type. |
 | `EMA001`-`EMA018` | `110_public.equipment_material_commands.sql` | Ready | Equipment material allocation save/release validation and idempotency. |
 | `EMP001`-`EMP015` | `109_public.equipment_material_position.sql` | Ready | Equipment position availability, shared-lock lifecycle/site ownership, and allocation-aware decrease guards. |
@@ -365,6 +366,8 @@ These exceptions need stable codes before they can participate in the translatio
 | `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR025` | invalid batch template definition | Ready + details |
 | `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR026` | unresolved data capture template code | Ready + details |
 | `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR029` | reusable/custom data capture template code conflict | Ready + details |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR030` | manufacturing/source site id is invalid | Ready |
+| `105_public.create_batch_from_recipe_tree_release.sql` | `CBTR031` | manufacturing/source site is inactive or outside the tenant | Ready |
 
 ## Recommended Cleanup Order
 

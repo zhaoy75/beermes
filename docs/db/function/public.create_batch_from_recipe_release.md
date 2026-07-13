@@ -19,6 +19,7 @@ public.create_batch_from_recipe_release(
 - `p_doc.process_version`: optional recipe version number.
 - `p_doc.notes`: optional notes.
 - `p_doc.allow_draft`: optional boolean, default `false`.
+- `p_doc.manufacturing_site_id`: optional active tenant site; `source_site_id` is accepted as a compatibility alias.
 
 ## Security / Validation
 - Allow authenticated tenant users to create a batch from an approved recipe and derive tenant server-side with `public._assert_tenant()`.
@@ -26,12 +27,14 @@ public.create_batch_from_recipe_release(
 - Never accept a client-provided tenant id.
 - Validate recipe belongs to tenant.
 - By default require selected recipe version to be `approved`.
+- Validate the selected manufacturing/source site belongs to the tenant and is active.
 - If `allow_draft = true`, allow draft/current-version workflows only for tenant-admin validation use.
 
 ## Side Effects
 - Calls the existing `public.create_batch_from_recipe` with server-derived tenant id.
 - Sets first created step to `ready` and later `open` steps remain `open`.
 - Optionally sets batch status to `ready` when a recipe-backed batch has steps.
+- Persists the selected site in `mes_batches.manufacturing_site_id` and mirrors it to the compatible batch-meta site keys.
 - When recipe material inputs include a resolvable concrete material reference, the delegated release stores `material_id`, `material_code`, `material_name`, and `material_type_code` in `mes.batch_material_plan.requirement_json` and `snapshot_json`.
 - `mes.batch_material_plan.material_type_id` remains populated for compatibility filtering; the concrete material identity is carried in the JSON snapshot because the plan table has no `material_id` column.
 

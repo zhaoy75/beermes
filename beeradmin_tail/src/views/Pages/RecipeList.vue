@@ -176,19 +176,6 @@
               <input v-model.trim="createForm.recipe_name" class="h-[40px] w-full rounded border px-3" />
               <p v-if="formErrors.recipe_name" class="mt-1 text-xs text-red-600">{{ formErrors.recipe_name }}</p>
             </div>
-            <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.list.recipeCategory') }}</label>
-              <input v-model.trim="createForm.recipe_category" class="h-[40px] w-full rounded border px-3" />
-            </div>
-            <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.list.industryType') }}</label>
-              <input v-model.trim="createForm.industry_type" class="h-[40px] w-full rounded border px-3" />
-            </div>
-            <div>
-              <label class="mb-1 block text-sm text-gray-600">{{ t('recipe.list.schemaKey') }}<span class="text-red-600">*</span></label>
-              <input v-model.trim="createForm.schema_key" class="h-[40px] w-full rounded border px-3 font-mono text-sm" />
-              <p v-if="formErrors.schema_key" class="mt-1 text-xs text-red-600">{{ formErrors.schema_key }}</p>
-            </div>
           </div>
         </section>
         <footer class="flex items-center justify-end gap-2 border-t px-4 py-3">
@@ -364,9 +351,6 @@ const filters = reactive({
 const createForm = reactive({
   recipe_code: '',
   recipe_name: '',
-  recipe_category: '',
-  industry_type: DEFAULT_CREATE_INDUSTRY_TYPE,
-  schema_key: DEFAULT_CREATE_SCHEMA_KEY,
 })
 
 const copyForm = reactive({
@@ -730,9 +714,6 @@ function resetFilters() {
 function resetCreateForm() {
   createForm.recipe_code = ''
   createForm.recipe_name = ''
-  createForm.recipe_category = ''
-  createForm.industry_type = DEFAULT_CREATE_INDUSTRY_TYPE
-  createForm.schema_key = DEFAULT_CREATE_SCHEMA_KEY
   Object.keys(formErrors).forEach((key) => delete formErrors[key])
 }
 
@@ -783,7 +764,6 @@ function validateCreateForm() {
   Object.keys(formErrors).forEach((key) => delete formErrors[key])
   if (!createForm.recipe_code.trim()) formErrors.recipe_code = t('recipe.list.recipeCodeRequired')
   if (!createForm.recipe_name.trim()) formErrors.recipe_name = t('recipe.list.recipeNameRequired')
-  if (!createForm.schema_key.trim()) formErrors.schema_key = t('recipe.list.schemaKeyRequired')
   return Object.keys(formErrors).length === 0
 }
 
@@ -800,9 +780,9 @@ async function createRecipe() {
 
   saving.value = true
   try {
-    const schema = await ensureSchema(createForm.schema_key)
-    const templateSpec = await loadDefaultRecipeTemplate(schema.def_key, createForm.industry_type.trim())
-    const recipeBody = createInitialRecipeBody(schema.schema, createForm.industry_type.trim(), templateSpec)
+    const schema = await ensureSchema(DEFAULT_CREATE_SCHEMA_KEY)
+    const templateSpec = await loadDefaultRecipeTemplate(schema.def_key, DEFAULT_CREATE_INDUSTRY_TYPE)
+    const recipeBody = createInitialRecipeBody(schema.schema, DEFAULT_CREATE_INDUSTRY_TYPE, templateSpec)
     const templateCode = templateSpec ? asTrimmedString(templateSpec.template_code) : null
 
     const { data: recipeRow, error: recipeError } = await mesClient()
@@ -810,8 +790,8 @@ async function createRecipe() {
       .insert({
         recipe_code: createForm.recipe_code.trim(),
         recipe_name: createForm.recipe_name.trim(),
-        recipe_category: createForm.recipe_category.trim() || null,
-        industry_type: createForm.industry_type.trim() || null,
+        recipe_category: null,
+        industry_type: DEFAULT_CREATE_INDUSTRY_TYPE,
         status: 'active',
       })
       .select('id, recipe_code, recipe_name, recipe_category, industry_type, status, current_version_id, created_at, updated_at')

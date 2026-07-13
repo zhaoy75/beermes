@@ -20,6 +20,7 @@ public.create_batch_from_recipe_tree_release(
 - `p_doc.notes`: optional notes.
 - `p_doc.allow_draft`: optional boolean, default `false`, development-gated only.
 - `p_doc.batch_template_key`: optional `registry_def(kind = 'batch_template').def_key` override for execution trace/data-capture resolution.
+- `p_doc.manufacturing_site_id`: optional active tenant site; `source_site_id` is accepted as a compatibility alias.
 
 ## Security / Validation
 - Allow authenticated tenant users to create a batch from an approved recipe.
@@ -29,9 +30,11 @@ public.create_batch_from_recipe_tree_release(
 - Require approved selected version unless `allow_draft = true` in a tenant-admin workflow.
 - Validate `recipe_body_json.flow.process_tree[]` using the same rules as `public.recipe_process_tree_preview`.
 - Reject release when preview has release-blocking errors.
+- Validate the selected manufacturing/source site belongs to the tenant and is active.
 
 ## Release Behavior
-- Insert `public.mes_batches` with the selected immutable recipe snapshot.
+- Insert `public.mes_batches` with the selected immutable recipe snapshot and canonical manufacturing/source site.
+- Mirror the canonical site to compatible batch-meta site keys.
 - Traverse `flow.process_tree[]` depth-first by `sequence`.
 - Insert only executable leaf nodes into `mes.batch_step`.
 - Generate dense integer `mes.batch_step.step_no` values for execution order.
@@ -107,6 +110,8 @@ public.create_batch_from_recipe_tree_release(
 - `CBTR025`: selected batch template has an invalid registry definition.
 - `CBTR026`: requested data capture template code was not found in the selected batch template.
 - `CBTR029`: reusable and custom data-capture template codes conflict on the same step.
+- `CBTR030`: `manufacturing_site_id` is invalid.
+- `CBTR031`: manufacturing/source site is not an active site owned by the tenant.
 - `CBTR020`: material requirement/input is missing material type.
 - `CBTR021`: material requirement/input is missing UOM code.
 - `CBTR022`: material type was not found.

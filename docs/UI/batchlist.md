@@ -75,6 +75,7 @@
 - Add
   A Batch Add dialog will shown to let user input related field.
   recipe selection is optional and should read from `mes.mst_recipe`
+  only active recipes whose `current_version_id` resolves to an `approved` version may be listed or accepted at confirmation time
   recipe selection is hidden when `VITE_DEVELOPMENT_MODE` is off because recipe functions are still under development
   when selected, current released version should be derived from `mes.mst_recipe.current_version_id`
   when not selected, batch header only is created
@@ -98,8 +99,8 @@
   if the current recipe list state does not include schema/body-shape data, confirm must refetch the selected current version before choosing a release RPC
   active batch attribute fields should be shown and saved to `entity_attr` after the batch is created
   at create time, do not force any batch attribute as required
-  when a manufacturing/source site is selected, store it in `mes_batches.meta.manufacturing_site_id`
-  recipe release calls may also pass `source_site_id` for forward compatibility, but the persisted `mes_batches.meta.manufacturing_site_id` value is the source used by current backflush completion
+  when a manufacturing/source site is selected, store it canonically in `mes_batches.manufacturing_site_id`
+  mirror the value to `mes_batches.meta.manufacturing_site_id` and `meta.source_site_id` for compatibility with older consumers
 
 - Edit
   move to batchedit page
@@ -154,7 +155,7 @@
 
 ## Data Handling
 - batch basic information stored in mes_batches
-- backflush source site for recipe/material consumption batches is stored in `mes_batches.meta.manufacturing_site_id`
+- backflush source site for recipe/material consumption batches is stored in `mes_batches.manufacturing_site_id`; compatible meta keys are fallback-only
 - selected recipe source:
   - `mes.mst_recipe`
   - `mes.mst_recipe_version`

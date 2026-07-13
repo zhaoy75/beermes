@@ -413,6 +413,7 @@
       "createButton": "Create Batch",
       "createFailed": "Failed to create batch.",
       "recipeRequired": "Select a valid recipe.",
+      "recipeApprovedRequired": "Select a recipe whose current version is approved.",
       "processTreeRecipe": "Process tree",
       "processTreeBlocked": "The selected recipe process tree cannot be released.",
       "processTreeWarnings": "Process tree preview returned {count} warning(s)."
@@ -500,6 +501,9 @@
       "actualEnd": "Actual end",
       "batchName": "Batch name",
       "productName": "Product name",
+      "manufacturingSite": "Manufacturing / source site",
+      "manufacturingSitePlaceholder": "Select a site",
+      "inactiveManufacturingSite": "Inactive site ({id})",
       "actualYield": "Actual yield",
       "actualYieldInputAt": "Actual input date",
       "actualYieldInputAtRequired": "Select an actual input date.",

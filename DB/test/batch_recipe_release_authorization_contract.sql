@@ -2,6 +2,7 @@
 
 begin;
 
+\ir ../function/11_public.batch_save.sql
 \ir ../function/101_public.create_batch_from_recipe_release.sql
 \ir ../function/104_public.recipe_process_tree_preview.sql
 \ir ../function/105_public.create_batch_from_recipe_tree_release.sql
@@ -10,6 +11,14 @@ do $$
 declare
   v_definition text;
 begin
+  select lower(pg_get_functiondef('public.batch_save(uuid,jsonb)'::regprocedure))
+    into v_definition;
+  if position('manufacturing_site_id' in v_definition) = 0
+     or position('v_next_meta - ''manufacturing_site_id'' - ''source_site_id''' in v_definition) = 0
+     or obj_description('public.batch_save(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":4}' then
+    raise exception 'batch manufacturing-site save contract failed';
+  end if;
+
   select lower(pg_get_functiondef('public.recipe_process_tree_preview(uuid)'::regprocedure))
     into v_definition;
   if position('v_tenant := public._assert_tenant();' in v_definition) = 0
@@ -23,7 +32,8 @@ begin
   if position('v_tenant := public._assert_tenant();' in v_definition) = 0
      or position('if v_allow_draft then' in v_definition) = 0
      or position('perform public._assert_tenant_admin();' in v_definition) = 0
-     or obj_description('public.create_batch_from_recipe_release(jsonb)'::regprocedure, 'pg_proc') <> '{"version":4}' then
+     or position('manufacturing_site_id = v_manufacturing_site_id' in v_definition) = 0
+     or obj_description('public.create_batch_from_recipe_release(jsonb)'::regprocedure, 'pg_proc') <> '{"version":5}' then
     raise exception 'flat recipe release tenant-user authorization contract failed';
   end if;
 
@@ -32,7 +42,8 @@ begin
   if position('v_tenant := public._assert_tenant();' in v_definition) = 0
      or position('if v_allow_draft then' in v_definition) = 0
      or position('perform public._assert_tenant_admin();' in v_definition) = 0
-     or obj_description('public.create_batch_from_recipe_tree_release(jsonb)'::regprocedure, 'pg_proc') <> '{"version":9}' then
+     or position('v_manufacturing_site_id' in v_definition) = 0
+     or obj_description('public.create_batch_from_recipe_tree_release(jsonb)'::regprocedure, 'pg_proc') <> '{"version":10}' then
     raise exception 'tree recipe release tenant-user authorization contract failed';
   end if;
 

@@ -29,7 +29,7 @@ public.lot,18 fields; source: lot.sql,,,CR,RU,CRU,RU,CR,CRU,RU,CRU,RU,CRU,RU,,,
 public.lot_edge,12 fields; source: lot_edge.sql,,,CR,CR,CR,CR,CR,CR,CR,CR,CR,CR,R,,,
 public.mes_batch_relation,12 fields; source: mes_batch_relation.sql,,,,,,,CRU,CRU,,CRU,,CRU,R,,,
 public.mes_batch_steps,9 fields; source: mes_batches.sql,,,,CRU,,,RU,,,,,,,R,R,
-public.mes_batches,21 fields; source: mes_batches.sql,,,,RU,,,RU,R,R,R,R,R,R,R,R,
+public.mes_batches,28 fields; source: mes_batches.sql,,,,RU,,,RU,R,R,R,R,R,R,R,R,
 public.mes_recipe_steps,9 fields; source: recipe.sql,,,,R,,,R,,,,,,,CRUD,,
 public.mes_recipes,18 fields; source: recipe.sql,,,,R,,,R,,,,,,,CRUD,,
 public.mst_equipment,17 fields; source: mst_equipment.sql,,,,R,,,,R,,,,,,,CRUD,R

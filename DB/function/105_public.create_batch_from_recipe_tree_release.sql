@@ -16,6 +16,7 @@ declare
   v_notes text;
   v_allow_draft boolean;
   v_scale_factor numeric := 1;
+  v_manufacturing_site_id uuid;
   v_recipe_code text;
   v_recipe_name text;
   v_selected_version_id uuid;
@@ -92,6 +93,16 @@ begin
   v_notes := nullif(v_doc ->> 'notes', '');
   v_allow_draft := lower(coalesce(v_doc ->> 'allow_draft', 'false')) = 'true';
   v_scale_factor := coalesce(nullif(btrim(coalesce(v_doc ->> 'scale_factor', '')), '')::numeric, 1);
+  begin
+    v_manufacturing_site_id := nullif(btrim(coalesce(
+      v_doc ->> 'manufacturing_site_id',
+      v_doc ->> 'source_site_id',
+      ''
+    )), '')::uuid;
+  exception
+    when invalid_text_representation then
+      raise exception 'CBTR030: manufacturing_site_id is invalid';
+  end;
 
   if v_allow_draft then
     perform public._assert_tenant_admin();
@@ -107,6 +118,16 @@ begin
 
   if v_scale_factor <= 0 then
     raise exception 'CBTR027: scale_factor must be greater than 0';
+  end if;
+
+  if v_manufacturing_site_id is not null and not exists (
+    select 1
+    from public.mst_sites s
+    where s.id = v_manufacturing_site_id
+      and s.tenant_id = v_tenant
+      and s.active = true
+  ) then
+    raise exception 'CBTR031: manufacturing_site_id must reference an active tenant site';
   end if;
 
   select
@@ -318,6 +339,8 @@ begin
     notes,
     product_name,
     scale_factor,
+    manufacturing_site_id,
+    meta,
     released_reference_json
   )
   values (
@@ -332,6 +355,14 @@ begin
     v_batch_note,
     v_product_name,
     v_scale_factor,
+    v_manufacturing_site_id,
+    case
+      when v_manufacturing_site_id is null then '{}'::jsonb
+      else jsonb_build_object(
+        'manufacturing_site_id', v_manufacturing_site_id,
+        'source_site_id', v_manufacturing_site_id
+      )
+    end,
     coalesce(v_resolved_reference, '{}'::jsonb) || jsonb_build_object(
       'mes_recipe_id', v_recipe_id,
       'recipe_code', v_recipe_code,
@@ -1091,4 +1122,4 @@ end;
 $$;
 revoke execute on function public.create_batch_from_recipe_tree_release(jsonb) from public, anon;
 grant execute on function public.create_batch_from_recipe_tree_release(jsonb) to authenticated, service_role;
-comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":9}';
+comment on function public.create_batch_from_recipe_tree_release(jsonb) is '{"version":10}';

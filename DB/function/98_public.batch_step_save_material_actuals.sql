@@ -12,6 +12,7 @@ declare
   v_actor_user_id uuid;
   v_batch_id uuid;
   v_batch_meta jsonb;
+  v_batch_manufacturing_site_id uuid;
   v_source_site_id uuid;
   v_payload_source_site_id uuid;
   v_equipment_source_site_id uuid;
@@ -46,9 +47,11 @@ begin
 
   select
     s.batch_id,
+    b.manufacturing_site_id,
     coalesce(b.meta, '{}'::jsonb)
     into
       v_batch_id,
+      v_batch_manufacturing_site_id,
       v_batch_meta
   from mes.batch_step s
   join public.mes_batches b
@@ -75,6 +78,7 @@ begin
   end if;
 
   v_source_site_id := coalesce(
+    v_batch_manufacturing_site_id,
     nullif(btrim(coalesce(v_batch_meta ->> 'manufacturing_site_id', '')), '')::uuid,
     nullif(btrim(coalesce(v_batch_meta ->> 'manufacture_site_id', '')), '')::uuid,
     nullif(btrim(coalesce(v_batch_meta ->> 'brew_site_id', '')), '')::uuid,
@@ -622,4 +626,4 @@ end;
 $$;
 revoke execute on function public.batch_step_save_material_actuals(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_material_actuals(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":10}';
+comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":11}';

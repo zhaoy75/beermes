@@ -1,5 +1,86 @@
 # Current Task
 
+## Active Implementation Task: Recipe and Batch Creation/Edit Site UX
+
+## Goal
+- Keep the new-recipe dialog focused on the two user-entered identifiers while applying the supported recipe defaults internally.
+- Prevent batch creation from offering or accepting a recipe whose selected current version is not approved.
+- Store the batch manufacturing/source site as a canonical batch field and make it editable from Batch Edit.
+
+## Scope
+- Remove recipe category, industry, and schema-key inputs from the New Recipe modal; new recipes continue to use the existing craft-beer industry and `recipe_body_v2` schema defaults, with no category.
+- Filter the Batch Add recipe selector to active recipes whose current version is approved and repeat that approval check immediately before creation.
+- Add nullable `public.mes_batches.manufacturing_site_id`, tenant-safe site validation, compatibility backfill from existing batch meta, a foreign key, and a tenant/site lookup index.
+- Persist the selected site through both recipe-release functions, the Batch Add compatibility update, `batch_save`, and the actual-yield save path.
+- Add a manufacturing/source-site selector to Batch Edit and prefer the canonical column in batch execution/material consumers while retaining legacy meta fallback.
+- Update current UI/function documentation and contract coverage.
+
+## Non-Goals
+- Do not remove recipe category, industry, or schema metadata from recipe storage or from copy/edit workflows.
+- Do not make a manufacturing site mandatory for existing or new batches.
+- Do not remove legacy `meta.manufacturing_site_id` / `meta.source_site_id` compatibility keys in this release.
+- Do not refactor unrelated batch, recipe, inventory, or equipment behavior.
+
+## Affected Files
+- `specs/current-task.md`
+- `DB/ddl/mes_batches.sql`
+- `DB/function/11_public.batch_save.sql`
+- `DB/function/72_public.batch_step_complete_backflush.sql`
+- `DB/function/98_public.batch_step_save_material_actuals.sql`
+- `DB/function/100_public.batch_step_post_inventory_outputs.sql`
+- `DB/function/101_public.create_batch_from_recipe_release.sql`
+- `DB/function/105_public.create_batch_from_recipe_tree_release.sql`
+- `DB/test/batch_recipe_release_authorization_contract.sql`
+- `DB/test/batch_manufacturing_site_contract.sql`
+- `DB/test/phase2_release_blockers_contract.sql`
+- `DB/test/tenant_user_operational_authorization_contract.sql`
+- `DB/test/equipment_operations_foundation_contract.sql`
+- `beeradmin_tail/src/views/Pages/RecipeList.vue`
+- `beeradmin_tail/src/views/Pages/BatchList.vue`
+- `beeradmin_tail/src/views/Pages/BatchEdit.vue`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/views/Pages/BatchPacking.vue`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
+- `docs/UI/mes/recipelist.md`
+- `docs/UI/batchlist.md`
+- `docs/UI/batchedit.md`
+- `docs/UI/batch_step_execution.md`
+- `docs/db/function/public.batch_save.md`
+- `docs/db/function/public.create_batch_from_recipe_release.md`
+- `docs/db/function/public.create_batch_from_recipe_tree_release.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `docs/db_table_crud_matrix.csv`
+- `docs/db_table_level_crud_matrix.csv`
+
+## Data Model / API Changes
+- `public.mes_batches.manufacturing_site_id uuid NULL` references `public.mst_sites(id)`; existing valid same-tenant UUID values are copied from batch meta without making deployment depend on every legacy meta value being valid.
+- `batch_save(uuid, jsonb)` accepts `manufacturing_site_id`, validates a changed non-null value as an active tenant-owned site, preserves unchanged historical references to sites later deactivated, and supports explicitly clearing it with JSON null.
+- Both JSON recipe-release RPCs accept `manufacturing_site_id` (with `source_site_id` as an input alias), validate it within the tenant, and persist it in both the canonical column and compatibility meta.
+- Backflush, material-actual, output-posting, and frontend site resolution prefer the canonical column, then fall back to compatible meta keys.
+
+## Validation Plan
+- Apply the additive batch DDL and changed stored functions to local PostgreSQL.
+- Run the batch recipe-release authorization contract plus related Phase 2, equipment-material, and tenant-authorization SQL contracts.
+- Run focused frontend lint, full frontend type-check, and production build.
+- Run the SQL deploy dry-run, stored-function version checks, and `git diff --check`.
+
+## Final Decisions
+- New Recipe exposes only recipe code and name. Category is stored as `NULL`; craft-beer industry and `recipe_body_v2` remain explicit internal defaults. Copy/edit workflows retain their metadata controls.
+- Batch Add lists only active recipe headers whose current version is approved, and confirmation refetch/validation rejects a stale or newly unapproved selection before release.
+- `mes_batches.manufacturing_site_id` is the nullable canonical batch site. Existing valid same-tenant meta site references are backfilled; the foreign key is `NOT VALID` so deployment does not scan/reject unrelated legacy rows.
+- New site selections must be active and tenant-owned. An unchanged historical site remains saveable after deactivation and is shown as inactive on Batch Edit; users may replace or clear it.
+- Recipe release, batch editing, actual-yield registration, backflush, material actuals, intermediate outputs, step execution, and packing now prefer the canonical column. Meta site keys remain synchronized compatibility mirrors/fallbacks.
+- The deploy-blocked `GRANT ALL` statements in `mes_batches.sql` were replaced with scoped authenticated CRUD and no anonymous table access.
+
+## Validation Results
+- Applied the additive DDL and function versions locally, then reran the deployment successfully to verify idempotency. The first migration backfilled 52 local batch rows from valid same-tenant meta site references.
+- `DB/test/batch_manufacturing_site_contract.sql`: passed set/mirror/clear behavior and schema/FK/index assertions, then rolled back.
+- Batch recipe-release authorization, Phase 2 release blockers, tenant operational authorization, and equipment-operations contracts passed and rolled back.
+- Equipment-material contract passed static coverage and retained its existing runtime-fixture skip.
+- Focused ESLint for all touched Vue files, full frontend type-check, production build, SQL deploy dry-run, and `git diff --check`: passed. The build retains the existing large-chunk advisory.
+- The repository has no frontend unit-test script. The full repository lint command still reports 77 pre-existing errors in unrelated legacy/demo files; focused lint for every changed Vue file is clean.
+
 ## Active Implementation Task: Root-Lot Deployment Dependency Repair
 
 ## Goal

@@ -3,6 +3,9 @@
 begin;
 
 \ir ../ddl/lot.sql
+\set skip_root_lot_concurrent_index 1
+\ir ../ddl/lot_root_lot_index.sql
+\unset skip_root_lot_concurrent_index
 \ir ../function/43_public.product_filling.sql
 \ir ../function/44_public.product_move.sql
 \ir ../function/71_public.product_unpacking.sql
@@ -28,12 +31,29 @@ begin
     raise exception 'root lot foreign key is missing';
   end if;
   if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.lot'::regclass
+      and conname = 'lot_root_lot_not_self'
+  ) then
+    raise exception 'root lot self-reference check is missing';
+  end if;
+  if not exists (
     select 1 from pg_trigger
     where tgrelid = 'public.lot'::regclass
       and tgname = 'trg_lot_validate_root_lot'
       and not tgisinternal
   ) then
     raise exception 'root lot validation trigger is missing';
+  end if;
+  if not exists (
+    select 1
+    from pg_class index_relation
+    join pg_index index_state on index_state.indexrelid = index_relation.oid
+    where index_relation.oid = to_regclass('public.idx_lot_tenant_root_lot')
+      and index_state.indisready
+      and index_state.indisvalid
+  ) then
+    raise exception 'root lot lookup index is missing or invalid';
   end if;
 
   if obj_description('public.product_filling(jsonb)'::regprocedure, 'pg_proc') <> '{"version":6}'

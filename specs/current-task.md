@@ -1,5 +1,52 @@
 # Current Task
 
+## Active Implementation Task: Root-Lot Deployment Dependency Repair
+
+## Goal
+- Make the durable root-lot schema migration safe to rerun after a partial or manually resumed deployment.
+- Prevent `lot_root_lot_index.sql` from failing when the target database has not yet received the `root_lot_id` column migration.
+
+## Scope
+- Make `DB/ddl/lot_root_lot_index.sql` independently install the additive `root_lot_id` column, comment, foreign-key/check constraints, validation trigger, and concurrent lookup index.
+- Keep `DB/ddl/lot.sql` responsible for base-table bootstrap and the additive column only; keep root-lot invariants in one canonical migration file.
+- Extend the rollback-only root-lot contract to assert the migration-owned constraints, trigger, and index.
+
+## Non-Goals
+- Do not backfill historical lot rows.
+- Do not change root-lot propagation or inventory-search behavior.
+- Do not change general SQL deployment phase ordering.
+
+## Affected Files
+- `specs/current-task.md`
+- `DB/ddl/lot.sql`
+- `DB/ddl/lot_root_lot_index.sql`
+- `DB/test/root_lot_identity_contract.sql`
+
+## Data Model / API Changes
+- No new model or API surface beyond the existing nullable `public.lot.root_lot_id` design.
+- The root-lot migration becomes self-contained and safe when applied to a legacy `public.lot` table.
+
+## Validation Plan
+- Apply `lot_root_lot_index.sql` to a temporary database whose `public.lot` table lacks `root_lot_id`, then verify the column, constraints, trigger, and valid concurrent index exist.
+- Rerun the migration to verify idempotency.
+- Run `DB/test/root_lot_identity_contract.sql` and the related Phase 2/reconciliation contracts.
+- Run SQL deployment dry-run, shell syntax checks, and `git diff --check`.
+
+## Final Decisions
+- `lot_root_lot_index.sql` is the canonical independently rerunnable root-lot migration. It installs the additive column, comment, constraints, validation trigger, and partial lookup index.
+- Normal deployment creates the lookup index concurrently. Rollback-only contracts set `skip_root_lot_concurrent_index` so the same migration creates the index transactionally and remains self-contained.
+- `lot.sql` retains the base table definition and additive column bootstrap but no longer duplicates the root-lot constraints or trigger.
+- General SQL phase/path ordering is unchanged; the repair removes the index file's hidden prerequisite on successful prior execution of `lot.sql`.
+
+## Validation Results
+- Reproduced the reported prerequisite state in isolated database `beer_root_lot_migration_test` with a legacy `public.lot` table lacking `root_lot_id`.
+- Applied `lot_root_lot_index.sql` twice successfully. Verification returned one column, two constraints, one validation trigger, and one ready/valid concurrent index; the temporary database was removed afterward.
+- Applied the repaired migration idempotently to local Supabase PostgreSQL.
+- `DB/test/root_lot_identity_contract.sql`, `DB/test/inventory_reconciliation_contract.sql`, and `DB/test/phase2_release_blockers_contract.sql`: passed and rolled back.
+- `DB/test/equipment_material_contract.sql`: passed static coverage and retained its existing runtime-fixture skip.
+- SQL deploy dry-run from `HEAD` lists `lot.sql` before `lot_root_lot_index.sql`.
+- Deploy-script `bash -n`, frontend `npm run type-check`, and `git diff --check`: passed.
+
 ## Active Implementation Task: Durable Root-Lot Identity
 
 ## Goal

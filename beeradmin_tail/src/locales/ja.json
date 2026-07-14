@@ -34,7 +34,10 @@
     "select": "選択",
     "active": "有効",
     "inactive": "無効",
-    "unknown": "不明"
+    "unknown": "不明",
+    "view": "参照",
+    "previous": "前へ",
+    "next": "次へ"
   },
   "rpcErrors": {
     "fallback": {
@@ -1829,7 +1832,7 @@
   },
   "rawMaterialInventoryEdit": {
     "newTitle": "原材料在庫登録",
-    "newSubtitle": "新しい原材料ロット在庫を登録します。",
+    "newSubtitle": "原材料を選択または新規登録し、初期ロット在庫を登録します。",
     "editTitle": "原材料在庫編集",
     "editSubtitle": "原材料ロットの在庫情報を編集します。",
     "moveTitle": "原材料在庫移動",
@@ -1849,6 +1852,12 @@
       "placeholder": "クリックして原材料種別を選択",
       "hint": "原材料種別を選ぶと、選択できる原材料と追加属性が切り替わります。",
       "change": "種別を選択"
+    },
+    "materialSelector": {
+      "title": "原材料を選択・登録",
+      "placeholder": "原材料を選択または新規登録",
+      "hint": "既存の原材料を選ぶか、一覧上部の新規原材料から登録します。",
+      "change": "選択・登録"
     },
     "attributeTitle": "追加属性",
     "attributeSubtitle": "原材料種別に紐づく属性を入力します。",
@@ -3320,6 +3329,43 @@
     "transfer": { "source": "移動元在庫", "destination": "移動先", "siteStock": "拠点在庫", "qty": "数量", "time": "移動日時", "reason": "理由", "validation": "移動元と正の数量、移動日時、理由を入力してください。", "previewReady": "登録できます", "previewBlocked": "移動できません", "destinationAfter": "移動後の移動先数量", "posted": "移動を登録しました。" },
     "reverse": { "title": "設備原材料移動を取消", "reasonRequired": "取消理由を入力してください。", "blocked": "この移動は取り消せません。", "done": "移動を取り消しました。" }
   },
+  "materialPlanning": {
+    "title": "原材料見込在庫",
+    "subtitle": "実在庫、日付別のバッチ所要量、確定入荷予定を比較します。",
+    "purchaseOrders": "発注管理",
+    "pagination": "{pages} ページ中 {page} ページ · {total} 原材料",
+    "loadFailed": "見込在庫の読み込みに失敗しました。",
+    "dataIssueTitle": "見込計算が未完了です。",
+    "dataIssueMessage": "{count} 件の元データで原材料、拠点、日付、または単位の修正が必要です。発注提案は無効です。",
+    "filters": { "asOf": "基準日（JST）", "horizon": "計画終了日", "site": "拠点", "includeForecast": "計画バッチを含める", "shortageOnly": "不足・問題のみ" },
+    "summary": { "shortage": "在庫不足", "belowSafety": "安全在庫未満", "suggestions": "発注提案", "dataIssues": "データ問題" },
+    "table": { "material": "原材料", "site": "所要拠点", "real": "実在庫", "committed": "確定所要", "forecast": "計画所要", "incoming": "確定入荷予定", "minimum": "見込最小在庫", "shortageDate": "初回不足日", "suggestion": "発注提案量" },
+    "severity": { "shortage": "不足", "below_safety_stock": "安全在庫未満", "data_issue": "データ問題", "ok": "正常" },
+    "events": { "committed_demand": "確定バッチ所要", "forecast_demand": "計画バッチ所要", "confirmed_incoming": "確定入荷予定", "submitted_incoming": "申請中入荷予定" },
+    "actions": { "timeline": "推移", "policy": "補充方針", "createOrder": "発注下書き作成" },
+    "policy": { "title": "補充方針", "safety": "安全在庫", "target": "目標在庫", "reorder": "発注点", "lead": "リードタイム（日）", "minimum": "最低発注量", "multiple": "発注単位", "supplier": "優先仕入先", "purchaseUom": "発注単位", "factor": "発注単位あたり基準数量", "price": "既定単価", "currency": "通貨", "targetValidation": "目標在庫は安全在庫以上にしてください。", "pairValidation": "発注単位と換算係数、単価と通貨はそれぞれ両方入力してください。", "saveFailed": "補充方針を保存できませんでした。" }
+  },
+  "purchaseOrders": {
+    "title": "発注管理",
+    "subtitle": "原材料の発注、確定、受入、残数照合を管理します。",
+    "planning": "原材料見込在庫",
+    "newTitle": "発注書新規作成",
+    "editTitle": "発注書",
+    "loadFailed": "発注書の読み込みに失敗しました。",
+    "saveFailed": "発注書を保存できませんでした。",
+    "transitionFailed": "発注状態を変更できませんでした。",
+    "transitioned": "発注状態を更新しました。",
+    "cancelReason": "取消理由を入力してください。",
+    "expediteWarning": "不足日までに補充リードタイムを確保できません。この下書きは緊急発注として扱ってください。",
+    "planningDefaultsWarning": "補充方針の既定値が不足しています。この下書きを保存する前に、仕入先、発注単位、換算係数、通貨、単価を確認してください。",
+    "confirm": { "submit": "この発注書を申請しますか？", "confirm": "この発注書を確定し、入荷予定に反映しますか？", "cancel": "未受入の残数を取り消しますか？", "receipt": "受入を計上し、実在庫を更新しますか？" },
+    "filters": { "status": "状態", "supplier": "仕入先" },
+    "table": { "orderNo": "発注番号", "supplier": "仕入先", "status": "状態", "orderedOn": "発注日", "delivery": "入荷予定日", "lines": "明細数", "total": "合計" },
+    "status": { "draft": "下書き", "submitted": "申請済", "confirmed": "確定", "partially_received": "一部受入", "received": "受入完了", "cancelled": "取消" },
+    "form": { "orderNo": "発注番号（未入力時は自動採番）", "supplier": "仕入先", "orderedOn": "発注日", "currency": "通貨", "note": "備考", "lines": "発注明細", "addLine": "明細追加", "material": "原材料", "destination": "入荷拠点", "qty": "発注数量", "uom": "発注単位", "factor": "基準換算係数", "delivery": "入荷予定日", "price": "単価", "receivedOpen": "受入済 / 残数" },
+    "actions": { "submit": "申請", "confirm": "確定", "receive": "受入", "cancel": "発注取消", "postReceipt": "受入確定" },
+    "receipt": { "title": "発注受入", "destination": "入荷拠点", "time": "受入日時（JST）", "open": "未受入数量", "qty": "受入数量", "quantityRequired": "正の受入数量を入力してください。", "invalidTime": "有効なJST受入日時を入力してください。", "posted": "受入を計上し、実在庫を更新しました。", "failed": "受入を計上できませんでした。" }
+  },
   "sidebar": {
     "group": {
       "main": "メニュー",
@@ -3357,6 +3403,8 @@
       "beerInventory": "ビール在庫管理",
       "rawMaterialReceipts": "原材料受入",
       "rawMaterialInventory": "原材料在庫管理",
+      "materialPlanning": "原材料見込在庫",
+      "purchaseOrders": "発注管理",
       "equipmentMaterialInventory": "設備内原材料",
       "equipmentMaterialMovements": "設備原材料移動",
       "equipmentMaterialManagement": "設備内材料管理",

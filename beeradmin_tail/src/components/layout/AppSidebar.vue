@@ -330,6 +330,7 @@ import {
   ScrollText,
   Settings2,
   Ship,
+  ShoppingCart,
   Tags,
   Undo2,
   UsersRound,
@@ -437,6 +438,8 @@ const menuGroups = computed<MenuGroup[]>(() => [
         subItems: [
           { name: t('sidebar.items.beerInventory'), path: "/producedBeerInventory", pro: false, icon: Beer },
           ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.rawMaterialInventory'), path: "/rawMaterialInventory", pro: false, icon: Boxes, textClass: developmentMenuTextClass }] : []),
+          { name: t('sidebar.items.materialPlanning'), path: "/material-planning", pro: false, icon: ClipboardList },
+          { name: t('sidebar.items.purchaseOrders'), path: "/purchase-orders", pro: false, icon: ShoppingCart },
           ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.equipmentMaterialManagement'), path: "/equipment-materials?tab=stock", pro: false, icon: FlaskConical, textClass: developmentMenuTextClass }] : []),
           ...(canSeeDevelopmentFeatures.value ? [{ name: t('sidebar.items.shuboInventory'), path: "/shuboInventory", pro: false, icon: Boxes, textClass: developmentMenuTextClass }] : []),
         ],

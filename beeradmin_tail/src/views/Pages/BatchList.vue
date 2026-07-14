@@ -303,6 +303,7 @@ interface RawBatchRow {
   archived_at?: string | null
   archived_by?: string | null
   archive_reason?: string | null
+  row_version: number
   // planned_end?: string | null
   // actual_start?: string | null
   // actual_end?: string | null
@@ -409,6 +410,9 @@ type BatchDeletePreview = {
   unsupported_movements?: BatchDeletePreviewMovement[] | null
   rollback_movement_ids?: string[] | null
   notification_count?: number | null
+  batch_row_version?: number | null
+  current_row_version?: number | null
+  reason?: string | null
 }
 
 type DeleteBatchOutcome = {
@@ -1409,7 +1413,7 @@ async function loadDeletePreview(batch: BatchRow) {
 }
 
 async function fetchDeletePreview(batch: BatchRow) {
-  const { data, error } = await supabase.rpc('batch_delete_rollback_preview', {
+  const { data, error } = await supabase.rpc('batch_delete_rollback_preview_v2', {
     p_batch_id: batch.id,
   })
   if (error) throw error
@@ -1463,24 +1467,29 @@ async function executeBatchDelete(
     throw new Error(t('batch.delete.previewFailed'))
   }
   const { data, error } = isAdmin.value && preview
-    ? await supabase.rpc('batch_delete_rollback_execute', {
+    ? await supabase.rpc('batch_delete_rollback_execute_v2', {
         p_batch_id: batch.id,
         p_reason: reason || t('batch.delete.defaultArchiveReason'),
         p_expected_plan_hash: preview.plan_hash ?? '',
+        p_expected_row_version: preview.batch_row_version ?? batch.row_version,
       })
-    : await supabase.rpc('batch_archive_or_delete', {
+    : await supabase.rpc('batch_archive_or_delete_v2', {
         p_batch_id: batch.id,
         p_reason: reason || t('batch.delete.defaultArchiveReason'),
+        p_expected_row_version: batch.row_version,
       })
   if (error) throw error
   const payload: BatchDeletePreview = normalizeDeletePreview(data) ?? {}
   return {
     payload,
-    stopped: payload.action === 'plan_changed' || payload.action === 'blocked',
+    stopped: payload.action === 'plan_changed' || payload.action === 'blocked' || payload.action === 'conflict',
   }
 }
 
 function deleteStopMessage(payload: BatchDeletePreview, batch: BatchRow) {
+  if (payload.action === 'conflict') {
+    return t('batch.delete.planChangedForBatch', { code: batch.batch_code })
+  }
   if (payload.action === 'plan_changed') {
     return t('batch.delete.planChangedForBatch', { code: batch.batch_code })
   }

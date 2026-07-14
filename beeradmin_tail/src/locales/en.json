@@ -34,7 +34,10 @@
     "select": "Select",
     "active": "Active",
     "inactive": "Inactive",
-    "unknown": "Unknown"
+    "unknown": "Unknown",
+    "view": "View",
+    "previous": "Previous",
+    "next": "Next"
   },
   "rpcErrors": {
     "fallback": {
@@ -1826,7 +1829,7 @@
   },
   "rawMaterialInventoryEdit": {
     "newTitle": "New Raw Material Inventory",
-    "newSubtitle": "Create a new raw material lot balance.",
+    "newSubtitle": "Select or create a raw material, then register its initial lot inventory.",
     "editTitle": "Edit Raw Material Inventory",
     "editSubtitle": "Update an existing raw material lot record.",
     "moveTitle": "Move Raw Material Inventory",
@@ -1846,6 +1849,12 @@
       "placeholder": "Click to choose a material type",
       "hint": "Changing the material type updates the available materials and type-driven attributes.",
       "change": "Choose type"
+    },
+    "materialSelector": {
+      "title": "Select or Create Raw Material",
+      "placeholder": "Select or create a raw material",
+      "hint": "Choose an existing material or use New Material above the list.",
+      "change": "Select / Create"
     },
     "attributeTitle": "Additional attributes",
     "attributeSubtitle": "Enter the attributes linked to the selected material type.",
@@ -3325,6 +3334,43 @@
     "transfer": { "source": "Source position", "destination": "Destination", "siteStock": "Site stock", "qty": "Quantity", "time": "Movement time", "reason": "Reason", "validation": "Select a source and enter a positive quantity, movement time, and reason.", "previewReady": "Ready to post", "previewBlocked": "Transfer is blocked", "destinationAfter": "Destination after transfer", "posted": "Transfer posted." },
     "reverse": { "title": "Reverse equipment movement", "reasonRequired": "Enter a reversal reason.", "blocked": "This movement cannot be reversed.", "done": "Movement reversed." }
   },
+  "materialPlanning": {
+    "title": "Estimated Raw Material Inventory",
+    "subtitle": "Compare real on-hand stock with dated batch demand and confirmed incoming orders.",
+    "purchaseOrders": "Purchase orders",
+    "pagination": "Page {page} of {pages} · {total} materials",
+    "loadFailed": "Failed to load estimated inventory.",
+    "dataIssueTitle": "Projection is incomplete.",
+    "dataIssueMessage": "{count} source rows need material, site, date, or UOM repair. Ordering suggestions are disabled.",
+    "filters": { "asOf": "As-of date (JST)", "horizon": "Horizon end", "site": "Site", "includeForecast": "Include planned batches", "shortageOnly": "Shortage / issue only" },
+    "summary": { "shortage": "Shortages", "belowSafety": "Below safety stock", "suggestions": "Suggested lines", "dataIssues": "Data issues" },
+    "table": { "material": "Material", "site": "Demand site", "real": "Real inventory", "committed": "Committed demand", "forecast": "Forecast demand", "incoming": "Confirmed incoming", "minimum": "Minimum projected", "shortageDate": "First shortage", "suggestion": "Suggested order" },
+    "severity": { "shortage": "Shortage", "below_safety_stock": "Below safety stock", "data_issue": "Data issue", "ok": "OK" },
+    "events": { "committed_demand": "Committed batch demand", "forecast_demand": "Planned batch demand", "confirmed_incoming": "Confirmed incoming", "submitted_incoming": "Submitted incoming" },
+    "actions": { "timeline": "Timeline", "policy": "Policy", "createOrder": "Create draft order" },
+    "policy": { "title": "Replenishment policy", "safety": "Safety stock", "target": "Target stock", "reorder": "Reorder point", "lead": "Lead time (days)", "minimum": "Minimum order", "multiple": "Order multiple", "supplier": "Preferred supplier", "purchaseUom": "Purchase UOM", "factor": "Base quantity per purchase UOM", "price": "Default unit price", "currency": "Currency", "targetValidation": "Target stock must be at least safety stock.", "pairValidation": "Purchase UOM/factor and price/currency must be entered as complete pairs.", "saveFailed": "Failed to save replenishment policy." }
+  },
+  "purchaseOrders": {
+    "title": "Purchase Orders",
+    "subtitle": "Create, confirm, receive, and reconcile raw-material orders.",
+    "planning": "Material planning",
+    "newTitle": "New purchase order",
+    "editTitle": "Purchase order",
+    "loadFailed": "Failed to load purchase orders.",
+    "saveFailed": "Failed to save the purchase order.",
+    "transitionFailed": "Failed to change purchase-order status.",
+    "transitioned": "Purchase-order status updated.",
+    "cancelReason": "Enter a cancellation reason.",
+    "expediteWarning": "The replenishment lead time cannot be met before this shortage. Treat this draft as an expedited order.",
+    "planningDefaultsWarning": "Some planning defaults were unavailable. Review the supplier, purchase UOM, conversion factor, currency, and price before saving this draft.",
+    "confirm": { "submit": "Submit this purchase order?", "confirm": "Confirm this purchase order and count it as incoming supply?", "cancel": "Cancel the remaining open quantity?", "receipt": "Post this receipt and update real inventory?" },
+    "filters": { "status": "Status", "supplier": "Supplier" },
+    "table": { "orderNo": "Order no.", "supplier": "Supplier", "status": "Status", "orderedOn": "Order date", "delivery": "Scheduled delivery", "lines": "Lines", "total": "Total" },
+    "status": { "draft": "Draft", "submitted": "Submitted", "confirmed": "Confirmed", "partially_received": "Partially received", "received": "Received", "cancelled": "Cancelled" },
+    "form": { "orderNo": "Order no. (automatic when blank)", "supplier": "Supplier", "orderedOn": "Order date", "currency": "Currency", "note": "Notes", "lines": "Order lines", "addLine": "Add line", "material": "Material", "destination": "Destination", "qty": "Order quantity", "uom": "Purchase UOM", "factor": "Base factor", "delivery": "Delivery date", "price": "Unit price", "receivedOpen": "Received / open" },
+    "actions": { "submit": "Submit", "confirm": "Confirm", "receive": "Receive", "cancel": "Cancel order", "postReceipt": "Post receipt" },
+    "receipt": { "title": "Post purchase receipt", "destination": "Destination site", "time": "Receipt time (JST)", "open": "Open quantity", "qty": "Receive quantity", "quantityRequired": "Enter a positive receipt quantity.", "invalidTime": "Enter a valid JST receipt date and time.", "posted": "Receipt posted and inventory updated.", "failed": "Failed to post the receipt." }
+  },
   "sidebar": {
     "group": {
       "main": "Menu",
@@ -3362,6 +3408,8 @@
       "beerInventory": "Beer Inventory Management",
       "rawMaterialReceipts": "Raw Material Receipts",
       "rawMaterialInventory": "Raw Material Inventory Management",
+      "materialPlanning": "Estimated Material Inventory",
+      "purchaseOrders": "Purchase Orders",
       "equipmentMaterialInventory": "Equipment Material Inventory",
       "equipmentMaterialMovements": "Equipment Material Movements",
       "equipmentMaterialManagement": "Equipment Material Management",

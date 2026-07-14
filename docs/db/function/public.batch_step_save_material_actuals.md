@@ -27,6 +27,7 @@ public.batch_step_save_material_actuals(
 - `source_site_id`
 - `source_equipment_id`
 - `allocation_id`
+- `planned_plan_id` (or `snapshot_json.plan_id` compatibility input)
 - `snapshot_json`
 - `note`
 
@@ -45,13 +46,18 @@ public.batch_step_save_material_actuals(
 - For exact equipment positions, aggregate rows by lot/equipment/UOM/allocation and lock/revalidate the request through `_assert_equipment_material_decrease`.
 - Unallocated equipment requests cannot exceed unreserved availability; allocation-linked requests cannot exceed that allocation's remaining quantity.
 - Legacy equipment rows without an explicit lot are validated across active matching positions using unreserved availability before the replacement write is accepted.
+- A resolved plan is stored in `batch_material_plan_id` and must match the same tenant, batch, compatible step/material, and UOM.
+- A row without a plan is stored as explicitly unplanned, using its note or the command's durable default reason; planned and unplanned classifications are mutually exclusive.
+- Material actuals already linked to a posted `production_issue` movement cannot be deleted or have their inventory identity, quantity, UOM, material, or plan link rewritten.
 
 ## Side Effects
 - Deletes existing material actual rows omitted from `p_rows`.
 - Updates existing rows that belong to the selected step.
 - Inserts new rows for the selected step.
+- Persists `snapshot_json.consumption_class` as `planned` or `unplanned` and mirrors the durable plan ID in `snapshot_json.plan_id` for compatibility readers.
 - Does not post inventory movements in this slice.
 - Bumps and returns the parent step's authoritative `row_version`.
 
 ## Compatibility
 - Additive function. Does not modify existing production inventory or backflush functions.
+- Stored-function version 14 adds posted-actual immutability. Version 13 introduced durable plan linkage/unplanned classification required by estimating inventory.

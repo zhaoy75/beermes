@@ -20,7 +20,7 @@ begin
   if obj_description('public.batch_step_material_source_get(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":1}' then
     raise exception 'unexpected batch-step material source read-model version';
   end if;
-  if obj_description('public.batch_step_save_material_actuals(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":12}'
+  if obj_description('public.batch_step_save_material_actuals(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":14}'
      or obj_description('public.equipment_material_inventory_get(jsonb)'::regprocedure, 'pg_proc') <> '{"version":2}' then
     raise exception 'unexpected material save/inventory read-model version';
   end if;
@@ -246,7 +246,7 @@ begin
   where lot.tenant_id = v_fixture.tenant_id
     and lot.id = v_fixture.lot_id;
   if v_lot_after <> round(v_fixture.lot_qty - v_qty, 6)
-     or v_lot_status <> case when round(v_fixture.lot_qty - v_qty, 6) = 0 then 'consumed' else 'active' end then
+     or v_lot_status <> (case when round(v_fixture.lot_qty - v_qty, 6) = 0 then 'consumed' else 'active' end) then
     raise exception 'equipment disposal lot quantity/status contract failed';
   end if;
 

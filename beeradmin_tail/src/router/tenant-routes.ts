@@ -360,6 +360,33 @@ export const tenantRoutes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/material-planning',
+    name: 'MaterialPlanning',
+    component: () => import('@/views/Pages/MaterialPlanning.vue'),
+    meta: {
+      title: 'Material Planning',
+      requiresAuth: true,
+    },
+  },
+  {
+    path: '/purchase-orders',
+    name: 'PurchaseOrders',
+    component: () => import('@/views/Pages/PurchaseOrders.vue'),
+    meta: {
+      title: 'Purchase Orders',
+      requiresAuth: true,
+    },
+  },
+  {
+    path: '/purchase-orders/:orderId',
+    name: 'PurchaseOrderDetail',
+    component: () => import('@/views/Pages/PurchaseOrders.vue'),
+    meta: {
+      title: 'Purchase Order Detail',
+      requiresAuth: true,
+    },
+  },
+  {
     path: '/intermediateInventory',
     name: 'IntermediateInventory',
     component: () => import('@/views/Pages/RawMaterialInventory.vue'),

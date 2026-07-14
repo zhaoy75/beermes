@@ -644,6 +644,53 @@ begin
     end if;
   end loop;
 
+  if exists (
+    select 1
+    from mes.batch_material_actual actual_row
+    join public.inv_movement_lines movement_line
+      on movement_line.tenant_id = actual_row.tenant_id
+     and movement_line.meta ->> 'batch_material_actual_id' = actual_row.id::text
+    join public.inv_movements movement
+      on movement.tenant_id = movement_line.tenant_id
+     and movement.id = movement_line.movement_id
+     and movement.status = 'posted'
+     and movement.doc_type = 'production_issue'
+    where actual_row.tenant_id = v_tenant
+      and actual_row.batch_step_id = p_batch_step_id
+      and not exists (
+        select 1
+        from batch_step_material_actual_input input_row
+        where input_row.id = actual_row.id
+      )
+  ) then
+    raise exception 'BSSMA032: posted material actual rows cannot be deleted';
+  end if;
+
+  if exists (
+    select 1
+    from mes.batch_material_actual actual_row
+    join batch_step_material_actual_input input_row on input_row.id = actual_row.id
+    join public.inv_movement_lines movement_line
+      on movement_line.tenant_id = actual_row.tenant_id
+     and movement_line.meta ->> 'batch_material_actual_id' = actual_row.id::text
+    join public.inv_movements movement
+      on movement.tenant_id = movement_line.tenant_id
+     and movement.id = movement_line.movement_id
+     and movement.status = 'posted'
+     and movement.doc_type = 'production_issue'
+    where actual_row.tenant_id = v_tenant
+      and actual_row.batch_step_id = p_batch_step_id
+      and (
+        input_row.lot_id is distinct from actual_row.lot_id
+        or input_row.actual_qty is distinct from actual_row.actual_qty
+        or input_row.uom_id is distinct from actual_row.uom_id
+        or input_row.planned_plan_id is distinct from actual_row.batch_material_plan_id
+        or (input_row.material_id is not null and input_row.material_id is distinct from actual_row.material_id)
+      )
+  ) then
+    raise exception 'BSSMA033: posted material actual inventory fields and plan link are immutable';
+  end if;
+
   delete from mes.batch_material_actual actual_row
   where actual_row.tenant_id = v_tenant
     and actual_row.batch_step_id = p_batch_step_id
@@ -657,13 +704,21 @@ begin
   update mes.batch_material_actual actual_row
      set material_id = coalesce(input_row.material_id, lot_row.material_id),
          lot_id = input_row.lot_id,
+         batch_material_plan_id = input_row.planned_plan_id,
+         unplanned_reason = case
+           when input_row.planned_plan_id is null
+             then coalesce(input_row.note, 'Unplanned material consumption recorded by batch step')
+           else null
+         end,
          actual_qty = input_row.actual_qty,
          uom_id = input_row.uom_id,
          consumed_at = input_row.consumed_at,
          snapshot_json = jsonb_strip_nulls(input_row.snapshot_json || jsonb_build_object(
            'source_site_id', v_source_site_id,
            'source_equipment_id', input_row.source_equipment_id,
-           'allocation_id', input_row.allocation_id
+           'allocation_id', input_row.allocation_id,
+           'plan_id', input_row.planned_plan_id,
+           'consumption_class', case when input_row.planned_plan_id is null then 'unplanned' else 'planned' end
          )),
          note = input_row.note
     from batch_step_material_actual_input input_row
@@ -680,6 +735,8 @@ begin
     batch_step_id,
     material_id,
     lot_id,
+    batch_material_plan_id,
+    unplanned_reason,
     actual_qty,
     uom_id,
     consumed_at,
@@ -693,13 +750,21 @@ begin
     p_batch_step_id,
     coalesce(input_row.material_id, lot_row.material_id),
     input_row.lot_id,
+    input_row.planned_plan_id,
+    case
+      when input_row.planned_plan_id is null
+        then coalesce(input_row.note, 'Unplanned material consumption recorded by batch step')
+      else null
+    end,
     input_row.actual_qty,
     input_row.uom_id,
     input_row.consumed_at,
     jsonb_strip_nulls(input_row.snapshot_json || jsonb_build_object(
       'source_site_id', v_source_site_id,
       'source_equipment_id', input_row.source_equipment_id,
-      'allocation_id', input_row.allocation_id
+      'allocation_id', input_row.allocation_id,
+      'plan_id', input_row.planned_plan_id,
+      'consumption_class', case when input_row.planned_plan_id is null then 'unplanned' else 'planned' end
     )),
     input_row.note,
     v_actor_user_id
@@ -731,4 +796,4 @@ end;
 $$;
 revoke execute on function public.batch_step_save_material_actuals(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_material_actuals(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":12}';
+comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":14}';

@@ -1,5 +1,316 @@
 # Current Task
 
+## Active Bug Fix: Material Planning Purchase-Order Draft Creation
+
+### Goal
+- Allow a planner to open an editable purchase-order draft from a safe, positive estimating-inventory suggestion even when optional replenishment-policy defaults are incomplete.
+- Explain missing planning defaults in the purchase-order editor instead of silently disabling the draft action.
+
+### Scope
+- Keep draft creation disabled when projection completeness makes suggestions unsafe or when the suggested base quantity is not positive.
+- Stop requiring supplier, purchase UOM, conversion factor, and currency defaults merely to open a draft.
+- When purchase-UOM defaults are incomplete, prefill the line in the material base UOM with conversion factor `1`; default missing currency to `JPY`.
+- Leave a missing supplier blank so the user must select it before the existing save validation can succeed.
+- Show a warning in the purchase-order editor when one or more planning defaults need review.
+- Align the estimating-inventory grand design and the Material Planning and Purchase Orders UI documentation with this workflow.
+
+### Non-Goals
+- Do not create, submit, confirm, or receive a purchase order automatically.
+- Do not bypass projection completeness safeguards or create a draft from a zero/negative suggestion.
+- Do not change database tables, RPC signatures, suggestion calculations, purchase-order authorization, or save-time validation.
+- Do not infer or persist a replenishment policy from draft-form fallback values.
+
+### Affected Files
+- `specs/current-task.md`
+- `specs/estimating-inventory-grand-design.md`
+- `beeradmin_tail/src/views/Pages/MaterialPlanning.vue`
+- `beeradmin_tail/src/views/Pages/PurchaseOrders.vue`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
+- `docs/UI/material-planning.md`
+- `docs/UI/purchase-orders.md`
+
+### Data Model / API Changes
+- No database or RPC changes.
+- Add one route-query flag indicating that planning defaults were incomplete; it is UI-only and is consumed when the draft editor opens.
+- Draft prefill continues to use the existing purchase-order form and server command. Save-time supplier, UOM, factor, quantity, and currency validation remains authoritative.
+
+### Validation Plan
+- Add focused frontend tests if an existing page-test harness covers these views; otherwise validate through lint, type-check, production build, and browser interaction where the local app/session permits.
+- Verify a positive suggestion with complete defaults keeps its purchase-UOM prefill.
+- Verify a positive suggestion with incomplete defaults opens a draft using base UOM/factor `1`, missing supplier remains blank, and the review warning is visible.
+- Verify incomplete projection data and non-positive suggestions still disable draft creation.
+- Run locale JSON parsing and scoped `git diff --check`.
+
+### Final Decisions
+- Draft creation is gated only by globally safe suggestions, a positive base-UOM suggestion, and the material base UOM. Supplier and optional purchasing defaults are no longer prerequisites for opening the editor.
+- A complete server-provided purchase conversion keeps its purchase UOM, converted suggested quantity, and factor. An incomplete conversion falls back as a unit to base UOM, base suggested quantity, and factor `1`, so the saved line remains dimensionally valid.
+- Missing supplier remains blank and existing required-field validation prevents save until the user chooses one. Missing currency uses the existing `JPY` form default.
+- A route-only `planning_defaults_missing` flag opens an amber review warning. It does not alter the database payload or persist policy fallback values.
+- Projection data issues and non-positive suggestions remain blocked; this fix does not weaken estimation-integrity safeguards.
+
+### Validation Results
+- Focused ESLint for `MaterialPlanning.vue` and `PurchaseOrders.vue`: passed with zero warnings.
+- Vue/TypeScript type-check: passed.
+- Local-test production build: passed; only the existing large-chunk advisory remains.
+- English and Japanese locale JSON parsing: passed.
+- The frontend package has no unit-test script. Its existing E2E suite was not substituted for focused browser validation.
+- Browser validation could not run because the browser runtime reported no available browser backend; the local Vite app was listening on port 5173.
+- Scoped `git diff --check` and trailing-whitespace scan: passed.
+
+## Active Remediation Task: Estimating Inventory Integrity Review Findings
+
+### Goal
+- Correct every confirmed database, workflow, UI, documentation, and test finding from the final estimating-inventory implementation review.
+- Prevent incorrect purchase quantities, duplicate retry effects, unsafe receipt reversals, false remaining-demand reductions, and inventory/order divergence.
+
+### Scope
+- Restrict PO receipt reversal to complete PO-linked receipt movements and block reversal while affected lots have effective equipment allocations.
+- Make purchase-UOM conversion server-authoritative, convert base-UOM suggestions before draft creation, and preserve immutable conversion snapshots on receipt lines.
+- Count only inventory-effective posted actual consumption, protect actual-linked plan identity/UOM changes, and perform conservative legacy actual-to-plan backfill with a migration report.
+- Enforce inventory-counting demand/destination sites, preserve tenant-wide fallback-policy scope, include policy-only zero-stock candidates, and correct shortage/delivery-date semantics.
+- Keep request keys stable for a form submission across retries, parse receipt datetimes as JST, enforce JPY integer/truncation behavior, and correct multi-line cancellation status derivation.
+- Add Material Planning pagination, role-aware mutation actions, explicit lifecycle confirmations, and the documented retry behavior required for first-release safety.
+- Align the grand design and operational documentation with the binding site-specific/archive policies and implemented contracts.
+- Add regression coverage for every corrected database behavior.
+
+### Non-Goals
+- Do not add procurement tables beyond the approved three `mes.proc_*` tables.
+- Do not add composite tenant foreign keys, automated ordering, notifications, material substitution, ATP/CTP, or cached/materialized projections.
+- Do not redesign the existing batch status enum, raw-material ledger, or equipment-allocation lifecycle.
+- Do not add historical estimating-inventory opening balances.
+
+### Affected Files
+- `specs/current-task.md`
+- `specs/estimating-inventory-grand-design.md`
+- `DB/ddl/zz_estimating_inventory.sql`
+- `DB/function/116_public.estimating_inventory.sql`
+- `DB/function/117_public.procurement_commands.sql`
+- `DB/function/98_public.batch_step_save_material_actuals.sql`
+- `DB/test/estimating_inventory_contract.sql`
+- `beeradmin_tail/src/views/Pages/MaterialPlanning.vue`
+- `beeradmin_tail/src/views/Pages/PurchaseOrders.vue`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
+- `docs/db/estimating-inventory.md`
+- `docs/UI/material-planning.md`
+- `docs/UI/purchase-orders.md`
+
+### Data Model / API Changes
+- Keep the existing three procurement tables and additive inventory/plan linkage columns; strengthen migration logic and command validation without adding a fourth business table.
+- Extend projection rows with the effective policy scope/site and calculate policy-only material/site candidates.
+- Treat `suggested_order_qty` as base-UOM quantity and convert it to purchase UOM using the validated snapshot before saving a draft line.
+- Derive inventory-effective plan consumption from posted movement lines linked through `batch_material_actual_id`; saved material-actual rows alone do not reduce demand.
+- Require PO reversal candidates to contain only PO-linked lines from one order receipt and reject effective allocation/downstream-use conflicts.
+- Keep command signatures stable; frontend request-key lifecycle and JST serialization change without an RPC signature change.
+
+### Validation Plan
+- Apply the estimating migration/functions twice and run the rollback-only estimating-inventory SQL contract when local PostgreSQL is available.
+- Add cases for non-PO reversal rejection, active-allocation reversal rejection, validated UOM factors, inventory-counting sites, posted-only consumption, linked-plan mutation rejection, legacy backfill, stable policy scope, multiple partial receipts, and mixed-line cancellation.
+- Run focused no-fix ESLint, full Vue type-check, and local-test production build.
+- Run scoped and repository `git diff --check`, stored-function version checks, and SQL deployment dry-run where available.
+
+### Final Remediation Decisions
+- Remaining demand is reduced only by posted `production_issue` movement lines linked to a durable material actual/plan; draft actual rows are planning inputs only.
+- Actual-linked plan step/material/UOM identity is immutable, and posted actual inventory fields cannot be deleted or rewritten through the actual-save command.
+- Purchase and policy conversion factors must match the visible UOM-master ratio. Projection supplies a purchase-UOM suggestion separately from its base-UOM quantity, and receipt lines retain the accepted conversion snapshot.
+- Demand, policy, PO destination, and receipt destination sites must be active inventory-counting sites. Supplier sites may remain non-inventory external sites.
+- Receipt reversal is limited to one complete PO-linked receipt and rejects mixed/non-PO lines, downstream lot use, effective allocations, and insufficient exact balances.
+- The planning API supplies pre-shortage delivery, order-by date, and expedite status. The UI preserves fallback-policy scope and uses server pagination.
+- Retry-sensitive forms retain request keys for unchanged payloads across failures/timeouts. Receipt local time is interpreted as JST and sent as an ISO instant.
+- Tenant members may maintain draft orders; tenant/app admins alone see submit, confirm, cancel, and receive actions. Lifecycle and receipt actions require confirmation.
+- JPY values are truncated toward zero before persistence/display. Cancelling a multi-line order preserves `received` status on fully received lines.
+- Batch-specific shortage preview/acknowledgement remains deferred; committed batch deletion/modification still changes the next derived projection read atomically.
+
+### Remediation Validation Results
+- Locale JSON parse: passed.
+- Focused ESLint for `MaterialPlanning.vue` and `PurchaseOrders.vue`: passed with zero warnings.
+- Vue type-check: passed.
+- Local-test production build: passed; only the existing large-chunk advisory remains.
+- Scoped whitespace/diff checks: passed. Repository-wide `git diff --check` is blocked only by pre-existing trailing whitespace in `todo.txt:1457`, outside this task.
+- Repository-wide no-fix ESLint was run and reports 77 pre-existing errors in unrelated template/demo files; neither changed planning page is among them.
+- SQL contract execution/double-deploy dry-run is pending because no PostgreSQL server responds on local ports 54322 or 5432. The rollback-only contract and stored-function version assertions were updated for execution in the normal database test environment.
+
+### Final Remediation Decisions
+- The projection subtracts only posted `production_issue` quantities durably linked to a material actual; draft actual rows never change estimated demand.
+- Actual-linked plan step/material/UOM identity is immutable. Posted actual rows cannot be deleted or have inventory identity/quantity/plan linkage rewritten, and planned quantity cannot fall below posted linked consumption.
+- Legacy actual migration validates unambiguous snapshot/movement plan identities, validates the new foreign key, explicitly classifies remaining rows as unplanned, and reports linked/backfilled/unresolved counts. The migration is replay-safe.
+- Base-UOM suggestion and purchase-UOM suggestion are separate API fields. Policy/order conversion factors are derived from and revalidated against the compatible UOM master; receipt metadata preserves the immutable snapshot.
+- Demand, policy, projection, PO destination, and receipt sites must be active inventory-counting sites. Supplier sites remain the existing external supplier-type sites.
+- Suggested receipt occurs before same-day demand where possible. The projection returns delivery/order-by dates plus an expedite flag derived from lead time.
+- Receipt reversal accepts only a complete, single-order PO receipt matching its header metadata. It locks lots and rejects downstream use, effective allocations, or insufficient inventory/lot quantity before posting an exact `adjustment` compensation.
+- Purchase request keys remain stable for unchanged retries and rotate only after success/reset or payload change. JST receipt input is serialized to an offset-bearing ISO instant.
+- Tenant members may save drafts; tenant-admin/system-admin users alone see submit, confirm, cancel, and receive actions. Lifecycle and receipt actions require confirmation.
+- Tenant-wide fallback-policy edits keep `site_id = null`; Material Planning is server-paginated at 50 rows; JPY price fractions are truncated rather than rounded.
+- Batch-specific shortage impact preview/acknowledgement is explicitly deferred and no longer described as delivered phase-1 UI.
+
+### Final Validation
+- `DB/test/estimating_inventory_contract.sql`: passed against local Supabase, including two consecutive migration applications inside one rollback transaction.
+- `DB/test/equipment_material_unified_management_contract.sql`: passed; optional disposal runtime fixture was unavailable and reported as skipped by the contract.
+- `DB/test/phase2_release_blockers_contract.sql`: passed.
+- `DB/test/tenant_user_operational_authorization_contract.sql`: passed.
+- `npx eslint src/views/Pages/MaterialPlanning.vue src/views/Pages/PurchaseOrders.vue --max-warnings=0`: passed.
+- `npm run type-check`: passed.
+- `npm run build:localtest`: passed with the existing large-chunk advisory only.
+- Scoped `git diff --check` for all remediation files: passed.
+- Repository-wide `git diff --check`: only the pre-existing trailing whitespace in `todo.txt:1457` remains outside this task.
+
+## Active Implementation Task: Estimating Inventory and Procurement
+
+## Goal
+- Implement the approved estimating-inventory design as a derived, dated material/site projection backed by physical inventory, batch material plans, and conservative expected purchase receipts.
+- Make batch-plan changes, cancellation, and deletion immediately visible to the next projection read while preserving history and enforcing optimistic concurrency.
+- Provide usable planning and purchase-order screens for the first operational release.
+
+## Scope
+- Add the three approved `mes.proc_*` procurement tables, procurement enums, row-version triggers, read-only authenticated RLS, and receipt/reversal linkage on existing inventory movement tables.
+- Add `public.mes_batches.row_version`, typed/lifecycle/version fields on `mes.batch_material_plan`, and durable planned/unplanned linkage on `mes.batch_material_actual`.
+- Add server-side projection summary/timeline RPCs, batch-plan save, replenishment-policy save, purchase-order save/transition, and PO-aware receipt preview/post/reverse commands.
+- Add version-aware batch delete/cancellation wrappers and migrate the Batch List delete flow to them.
+- Add Material Planning and Purchase Orders pages with responsive tables/cards, timeline/details, filters, status text, loading/error/empty states, and explicit command confirmation.
+- Document the deployed schema, formulas, commands, workflows, permissions, limitations, and UI behavior.
+
+## Non-Goals
+- Do not add automatic ordering, notifications, material substitution, lot allocation optimization, or a cached/materialized projection.
+- Do not change the existing batch status enum or legacy public batch-delete signatures.
+- Do not add composite tenant foreign keys in this release.
+- Do not support historical `as_of_date`; phase 1 accepts only the current JST business date.
+- Do not count submitted purchase orders in the conservative projection; the optimistic scenario remains deferred.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/estimating-inventory-grand-design.md`
+- `DB/ddl/zz_estimating_inventory.sql`
+- `DB/function/116_public.estimating_inventory.sql`
+- `DB/function/117_public.procurement_commands.sql`
+- `DB/function/98_public.batch_step_save_material_actuals.sql`
+- `DB/test/estimating_inventory_contract.sql`
+- `DB/test/phase2_release_blockers_contract.sql`
+- `DB/test/equipment_material_unified_management_contract.sql`
+- `DB/test/tenant_user_operational_authorization_contract.sql`
+- `beeradmin_tail/src/router/tenant-routes.ts`
+- `beeradmin_tail/src/components/layout/AppSidebar.vue`
+- `beeradmin_tail/src/views/Pages/BatchList.vue`
+- `beeradmin_tail/src/views/Pages/MaterialPlanning.vue`
+- `beeradmin_tail/src/views/Pages/PurchaseOrders.vue`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
+- `docs/db/estimating-inventory.md`
+- `docs/db/function/public.batch_step_save_material_actuals.md`
+- `docs/UI/material-planning.md`
+- `docs/UI/purchase-orders.md`
+
+## Data Model / API Changes
+- Introduce exactly `mes.proc_material_replenishment_policy`, `mes.proc_purchase_order`, and `mes.proc_purchase_order_line`; supplier identity continues to use active supplier-type `public.mst_sites` rows.
+- Add trigger-maintained positive row versions to batches, material plans, replenishment policies, order headers, and order lines.
+- Add typed material/site/date and soft-retirement fields to material plans. Compatibility triggers resolve typed fields for existing recipe-release writers; new plan commands require typed input.
+- Add `batch_material_plan_id` plus an enforced planned/unplanned XOR classification to material actuals.
+- Add `purchase_order_line_id` to movement lines and a unique `reversal_of_movement_id` to movement headers.
+- Expose JSON RPCs for projection summary/timeline, policy save, batch-plan save, order save/transition, receipt preview/post/reverse, and version-aware batch deletion/cancellation.
+- Projection quantities are returned as JSON strings in each material's base UOM. Same-day demand sorts before incoming supply.
+
+## Implementation Decisions
+- Ordinary archive/cancellation removes remaining demand because archived batches and batches with `meta.batch_cancellation` are ineligible; a no-history physical delete removes plans through the existing cascade.
+- Plan demand date uses `batch_material_plan.planned_use_at`, with a compatibility fallback to batch planned start/end only while legacy rows are repaired.
+- Site-specific replenishment policy overrides a tenant-wide material fallback.
+- On-hand includes positive/negative `inv_inventory.qty` at inventory-counted sites; quarantine/expiry/equipment-allocation availability refinements remain deferred and are surfaced as limitations.
+- Planner/admin authorization uses tenant membership for plan/policy/order draft writes; order submit/confirm/cancel and receiving require tenant admin in this release.
+- Confirmed and partially received open quantities are the only expected incoming supply counted by the default projection.
+
+## Validation Plan
+- Apply the migration and function files to the local PostgreSQL container and rerun them to verify idempotency.
+- Run `DB/test/estimating_inventory_contract.sql` plus batch deletion, raw-material, tenant-authorization, and release-blocker contracts affected by the migration.
+- Run focused frontend lint, full frontend type-check, production build, SQL deploy dry-run, stored-function version-comment checks, and `git diff --check`.
+- Manually reconcile representative on-hand, demand, incoming, partial receipt, cancellation, reversal, batch edit, and batch deletion scenarios through SQL contract assertions.
+
+## Final Decisions
+- Estimating inventory is derived on every read; no mutable estimated-balance table or column was introduced. The implemented formula is current on-hand minus remaining eligible batch-plan demand plus confirmed open purchase supply, at material/site/base-UOM grain.
+- Batch and plan triggers advance row versions for every writer. The new batch-plan command checks the batch and every edited plan version in one transaction; omission deletes unreferenced plans and retires history-bearing plans. Version-aware batch delete/cancel wrappers make projection removal atomic with the lifecycle change.
+- Material actuals now retain their matched plan ID. Actuals without a match must persist a non-empty unplanned reason, preventing later edits from silently reassigning consumption.
+- Procurement uses exactly the three approved `mes.proc_*` tables. Supplier sites and existing audit/idempotency infrastructure are reused; composite tenant foreign keys remain intentionally deferred.
+- The canonical purchase open quantity is ordered minus effective received minus cancelled. Receipt reversal uses one typed compensating movement and never deletes posted ledger history; reconciliation errors are rejected without clamping.
+- The planning summary and site-specific timeline use identical base-UOM conversion and same-day demand-before-supply ordering. The timeline requires a site in phase 1 so separate-site shortages cannot be hidden by an accidental aggregate.
+- Material Planning and Purchase Orders are available from tenant navigation. Draft creation never auto-submits; submit/confirm/cancel/receive remain explicit commands with server-side authorization and row-version checks.
+
+## Validation Results
+- Applied `zz_estimating_inventory.sql` twice to local PostgreSQL and recompiled functions 98, 116, and 117 successfully; additive DDL remained idempotent.
+- `DB/test/estimating_inventory_contract.sql`: passed and rolled back. It covers schema/RLS/version contracts, current-JST date enforcement, exact batch-plan create/edit/delete effects, converted plan/actual summary-to-timeline reconciliation, PO save/submit/confirm, partial receipt, exact reversal, and cancellation.
+- Phase 2 release blockers and tenant operational authorization contracts passed and rolled back. Both equipment-material contracts passed static coverage and retained their existing runtime-fixture skips where reported.
+- Focused ESLint for every changed frontend source file passed. Full Vue/TypeScript type-check and the production build passed; the build retains the existing large-chunk advisory.
+- The frontend package has no unit-test script. The full repository ESLint scan still reports 77 pre-existing errors in unrelated legacy/demo files; no unrelated lint refactor was included.
+- SQL safety patterns and function version comments are covered by the deploy guard and rollback contracts. A normal deploy dry-run cannot list the new SQL files until they are tracked by Git, but the files were applied directly in deployment order and rerun successfully.
+- `git diff --check` is clean for the implementation files. The repository-wide check still reports the pre-existing trailing space in the user-owned `todo.txt`, which was left untouched.
+
+## Completed Design Task: Estimating Inventory Grand Design
+
+## Goal
+- Define a durable, dated raw-material inventory projection that combines physical on-hand stock, remaining batch demand, and expected purchase receipts.
+- Ensure batch creation, material-plan modification, rescheduling, cancellation, archive, and physical deletion are reflected immediately without stale estimated balances.
+
+## Scope
+- Define current/on-hand, committed demand, forecast demand, expected incoming, projected available, safety stock, shortage quantity, and first-shortage-date semantics.
+- Reuse movement-led inventory and `mes.batch_material_plan`; do not create a second editable inventory balance.
+- Define purchase-order, supplier-material, and replenishment-policy records needed for expected receipts and suggested ordering.
+- Define server-side summary and timeline read models, authoritative batch mutation boundaries, concurrency behavior, UI workflows, and validation coverage.
+- Integrate with the existing safe physical-delete and controlled cancellation designs.
+- Define concrete PostgreSQL schemas, columns, constraints, indexes, status transitions, RPC request/response contracts, permissions, and transaction boundaries.
+- Define concrete planner, purchaser, receiver, and batch-editor workflows plus page-level UI/UX behavior.
+- Resolve review findings for durable plan-to-actual linkage, allocation-safe batch/plan deletion, conservative unresolved-demand migration, and receipt/reversal accounting.
+- Resolve the second review findings for additive version-aware batch deletion/cancellation APIs, automatic plan-version increments, explicit projection-completeness output, and exact receipt-reversal arithmetic.
+- Resolve the integrity review finding for enforceable plan-retirement/planned-actual constraints; composite tenant relational enforcement is deferred by product decision.
+- Keep procurement lean with exactly three new business tables by reusing `public.mst_sites` for suppliers and existing audit infrastructure.
+- Resolve final-review findings for procurement row-version advancement, cancelled line quantities, terminal partial-order closure, and safe Phase 1 `as_of_date` semantics.
+- Resolve the final integrity findings for canonical open-quantity arithmetic, paired purchasing defaults, concrete procurement RLS, supplier-site eligibility, and destination-scoped receipt posting.
+
+## Non-Goals
+- Do not implement database, RPC, frontend, notification, or purchasing changes in this task.
+- Do not redesign physical lot/movement accounting or existing batch execution.
+- Do not create automatic supplier orders without explicit user confirmation.
+- Do not promise lot-level allocation or ATP/CTP optimization in the first release.
+
+## Affected Files
+- `specs/current-task.md`
+- `specs/estimating-inventory-grand-design.md`
+
+## Data Model / API Changes
+- Design-only proposal for purchase orders, purchase-order lines, supplier-material settings, and material/site replenishment policies.
+- Design-only proposal for additive estimating-inventory summary/timeline RPCs and transactional batch material-plan mutation commands.
+- Estimated inventory remains derived at read time from authoritative source rows; no persisted mutable estimated-quantity column is introduced.
+- The design keeps procurement in the existing `mes` schema with `proc_`-prefixed tables/enums, typed relational linkage for material plans and receipts, additive command/read RPCs, and row-version/idempotency requirements.
+- `public.mes_batches` gains an automatically maintained positive `row_version`; batch reads return it and all estimating-inventory-sensitive commands require the caller's expected version.
+- Additive `*_v2` batch delete/cancellation wrappers preserve current production signatures while requiring batch row versions.
+- `mes.batch_material_plan.row_version` advances through a database trigger on every update.
+- Purchase receipt reversals gain durable original/reversal movement linkage and use a signed ledger-effective received-quantity formula.
+- New relationships use normal ID foreign keys plus server-side tenant validation and existing RLS; composite tenant keys/FKs are outside the current scope.
+- New tables are limited to `mes.proc_purchase_order`, `mes.proc_purchase_order_line`, and `mes.proc_material_replenishment_policy`; no separate supplier, supplier-material, command-audit, or PostgreSQL schema is introduced.
+- All three procurement tables use automatic row-version triggers; order lines store cancelled quantity/audit fields; order headers store durable closure fields.
+- Procurement tables use explicit tenant-select RLS and RPC-only writes; supplier eligibility uses the `SUPPLIER` site-type registry key; receipt commands accept only one destination site per posted movement.
+
+## Validation Plan
+- Review the proposal against raw-material inventory, MES execution, batch deletion/cancellation, quantity/UOM, date/time, and stored-function-versioning contracts.
+- Verify every demand-changing batch event has an explicit projection consequence.
+- Verify sample timelines for create, edit, reschedule, cancel/delete, partial receipt, late receipt, UOM conversion, and concurrent edits.
+- Run Markdown/reference checks and `git diff --check` for this documentation-only task.
+
+## Final Decisions
+- See `specs/estimating-inventory-grand-design.md` for the approved design baseline; its release-one policy decisions are resolved.
+- This completed design stage was documentation-only when approved. Its implementation and validation status are recorded in the active task above.
+- Existing batch status values are complete and must not be changed for estimating inventory; projection maps the deployed `planned`, `ready`, `in_progress`, `hold`, and `finished` values and uses existing cancellation/archive metadata separately.
+- Material actuals gain a durable plan FK, with staged backfill, server-side tenant validation, and an explicit unplanned-consumption exception.
+- Any equipment-material allocation makes a batch history-bearing; active allocations block cancellation/plan retirement, while terminal references preserve audit through soft retirement.
+- Unresolved committed demand makes projection incomplete and suppresses safe status and ordering suggestions until repaired.
+- Procurement receipts extend the existing `purchase` movement workflow with durable PO-line linkage, idempotent posting, and compensating reversal rather than deleting posted receipts.
+- Batch optimistic concurrency uses `public.mes_batches.row_version`, incremented by a database trigger on every update so legacy and new backend writers cannot bypass version advancement.
+- Existing batch delete/cancellation functions remain compatible; version-aware behavior is introduced through new version-1 wrapper RPCs and clients migrate explicitly.
+- Projection responses expose completeness and unresolved-demand counts at envelope level; incomplete committed demand disables safe severity and suggestions.
+- Active/retired plan state and planned/unplanned actual classification are enforced with staged PostgreSQL check constraints, not documentation-only rules.
+- Composite tenant-safe relational constraints are deferred. Command RPCs must still derive the tenant server-side and validate ownership before writes; existing RLS remains enabled.
+- Suppliers reuse supplier-type `public.mst_sites` rows. Supplier-specific purchasing defaults live in the material/site replenishment policy and are snapshotted onto purchase-order lines.
+- Phase 1 projections accept only the current JST business date as `as_of_date`; historical as-of projection is deferred until movement-derived opening balances are specified.
+- Partially received orders with cancelled remainder become durably closed through `closed_at`/`closed_by`, while retaining `partially_received` as their receipt status.
+- The only open-quantity formula is ordered minus effective received minus cancelled, without clamping reconciliation errors.
+- Replenishment purchase-UOM/conversion and price/currency defaults are stored as complete pairs or both null.
+
 ## Active Implementation Task: Recipe and Batch Creation/Edit Site UX
 
 ## Goal
@@ -3556,4 +3867,77 @@
 - Run stored-function version checks, `git diff --check`, and inspect the scoped diff.
 
 ### Final Decisions
-- Pending implementation and validation.
+- Existing material-actual snapshot `source_site_id` is restored before fallback resolution and locks the selector while sourced rows remain. Each picker selection stores its site on the row and every save preserves the row/common site.
+- Equipment disposal accepts no more than six fractional digits and uses the validated canonical quantity unchanged for hash, preview, movement line, lot edge, lot mirror, and projection rebuild.
+- Equipment-disposal movement lines deliberately keep `batch_id = null` so current tax-report selection excludes them; `meta.source_batch_id` retains operational lineage without changing tax functions.
+- Material-actual draft save is now allocation-aware. Exact equipment rows aggregate by position/allocation and call the shared decrease assertion; legacy equipment rows without a lot validate aggregate unreserved availability across matching locked positions.
+- Source candidates accept exact or multiplicatively compatible UOMs only. `suggested_qty` converts planned quantity into the exact source-position UOM, and selecting a different UOM replaces the old plan-unit default.
+- Transfer/disposal source lookup uses 200-row server pages plus keyword search. Stock-row navigation performs an exact lot/site/equipment/UOM lookup independently of the current page.
+- The canonical `EquipmentMaterialManagement` page owns the common layout, breadcrumb, header, refresh, and tabs. Cached embedded stock/operations children preserve filters and forms while route-query watchers refresh deep-link/history context.
+- Existing tracked functions advance to `batch_step_save_material_actuals` version 12 and `equipment_material_inventory_get` version 2. The new, not-yet-released disposal/source functions correctly remain at initial version 1.
+
+### Validation Results
+- `DB/test/equipment_material_unified_management_contract.sql`: passed and rolled back after function/version/grant/static assertions; its optional disposal fixture scenario was skipped because no suitable equipment-held stock fixture exists locally.
+- `DB/test/equipment_material_contract.sql`: passed and rolled back; its optional equipment-material fixture scenario was skipped for the same reason.
+- `DB/test/phase2_release_blockers_contract.sql`: passed and rolled back.
+- `DB/test/tenant_user_operational_authorization_contract.sql`: passed and rolled back.
+- Frontend `npm run type-check`: passed.
+- Focused ESLint on the four changed Vue pages with `--max-warnings=0`: passed.
+- `npm run build:localtest`: passed; only the existing large-chunk advisory remains.
+- Japanese and English locale JSON parse: passed.
+- SQL deployment script syntax/dry-run and `git diff --check`: passed.
+- Repository-wide `npx eslint . --no-fix` still reports the same 77 pre-existing errors in unrelated legacy/demo files. No frontend unit-test script is defined; behavior is covered by SQL contracts and frontend static/build checks.
+
+## Active Implementation: Create Raw Material From Inventory Registration
+
+### Goal
+- Let an operator create a new raw-material master while registering its initial inventory, instead of limiting `原材料在庫登録` to materials that already exist.
+
+### Scope
+- Update this spec and the raw-material inventory edit-page spec before changing source code.
+- Replace the create-mode material dropdown with the shared material picker.
+- Restrict the picker to the `RAW_MATERIAL` type tree and keep the currently selected material type as its initial context.
+- Allow lightweight material-master creation in the picker with material code, name, base UOM, lot-managed flag, and batch-managed flag.
+- After selection or creation, copy material type and base UOM into the inventory form and continue to use `public.raw_material_inventory_create(jsonb)` for the initial lot and opening movement.
+- Keep edit and move modes read-only for material identity.
+- Keep the intermediate-inventory create flow selection-only in this slice; lightweight raw-material creation is enabled only on `原材料在庫登録`.
+
+### Non-Goals
+- Do not add or change database tables, columns, RPC signatures, RLS policies, or stored functions.
+- Do not duplicate full material-master maintenance or material-type creation inside the inventory page.
+- Do not combine material-master insertion and inventory posting into one transaction; creating a material is an independently valid master-data action even if the operator later cancels inventory registration.
+- Do not change existing lot, movement, projection, quantity, site, or type-driven lot-attribute rules.
+
+### Affected Files
+- `specs/current-task.md`
+- `specs/raw-material-inventory-edit-page.md`
+- `beeradmin_tail/src/views/Pages/RawMaterialInventoryEdit.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+### Data Model / API Changes
+- No database or RPC change.
+- The page reuses `MaterialPickerDialog` and its existing direct tenant-scoped `mes.mst_material` insert.
+- The picker returns `material_id`, `material_type_id`, and `base_uom_id`; the existing inventory create payload remains `{ material_id, site_id, qty, uom_id, ...attributes }`.
+
+### Validation Plan
+- Run focused ESLint for `RawMaterialInventoryEdit.vue`.
+- Run `npm run type-check` in `beeradmin_tail`.
+- Run `npm run build:localtest` in `beeradmin_tail`.
+- Parse Japanese and English locale JSON.
+- Run the available frontend test command or report that no unit-test script exists.
+- Run `git diff --check` for the touched files and inspect the scoped diff.
+
+### Final Decisions
+- `原材料在庫登録` now opens the shared material picker instead of using a fixed existing-material dropdown.
+- The picker is rooted at `RAW_MATERIAL`, restricted to that type subtree, and starts from the type already selected on the inventory form.
+- Raw-material create mode enables the picker's existing lightweight material creation; intermediate-inventory create mode uses the same picker but remains selection-only.
+- Selecting or creating a material updates the form's material ID, material type, and base UOM, then reloads the existing type-driven lot attributes.
+- Inventory save remains on `public.raw_material_inventory_create(jsonb)` with no database or RPC change. A created material remains valid master data if inventory registration is cancelled.
+- Validation results:
+  - `npx eslint src/views/Pages/RawMaterialInventoryEdit.vue --max-warnings=0`: passed.
+  - `npm run type-check`: passed.
+  - `npm run build:localtest`: passed; only the existing large-chunk advisory remains.
+  - Japanese and English locale JSON parse: passed.
+  - `npm run test`: unavailable because `beeradmin_tail/package.json` has no `test` script.
+  - Repository-wide `npx eslint . --no-fix`: still reports 77 pre-existing errors outside the changed files; focused lint for the changed page passes.

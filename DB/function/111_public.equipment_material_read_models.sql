@@ -6,8 +6,10 @@ set search_path = public, mes, pg_temp
 as $$
 declare
   v_tenant uuid;
+  v_lot_id uuid;
   v_site_id uuid;
   v_equipment_id uuid;
+  v_uom_id uuid;
   v_keyword text;
   v_allocated_only boolean;
   v_limit integer;
@@ -17,8 +19,10 @@ declare
 begin
   v_tenant := public._assert_tenant();
   p_filter := coalesce(p_filter, '{}'::jsonb);
+  v_lot_id := nullif(btrim(coalesce(p_filter ->> 'lot_id', '')), '')::uuid;
   v_site_id := nullif(btrim(coalesce(p_filter ->> 'site_id', '')), '')::uuid;
   v_equipment_id := nullif(btrim(coalesce(p_filter ->> 'equipment_id', '')), '')::uuid;
+  v_uom_id := nullif(btrim(coalesce(p_filter ->> 'uom_id', '')), '')::uuid;
   v_keyword := lower(nullif(btrim(coalesce(p_filter ->> 'keyword', '')), ''));
   v_allocated_only := coalesce((p_filter ->> 'allocated_only')::boolean, false);
   v_limit := least(greatest(coalesce((p_filter ->> 'limit')::integer, 200), 1), 500);
@@ -117,8 +121,10 @@ begin
     where inventory.tenant_id = v_tenant
       and inventory.equipment_id is not null
       and inventory.qty > 0
+      and (v_lot_id is null or inventory.lot_id = v_lot_id)
       and (v_site_id is null or inventory.site_id = v_site_id)
       and (v_equipment_id is null or inventory.equipment_id = v_equipment_id)
+      and (v_uom_id is null or inventory.uom_id = v_uom_id)
       and (not v_allocated_only or coalesce(reserved.reserved_qty, 0) > 0)
       and (
         v_keyword is null
@@ -148,7 +154,7 @@ begin
   return jsonb_build_object('rows', v_rows, 'total', v_total, 'limit', v_limit, 'offset', v_offset);
 end;
 $$;
-comment on function public.equipment_material_inventory_get(jsonb) is '{"version":1}';
+comment on function public.equipment_material_inventory_get(jsonb) is '{"version":2}';
 
 create or replace function public.equipment_material_allocation_get(p_filter jsonb default '{}'::jsonb)
 returns jsonb

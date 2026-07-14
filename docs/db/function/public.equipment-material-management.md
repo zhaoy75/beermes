@@ -17,6 +17,7 @@ Physical quantity remains owned by posted `inv_movements` and `inv_movement_line
 - `_equipment_material_position_availability(uuid, uuid, uuid, uuid, uuid)`
 - `_assert_equipment_material_decrease(uuid, uuid, uuid, uuid, uuid, numeric, uuid, uuid, uuid, uuid)`
 - `_equipment_material_transfer_plan(uuid, jsonb, boolean)`
+- `_equipment_material_dispose_plan(uuid, jsonb, boolean)`
 
 Internal functions are not executable by browser roles.
 
@@ -30,6 +31,9 @@ Internal functions are not executable by browser roles.
 - `equipment_material_transfer_preview(jsonb) returns jsonb`
 - `equipment_material_transfer_post(jsonb) returns jsonb`
 - `equipment_material_movement_reverse(uuid, jsonb) returns jsonb`
+- `equipment_material_dispose_preview(jsonb) returns jsonb`
+- `equipment_material_dispose_post(jsonb) returns jsonb`
+- `batch_step_material_source_get(uuid, jsonb) returns jsonb`
 
 All public write RPCs are `security definer`, derive tenant and actor server-side, and require tenant-admin permission in v1.
 
@@ -91,9 +95,31 @@ New output definitions persist `storage_target_kind` as `site` or `equipment`. W
 
 Reversal preview locks and validates both the current material source and the original return tank. It blocks insufficient downstream stock, unavailable or inactive return equipment, missing tank configuration, conflicting exclusive reservations, different-lot content, unconvertible UOMs, and return-tank overflow. Repeating the same reversal request key and payload returns the original reversal result.
 
+## Disposal Contract
+
+Equipment disposal is an equipment-only decrease and accepts the exact source lot/site/equipment/UOM, quantity, JST-aware `movement_at`, a controlled `reason_code`, a required reason, and an optional note. Preview and post use the lock order `equipment -> lot -> equipment position`; post requires a current plan hash and tenant-stable request key.
+
+Disposal may use only unreserved availability. Post writes a posted `waste` movement, a source-only movement line with `allocation_effect = none`, and a `CONSUME` lot edge. In the same transaction it subtracts the quantity from locked `lot.qty` exactly once, derives status as `active` while positive or `consumed` at zero, validates non-negative quantity, and refreshes the inventory projection. Disposal classification stays in movement metadata; `disposed` is not a lot status.
+
+Disposal quantity supports at most six fractional digits. The same canonical numeric value is used for request hashing, preview, movement line, lot edge, lot update, and projection refresh. Equipment disposal intentionally leaves `inv_movement_lines.batch_id` null so this workflow does not enter the produced-beer liquor-tax report source. When the lot has a producing batch, its UUID remains available as `line.meta.source_batch_id` for operational traceability.
+
+## Batch-Step Source Candidate Contract
+
+`batch_step_material_source_get` is an authenticated tenant read model. It validates the live step, material plan, active source site, exact material/material-type compatibility, UOM compatibility, and the one-source-site-per-step invariant.
+
+It emits selectable rows rather than aggregated physical positions:
+
+- one `site_stock` candidate for a positive site-level position;
+- one `equipment_unallocated` candidate for positive equipment on-hand minus all active allocation reservations;
+- one `equipment_allocation` candidate for every active, unexpired allocation compatible with the current batch, step, and optional material plan.
+
+The source row always uses the exact inventory-position UOM. A different plan/request UOM is compatible only when both UOMs have the same dimension and base code and positive multiplicative `base_factor` values. The response includes the exact lot, material, site, equipment, UOM, optional allocation, `max_selectable_qty`, and a plan-derived `suggested_qty` converted into the source UOM. Affine or incomplete conversion definitions are rejected. The existing material-actual save and backflush RPCs remain the write authority and revalidate allocation-aware availability under lock.
+
+`equipment_material_inventory_get` accepts exact `lot_id`, `site_id`, `equipment_id`, and `uom_id` filters as well as keyword and offset/limit filters. Operation-page source selectors use these exact filters for deep links and use paged keyword search instead of assuming the first 500 positions are complete.
+
 ## Deployment
 
-`DB/test/equipment_material_contract.sql` is an explicit rollback-only contract test. Normal remote, local, and SQL-command export discovery excludes `DB/test/*`.
+`DB/test/equipment_material_contract.sql` and `DB/test/equipment_material_unified_management_contract.sql` are explicit rollback-only contract tests. Normal remote, local, and SQL-command export discovery excludes `DB/test/*`.
 
 Batch cancellation preview counts allocation records as MES history. Active allocations targeting the batch or sourced from lots produced by the batch are explicit blockers until released/cancelled; terminal allocation history forces archive behavior instead of physical deletion.
 

@@ -370,9 +370,19 @@ export const tenantRoutes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/equipment-materials',
+    name: 'EquipmentMaterialManagement',
+    component: () => import('@/views/Pages/EquipmentMaterialManagement.vue'),
+    meta: {
+      title: 'Equipment Material Management',
+      requiresAuth: true,
+      requiresDevelopmentMode: true,
+    },
+  },
+  {
     path: '/equipment-material-inventory',
     name: 'EquipmentMaterialInventory',
-    component: () => import('@/views/Pages/EquipmentMaterialInventory.vue'),
+    redirect: (to) => ({ path: '/equipment-materials', query: { ...to.query, tab: 'stock' } }),
     meta: {
       title: 'Equipment Material Inventory',
       requiresAuth: true,
@@ -382,7 +392,10 @@ export const tenantRoutes: RouteRecordRaw[] = [
   {
     path: '/equipment-material-movements',
     name: 'EquipmentMaterialMovements',
-    component: () => import('@/views/Pages/EquipmentMaterialMovements.vue'),
+    redirect: (to) => ({
+      path: '/equipment-materials',
+      query: { ...to.query, tab: to.query.tab ?? (to.query.lot ? 'register' : 'history') },
+    }),
     meta: {
       title: 'Equipment Material Movements',
       requiresAuth: true,

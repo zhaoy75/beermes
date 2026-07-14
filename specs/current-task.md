@@ -3309,3 +3309,251 @@
   - `npm run type-check` in `beeradmin_tail`: passed.
   - `npx eslint src/views/Pages/RecipeEdit.vue --max-warnings=0`: passed.
   - `git diff --check`: passed.
+
+## Active Design Task: Unified Equipment Material Management And Step Stock Selection
+
+### Goal
+- Define an implementation-ready grand design that merges equipment-held material stock and movement workflows into one operator page.
+- Define a clear 工程実行 workflow for selecting material actuals from either site inventory or equipment-held inventory.
+- Add production-safe equipment-material disposal semantics without creating a second inventory ledger.
+
+### Scope
+- Merge the current equipment-material inventory and movement user journeys under one page shell with stock, movement-history, transfer, allocation, and disposal actions.
+- Preserve existing routes through redirects or compatibility entry points.
+- Define one stock-source picker for 工程実行 that returns an exact material, lot, site/equipment position, UOM, and optional allocation.
+- Reuse the current movement ledger, inventory projection, lot identity, and equipment-material allocation model.
+- Define additive preview/post disposal commands, read-model evolution, permissions, locking, idempotency, audit, reversal/correction, and phased rollout.
+- Reconcile the new design with the existing equipment-material, process-step inventory, equipment lifecycle, date/time, quantity/UOM, and stored-function versioning rules.
+
+### Non-Goals
+- Do not implement Vue, route, locale, SQL, schema, RPC, or test changes in this design task.
+- Do not create a new physical inventory balance table or make browser code write inventory tables directly.
+- Do not replace the existing site-level produced-beer `移入出登録` workflow.
+- Do not add cross-site equipment transfer, implicit blending, or automatic lot merging.
+- Do not silently implement disposal as an equipment-to-site transfer followed by a separate site disposal.
+- Do not redesign recipe material planning or equipment reservation behavior.
+
+### Affected Files
+- `specs/current-task.md`
+- `specs/equipment-material-unified-management-grand-design.md`
+
+### Data Model / API Changes
+- Design only; no database object changes in this task.
+- The proposed first release retains `inv_movements` and `inv_movement_lines` as physical truth, `inv_inventory` as a projection, `lot` as material identity, and `mes.equipment_material_allocation` as planned quantity claims.
+- The design proposes additive `equipment_material_dispose_preview(jsonb)` and `equipment_material_dispose_post(jsonb)` RPCs.
+- The design proposes a task-specific `batch_step_material_source_get(uuid, jsonb)` read RPC while preserving existing material-actual save and backflush write contracts where feasible.
+
+### Validation Plan
+- Cross-check all proposed page actions against current equipment inventory, movement, allocation, reversal, material-actual, backflush, and output-posting APIs.
+- Verify that the design follows durable quantity/UOM and JST timestamp rules.
+- Verify that proposed stored-function changes include versioning, tenant derivation, grants, idempotency, and deterministic locking requirements.
+- Review compatibility boundaries for existing routes and site-level produced-beer movement.
+- Run `git diff --check` and documentation reference checks.
+
+### Final Decisions
+- Added `specs/equipment-material-unified-management-grand-design.md` as the implementation source for the consolidated workflow.
+- Merge the two current pages at the UI/navigation layer while retaining separate allocation, transfer, reversal, disposal, and process-consumption commands.
+- Use canonical route `/equipment-materials` with compatibility redirects from both existing equipment-material routes.
+- Name the consolidated feature `設備内材料管理` because equipment may contain raw, intermediate, work-in-progress, or finished material.
+- Preserve the existing movement ledger, inventory projection, lot identity, and equipment-material allocation ownership; no new table is proposed.
+- Add dedicated preview/post equipment-disposal RPCs using a posted `waste` movement and `CONSUME` lot edge; do not reuse lot-wide raw-material disposal or hide a two-step site-stock workflow.
+- Add one task-specific batch-step material-source read RPC and keep existing material-actual/backflush writes where feasible.
+- One actual row represents one exact lot/site/equipment/UOM source; split consumption creates multiple actual rows.
+- Preserve current tenant-admin write boundaries for equipment allocation, transfer, reversal, and disposal in the first release.
+- Keep manual site-to-equipment loading outside the first consolidated release.
+- Validation results:
+  - Current equipment inventory, allocation, movement, transfer, reversal, material-actual, and backflush contracts were cross-checked against the design.
+  - Durable quantity/UOM, JST timestamp, stored-function versioning, tenant, idempotency, locking, and compatibility requirements are represented explicitly.
+  - All referenced repository documents exist.
+  - `git diff --check`: passed.
+
+## Active Design Remediation: Unified Equipment Material High Findings
+
+### Goal
+- Resolve the implementation-blocking review findings in the unified equipment-material grand design before application or SQL implementation begins.
+
+### Scope
+- Align picker availability with the existing one-allocation-per-actual-row consumption contract.
+- Represent unallocated stock and every matching allocation as separate selectable source candidates.
+- Make `source_site_id` explicit in the material-actual payload and preserve the current one-source-site-per-step invariant.
+- Define the atomic equipment-disposal update for lot-wide `lot.qty` and canonical `lot.status`.
+- Extend the validation plan for multiple allocations, mixed allocated/unallocated consumption, source-site consistency, and lot/projection reconciliation.
+
+### Non-Goals
+- Do not implement frontend, SQL, route, locale, schema, RPC, or test code.
+- Do not enable multi-site consumption within one batch step.
+- Do not change the existing allocation consumption semantics.
+- Do not introduce a new lot status or inventory table.
+
+### Affected Files
+- `specs/current-task.md`
+- `specs/equipment-material-unified-management-grand-design.md`
+
+### Data Model / API Changes
+- Design only; no deployed API or schema changes.
+- The proposed source-read response changes from one physical-position row with one optional matching allocation to one selectable-candidate row per unallocated position or matching allocation.
+- The proposed material-actual payload explicitly includes `source_site_id` and remains restricted to one source site per step.
+- The proposed disposal post atomically decrements lot-wide `lot.qty`, keeps `status = 'active'` while positive, and sets `status = 'consumed'` only at zero.
+
+### Validation Plan
+- Cross-check the corrected picker candidate model against `_assert_equipment_material_decrease`.
+- Cross-check source-site rules against `batch_step_save_material_actuals` and backflush movement ownership.
+- Cross-check disposal lot updates against existing raw-material disposal and backflush behavior.
+- Run documentation consistency checks and `git diff --check`.
+
+### Final Decisions
+- Corrected the source-picker contract so one physical position emits at most one unallocated candidate plus one candidate per matching allocation.
+- One material-actual row now explicitly consumes either unallocated availability or one allocation's remaining quantity; combining both requires separate rows and no existing consumption semantic changes.
+- Added `source_site_id` to the proposed actual-row payload and documented the current one-source-site-per-step and one-backflush-source-site invariant.
+- Defined equipment disposal as an atomic lot-wide decrement: subtract the disposed quantity from locked `lot.qty` exactly once, keep `status = 'active'` while positive, and set `status = 'consumed'` only at zero.
+- Explicitly prohibited writing `lot.status = 'disposed'`; disposal classification remains movement metadata.
+- Expanded source-picker and disposal contract tests for multiple allocations, mixed allocated/unallocated rows, cross-site rejection, lot quantity/status, and projection reconciliation.
+- Validation results:
+  - Corrected picker semantics were cross-checked against `public._assert_equipment_material_decrease`.
+  - Source-site payload/invariants were cross-checked against `public.batch_step_save_material_actuals` and backflush behavior.
+  - Disposal quantity/status semantics were cross-checked against existing raw-material disposal and canonical lot status usage.
+  - Documentation consistency, balanced code fences, and `git diff --check`: passed.
+  - `npm run type-check` in `beeradmin_tail`: passed.
+  - `npx eslint . --no-fix` in `beeradmin_tail`: failed on 77 pre-existing repository-wide errors; no frontend source files were changed.
+  - No unit-test script is defined in `beeradmin_tail/package.json`; no executable implementation changed in this documentation-only remediation.
+
+## Active Implementation: Unified Equipment Material Management
+
+### Goal
+- Deliver the approved first release of `設備内材料管理` as one page for equipment-held stock, movement history, transfer, allocation, and disposal.
+- Let 工程実行 users select an exact material source from site stock, unallocated equipment stock, or one matching equipment allocation.
+- Post equipment-held material disposal atomically through the existing inventory ledger and lot model.
+
+### Scope
+- Add canonical `/equipment-materials` navigation and preserve the two legacy URLs as redirects with tab/query intent.
+- Consolidate current inventory and movement workflows into one page with stock, history, transfer, and disposal tabs/actions.
+- Add tenant-scoped disposal preview/post RPCs with validation, plan hashing, idempotency, deterministic locking, movement/edge audit, projection refresh, and exact lot quantity/status updates.
+- Add a tenant-scoped `batch_step_material_source_get` read RPC that emits distinct selectable candidates for site stock, unallocated equipment stock, and each compatible allocation.
+- Add a source-picker dialog to the 工程実行 material actuals section and map the selected candidate to the existing actual-material save contract.
+- Add focused SQL contract coverage and update operator/API documentation and Japanese/English labels.
+
+### Non-Goals
+- Do not add or change an inventory balance table.
+- Do not add manual site-to-equipment loading or cross-site transfer.
+- Do not enable one batch step to consume from multiple sites.
+- Do not change allocation consumption semantics: one actual row may reference at most one allocation.
+- Do not redesign recipes, material plans, equipment reservations, or unrelated batch execution sections.
+- Do not relax the current tenant-admin permission boundary for equipment-material writes.
+
+### Affected Files
+- `DB/function/114_public.equipment_material_unified_management.sql` (new)
+- `DB/test/equipment_material_unified_management_contract.sql` (new)
+- `docs/db/function/public.equipment-material-management.md`
+- `docs/UI/equipment-material-inventory-and-movements.md`
+- `docs/UI/batch_step_execution.md`
+- `beeradmin_tail/src/views/Pages/EquipmentMaterialManagement.vue` (new)
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/router/tenant-routes.ts`
+- `beeradmin_tail/src/components/layout/AppSidebar.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+- `specs/current-task.md`
+- `specs/equipment-material-unified-management-grand-design.md`
+
+### Data Model / API Changes
+- No table or column change.
+- Add `public.equipment_material_dispose_preview(p_doc jsonb) returns jsonb`.
+- Add `public.equipment_material_dispose_post(p_doc jsonb) returns jsonb`.
+- Add `public.batch_step_material_source_get(p_batch_step_id uuid, p_filter jsonb default '{}'::jsonb) returns jsonb`.
+- Disposal uses `inv_movements.doc_type = 'waste'`, one source-only `inv_movement_lines` row, and a `lot_edge.edge_type = 'CONSUME'`; it decrements locked `lot.qty` once and derives `lot.status` as `active` or `consumed`.
+- The source read model returns one unallocated candidate per physical position plus one candidate per compatible allocation, and always includes an explicit `site_id`.
+- The existing `batch_step_save_material_actuals` write contract remains authoritative; the UI only fills its material, lot, source site/equipment, UOM, and optional allocation fields.
+
+### Validation Plan
+- Run the new SQL contract test through the repository database-test runner when a local database is available; otherwise run static SQL contract checks and report the environment limitation.
+- Run frontend type-check.
+- Run focused frontend lint without auto-fixing unrelated files.
+- Parse both locale JSON files.
+- Run `git diff --check` and inspect the scoped diff.
+- Verify legacy routes preserve source-selection queries and open the intended consolidated tab.
+- Verify disposal prevents allocated-quantity consumption, stale-plan posting, duplicate request divergence, cross-tenant access, and negative lot/projection quantities.
+- Verify picker candidates split unallocated and allocation availability and reject cross-site actual selection.
+
+### Final Decisions
+- Added the canonical `/equipment-materials` workspace and one inventory navigation item. The two legacy routes redirect while preserving stock/operation intent and source query parameters.
+- Reused the existing inventory and movement page implementations under a shared route shell, with consistent Current Stock, Movement History, Register Transfer, and Dispose navigation.
+- Stock rows can open filtered history, allocation, transfer, or disposal. Disposal is explicitly labelled final in this release because one-click correction is outside scope.
+- Added version-1 disposal preview/post functions. They require tenant admin, use deterministic request identity and stale-plan protection, lock `equipment -> lot -> position`, reject reserved/unavailable quantities, post `waste` plus `CONSUME`, decrement lot-wide quantity once, derive `active`/`consumed`, and rebuild the projection.
+- Fixed the first-release disposal reason vocabulary to `quality_failure`, `contamination`, `expired`, `process_loss`, `spill`, `sampling_loss`, and `other`.
+- Added the version-1 batch-step material-source read model. Site stock, equipment unallocated stock, and every compatible allocation are separate candidate rows; integrity-deficit equipment positions are not selectable.
+- Replaced the main material-row inventory-check button with an `在庫から選択` picker. Selection fills the existing actual row and preserves the current material-actual/backflush write contracts and one-source-site-per-step rule.
+- Added a rollback-only SQL contract containing function/version/grant checks and a fixture-dependent disposal post/retry/reconciliation scenario.
+- Updated the equipment-material UI/API docs and batch-step execution docs; no table or column was added.
+- Validation results:
+  - `npm run type-check`: passed.
+  - Focused ESLint on all changed frontend source files with `--max-warnings=0`: passed.
+  - `npm run build-only -- --mode localtest`: passed; Vite reported only the existing large-chunk advisory.
+  - Japanese and English locale JSON parse: passed.
+  - `git diff --check`: passed.
+  - Repository-wide `npx eslint . --no-fix`: still fails on 77 pre-existing errors outside the changed files.
+  - No frontend or Supabase unit-test script exists in the repository package files.
+  - `DB/test/equipment_material_unified_management_contract.sql` could not execute because no local PostgreSQL server was listening on `/tmp/.s.PGSQL.5432`; it remains the required rollback-only database check before release promotion.
+
+## Active Remediation: Unified Equipment Material Source Review Findings
+
+### Goal
+- Correct the seven source-review findings in the unified equipment-material implementation before release.
+- Preserve saved batch-step source identity, keep disposal quantities and ledgers internally consistent, and prevent equipment disposal from entering the produced-beer liquor-tax report path.
+- Make source selection correct for reservations, compatible UOMs, large inventories, and repeated tab navigation.
+
+### Scope
+- Restore the one saved `source_site_id` from material-actual snapshots before applying batch/equipment fallback and preserve it in every edited actual row.
+- Canonicalize equipment-disposal quantities to at most six fractional digits before hashing, planning, ledger insertion, lot update, and projection refresh; reject over-precision input.
+- Keep equipment-disposal movement lines outside liquor-tax report selection by leaving the report-driving `batch_id` null while retaining the source batch UUID in line metadata for traceability.
+- Revalidate equipment material actuals against unreserved availability or the linked allocation's remaining quantity inside `batch_step_save_material_actuals` under the existing position/allocation locks.
+- Accept source-position UOMs that are exactly equal to, or multiplicatively compatible with, the plan/request UOM; return a source-UOM suggested quantity converted through `mst_uom.base_factor`.
+- Add exact inventory-position filters and paged source search so transfer/disposal deep links and positions beyond the first 500 rows remain selectable.
+- Move the canonical page layout/header/tabs into `EquipmentMaterialManagement` and keep child tab state alive when operators switch between stock and operations.
+- Extend rollback-only SQL coverage and align API/UI documentation and error catalog entries.
+
+### Non-Goals
+- Do not add or change physical tables or columns.
+- Do not enable affine UOM conversion or conversion between incompatible dimensions/base units.
+- Do not change produced-beer product movement or liquor-tax report functions.
+- Do not change the one-source-site-per-step or one-allocation-per-actual-row rules.
+- Do not refactor unrelated inventory, batch execution, equipment, or tax code.
+
+### Affected Files
+- `specs/current-task.md`
+- `specs/equipment-material-unified-management-grand-design.md`
+- `DB/function/98_public.batch_step_save_material_actuals.sql`
+- `DB/function/111_public.equipment_material_read_models.sql`
+- `DB/function/114_public.equipment_material_unified_management.sql`
+- `DB/test/equipment_material_unified_management_contract.sql`
+- `DB/test/phase2_release_blockers_contract.sql`
+- `DB/test/tenant_user_operational_authorization_contract.sql`
+- `docs/db/function/public.batch_step_save_material_actuals.md`
+- `docs/db/function/public.equipment-material-management.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `docs/UI/equipment-material-inventory-and-movements.md`
+- `docs/UI/batch_step_execution.md`
+- `beeradmin_tail/src/views/Pages/EquipmentMaterialManagement.vue`
+- `beeradmin_tail/src/views/Pages/EquipmentMaterialInventory.vue`
+- `beeradmin_tail/src/views/Pages/EquipmentMaterialMovements.vue`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
+
+### Data Model / API Changes
+- No table or column changes.
+- `public.batch_step_save_material_actuals(uuid, jsonb)` advances to version 12 and locks/revalidates aggregated equipment-source requests against allocation-aware availability before replacing actual rows.
+- `public.equipment_material_inventory_get(jsonb)` advances to version 2 and accepts exact `lot_id` and `uom_id` filters in addition to existing site/equipment/search pagination.
+- The new equipment disposal plan/preview/post functions remain at initial version 1 with their corrected pre-release behavior. Quantity is a canonical six-decimal-or-less numeric; over-precision raises controlled error `EMD017`.
+- Disposal movement lines keep `batch_id = null`; `meta.source_batch_id` retains the lot's producing batch for non-tax traceability.
+- The new `public.batch_step_material_source_get(uuid, jsonb)` remains at initial version 1 with its corrected pre-release behavior. Compatible UOM means the same UOM, or equal non-null dimension/base-code with non-null positive base factors. Candidate rows add `suggested_qty` in the exact source-position UOM.
+- The consolidated Vue shell owns route tabs and refresh while cached embedded child pages retain filters, forms, and loaded state.
+
+### Validation Plan
+- Run rollback-only unified equipment-material, Phase 2 release-blocker, tenant authorization, and existing equipment-material SQL contracts when PostgreSQL is available.
+- Add static/runtime assertions for disposal precision, tax isolation, compatible-UOM candidate conversion, saved-source-site precedence, allocation-aware draft validation, and exact inventory-position filtering.
+- Run focused ESLint on every changed Vue file, full frontend type-check, and production/localtest build.
+- Parse Japanese and English locale JSON.
+- Run stored-function version checks, `git diff --check`, and inspect the scoped diff.
+
+### Final Decisions
+- Pending implementation and validation.

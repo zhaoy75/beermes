@@ -205,7 +205,7 @@
                     <th class="px-3 py-2 text-left">{{ t('recipe.itemEditor.consumptionMode') }}</th>
                     <th class="px-3 py-2 text-left">{{ t('batch.edit.stepMaterial') }}</th>
                     <th class="px-3 py-2 text-right">{{ t('batch.edit.stepActualQty') }}</th>
-                    <th class="px-3 py-2 text-left">{{ t('batch.edit.stepInventoryCheck') }}</th>
+                    <th class="px-3 py-2 text-left">{{ t('batch.edit.stepStockSource') }}</th>
                     <th class="px-3 py-2 text-left">{{ t('batch.edit.stepDetailToggle') }}</th>
                     <th class="px-3 py-2 text-left">{{ t('common.delete') }}</th>
                   </tr>
@@ -239,9 +239,10 @@
                         <input v-model.trim="displayRow.row.actual_qty" type="number" step="any" min="0" class="h-[36px] w-full rounded border px-2 text-right" />
                       </td>
                       <td class="px-3 py-2">
-                        <button class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100" type="button" @click="checkActualMaterialInventory(displayRow.row)">
-                          {{ t('batch.edit.stepInventoryCheck') }}
+                        <button class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100" type="button" @click="openMaterialSourcePicker(displayRow.row)">
+                          {{ t('batch.edit.stepSelectStockSource') }}
                         </button>
+                        <div v-if="displayRow.row.lot_id" class="mt-1 max-w-[210px] truncate text-[11px] text-gray-500" :title="actualMaterialSourceSummary(displayRow.row)">{{ actualMaterialSourceSummary(displayRow.row) }}</div>
                       </td>
                       <td class="px-3 py-2">
                         <button class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100" type="button" @click="toggleActualMaterialDetails(displayRow.row.local_key)">
@@ -1077,6 +1078,45 @@
       </template>
     </div>
 
+    <div v-if="materialSourcePicker.open" class="fixed inset-0 z-[100000] flex items-end justify-center bg-black/40 sm:items-center" @click.self="closeMaterialSourcePicker">
+      <section class="max-h-screen w-full overflow-y-auto bg-white sm:max-h-[88vh] sm:max-w-5xl sm:rounded-lg" role="dialog" aria-modal="true">
+        <header class="flex items-center justify-between border-b border-gray-200 px-4 py-3">
+          <div><h2 class="font-semibold text-gray-900">{{ t('batch.edit.stepStockSourcePickerTitle') }}</h2><p class="text-xs text-gray-500">{{ t('batch.edit.stepStockSourcePickerHint') }}</p></div>
+          <button class="h-8 rounded border border-gray-300 px-3 text-sm" type="button" @click="closeMaterialSourcePicker">{{ t('common.close') }}</button>
+        </header>
+        <div class="space-y-3 p-4">
+          <div class="grid grid-cols-1 gap-2 md:grid-cols-[1fr_auto_auto]">
+            <input v-model.trim="materialSourcePicker.keyword" class="h-9 rounded border border-gray-300 px-3 text-sm" type="search" :placeholder="t('batch.edit.stepStockSourceSearch')" @keyup.enter="loadMaterialSourceCandidates" />
+            <select v-model="materialSourcePicker.sourceKind" class="h-9 rounded border border-gray-300 bg-white px-2 text-sm" @change="loadMaterialSourceCandidates">
+              <option value="">{{ t('batch.edit.stepStockSourceAll') }}</option>
+              <option value="site">{{ t('batch.edit.stepSourceSiteStock') }}</option>
+              <option value="equipment">{{ t('batch.edit.stepStockSourceEquipment') }}</option>
+              <option value="allocated">{{ t('batch.edit.stepStockSourceAllocated') }}</option>
+            </select>
+            <button class="h-9 rounded border border-gray-300 px-3 text-sm" type="button" :disabled="materialSourcePicker.loading" @click="loadMaterialSourceCandidates">{{ t('common.refresh') }}</button>
+          </div>
+          <p v-if="materialSourcePicker.error" class="border-l-4 border-red-500 bg-red-50 px-3 py-2 text-sm text-red-700">{{ materialSourcePicker.error }}</p>
+          <div class="overflow-x-auto border-y border-gray-200">
+            <table class="min-w-[850px] w-full text-sm">
+              <thead class="bg-gray-50 text-xs font-semibold text-gray-600"><tr><th class="px-3 py-2 text-left">{{ t('batch.edit.stepStockSourceKind') }}</th><th class="px-3 py-2 text-left">{{ t('batch.edit.stepMaterial') }}</th><th class="px-3 py-2 text-left">{{ t('batch.edit.stepLot') }}</th><th class="px-3 py-2 text-left">{{ t('batch.edit.stepStockSourceLocation') }}</th><th class="px-3 py-2 text-right">{{ t('batch.edit.stepStockSourceAvailable') }}</th><th class="px-3 py-2 text-right">{{ t('common.actions') }}</th></tr></thead>
+              <tbody class="divide-y divide-gray-100">
+                <tr v-if="materialSourcePicker.loading"><td colspan="6" class="px-3 py-8 text-center text-gray-500">{{ t('common.loading') }}</td></tr>
+                <tr v-else-if="materialSourcePicker.rows.length === 0"><td colspan="6" class="px-3 py-8 text-center text-gray-500">{{ t('common.noData') }}</td></tr>
+                <tr v-for="candidate in materialSourcePicker.rows" v-else :key="candidate.candidate_key" class="hover:bg-gray-50">
+                  <td class="px-3 py-2"><span class="rounded bg-gray-100 px-2 py-1 text-xs">{{ materialSourceKindLabel(candidate.candidate_kind) }}</span><div v-if="candidate.allocation_code" class="mt-1 font-mono text-[11px] text-gray-500">{{ candidate.allocation_code }}</div></td>
+                  <td class="px-3 py-2"><div class="font-medium">{{ candidate.material_name || candidate.material_code }}</div><div class="text-xs text-gray-500">{{ candidate.material_code }}</div></td>
+                  <td class="px-3 py-2 font-mono text-xs">{{ candidate.lot_no }}</td>
+                  <td class="px-3 py-2">{{ [candidate.site_name, candidate.equipment_code].filter(Boolean).join(' / ') }}</td>
+                  <td class="px-3 py-2 text-right font-medium">{{ formatNumber(candidate.max_selectable_qty) }} {{ candidate.uom_code }}</td>
+                  <td class="px-3 py-2 text-right"><button class="rounded bg-brand-500 px-3 py-1.5 text-xs text-white" type="button" @click="selectMaterialSourceCandidate(candidate)">{{ t('common.select') }}</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+
     <MaterialPickerDialog
       :open="materialPickerState.open"
       mode="material"
@@ -1277,6 +1317,7 @@ type ActualMaterialFormRow = {
   actual_qty: string
   uom_id: string
   consumed_at: string
+  source_site_id: string
   source_equipment_id: string
   allocation_id: string
   equipment_assignment_id: string
@@ -1300,6 +1341,26 @@ type EquipmentMaterialAllocationOption = {
   remaining_qty: number
   target_material_plan_id: string
   label: string
+}
+
+type MaterialSourceCandidate = {
+  candidate_key: string
+  candidate_kind: 'site_stock' | 'equipment_unallocated' | 'equipment_allocation'
+  lot_id: string
+  lot_no: string
+  material_id: string
+  material_code: string
+  material_name: string
+  site_id: string
+  site_name: string
+  equipment_id: string | null
+  equipment_code: string | null
+  uom_id: string
+  uom_code: string
+  allocation_id: string | null
+  allocation_code: string | null
+  max_selectable_qty: number
+  suggested_qty: number | null
 }
 
 type OutputMaterialFormRow = {
@@ -1495,6 +1556,15 @@ const materialPickerState = reactive<MaterialPickerState>({
   allowCreateMaterialType: false,
   allowCreateMaterial: false,
 })
+const materialSourcePicker = reactive<{
+  open: boolean
+  loading: boolean
+  error: string
+  keyword: string
+  sourceKind: '' | 'site' | 'equipment' | 'allocated'
+  targetRowKey: string
+  rows: MaterialSourceCandidate[]
+}>({ open: false, loading: false, error: '', keyword: '', sourceKind: '', targetRowKey: '', rows: [] })
 
 const pageSubtitle = computed(() => {
   if (!step.value) return t('batch.edit.stepDetailSubtitle')
@@ -2134,6 +2204,7 @@ async function loadStepCollections(currentStepId: string) {
       actual_qty: row.actual_qty != null ? String(row.actual_qty) : '',
       uom_id: safeText(row.uom_id),
       consumed_at: toDateTimeInputValue(row.consumed_at),
+      source_site_id: safeText(snapshot.source_site_id),
       source_equipment_id: safeText(snapshot.source_equipment_id),
       allocation_id: safeText(snapshot.allocation_id),
       equipment_assignment_id: safeText(snapshot.equipment_assignment_id),
@@ -2230,7 +2301,14 @@ async function loadStepCollections(currentStepId: string) {
   loadedDeviationIds.value = deviationForms.value
     .map((row) => row.id)
     .filter((value): value is string => Boolean(value))
-  stepForm.backflush_source_site_id = resolveBackflushSourceSiteId() || ''
+  const savedSourceSiteIds = new Set(
+    actualMaterialForms.value
+      .map((row) => safeText(row.source_site_id))
+      .filter(Boolean),
+  )
+  stepForm.backflush_source_site_id = savedSourceSiteIds.size === 1
+    ? [...savedSourceSiteIds][0]
+    : resolveBackflushSourceSiteId() || ''
 }
 
 async function saveStepInputs() {
@@ -2525,6 +2603,10 @@ function outputDestinationEquipmentOptions(row: OutputMaterialFormRow) {
 }
 
 function selectedBackflushSourceSiteId(rows: ActualMaterialFormRow[] = actualMaterialForms.value.filter((row) => !isActualMaterialRowEmpty(row))) {
+  const savedSiteIds = new Set(rows.map((row) => safeText(row.source_site_id)).filter(Boolean))
+  if (savedSiteIds.size === 1) return [...savedSiteIds][0]
+  if (savedSiteIds.size > 1) return null
+
   const selectedSiteId = safeNullableText(stepForm.backflush_source_site_id) ?? resolveBackflushSourceSiteId()
   if (selectedSiteId) return selectedSiteId
 
@@ -2567,6 +2649,7 @@ function handleActualAllocationChange(row: ActualMaterialFormRow) {
   row.uom_id = allocation.uom_id
   if (allocation.material_id) row.material_id = allocation.material_id
   if (!row.actual_qty) row.actual_qty = String(allocation.remaining_qty)
+  row.source_site_id = allocation.source_site_id
   stepForm.backflush_source_site_id = allocation.source_site_id
 }
 
@@ -2576,69 +2659,108 @@ function clearMismatchedActualAllocation(row: ActualMaterialFormRow) {
   if (!allocation || allocation.source_equipment_id !== row.source_equipment_id) row.allocation_id = ''
 }
 
-async function checkActualMaterialInventory(row: ActualMaterialFormRow) {
-  clearSectionState(actualMaterialsState)
+async function openMaterialSourcePicker(row: ActualMaterialFormRow) {
+  materialSourcePicker.open = true
+  materialSourcePicker.targetRowKey = row.local_key
+  materialSourcePicker.keyword = ''
+  materialSourcePicker.sourceKind = ''
+  materialSourcePicker.error = ''
+  materialSourcePicker.rows = []
+  await loadMaterialSourceCandidates()
+}
+
+function closeMaterialSourcePicker() {
+  if (materialSourcePicker.loading) return
+  materialSourcePicker.open = false
+  materialSourcePicker.targetRowKey = ''
+  materialSourcePicker.rows = []
+  materialSourcePicker.error = ''
+}
+
+async function loadMaterialSourceCandidates() {
+  if (!step.value) return
+  const row = actualMaterialForms.value.find((candidate) => candidate.local_key === materialSourcePicker.targetRowKey)
+  if (!row) return
   const planned = row.planned_plan_id ? plannedMaterialMap.value.get(row.planned_plan_id) ?? null : null
-  const materialId = nullableText(row.material_id) ?? (planned ? plannedMaterialId(planned) : null)
-  const requiredQty = parseNumber(row.actual_qty) ?? (planned ? Number(planned.planned_qty) : null)
-  const sourceSiteId = selectedBackflushSourceSiteId([row])
-
-  if (!materialId && !planned?.material_type_id) {
-    actualMaterialsState.error = t('batch.edit.stepInventoryCheckMaterialRequired')
-    return
-  }
-  if (!requiredQty || requiredQty <= 0) {
-    actualMaterialsState.error = t('batch.edit.stepInventoryCheckQtyRequired')
-    return
-  }
-  if (!sourceSiteId) {
-    actualMaterialsState.error = t('batch.edit.materialSourceSiteRequired')
-    return
+  const filter: Record<string, unknown> = {
+    material_plan_id: row.planned_plan_id || null,
+    material_id: row.material_id || (planned ? plannedMaterialId(planned) : null),
+    material_type_id: planned?.material_type_id || null,
+    uom_id: row.uom_id || planned?.uom_id || null,
+    site_id: selectedBackflushSourceSiteId() || null,
+    source_kind: materialSourcePicker.sourceKind || null,
+    keyword: materialSourcePicker.keyword || null,
+    limit: 500,
   }
 
+  materialSourcePicker.loading = true
+  materialSourcePicker.error = ''
   try {
-    actualMaterialsState.saving = true
-    const filter: Record<string, unknown> = { include_zero: false }
-    if (materialId) filter.material_id = materialId
-    else if (planned?.material_type_id) filter.material_type_id = planned.material_type_id
-    if (sourceSiteId) filter.site_id = sourceSiteId
-    const sourceEquipmentId = nullableText(row.source_equipment_id)
-    if (sourceEquipmentId) filter.equipment_id = sourceEquipmentId
-
-    const { data, error } = await supabase.rpc('inventory_lot_balance_search', {
+    const { data, error } = await supabase.rpc('batch_step_material_source_get', {
+      p_batch_step_id: step.value.id,
       p_filter: filter,
     })
     if (error) throw toRpcUserError(error)
-
-    const rows = asArray(asRecord(data)?.rows)
-    const expectedUomId = nullableText(row.uom_id) ?? planned?.uom_id ?? null
-    const availableQty = rows.reduce((sum, value: any) => {
-      const balance = asRecord(value) ?? {}
-      if (sourceEquipmentId) {
-        if (safeText(balance.equipment_id) !== sourceEquipmentId) return sum
-      } else if (safeText(balance.equipment_id)) {
-        return sum
+    const payload = asRecord(data) ?? {}
+    materialSourcePicker.rows = asArray(payload.rows).map((value) => {
+      const candidate = asRecord(value) ?? {}
+      return {
+        candidate_key: safeText(candidate.candidate_key),
+        candidate_kind: safeText(candidate.candidate_kind) as MaterialSourceCandidate['candidate_kind'],
+        lot_id: safeText(candidate.lot_id),
+        lot_no: safeText(candidate.lot_no),
+        material_id: safeText(candidate.material_id),
+        material_code: safeText(candidate.material_code),
+        material_name: safeText(candidate.material_name),
+        site_id: safeText(candidate.site_id),
+        site_name: safeText(candidate.site_name),
+        equipment_id: safeNullableText(candidate.equipment_id),
+        equipment_code: safeNullableText(candidate.equipment_code),
+        uom_id: safeText(candidate.uom_id),
+        uom_code: safeText(candidate.uom_code),
+        allocation_id: safeNullableText(candidate.allocation_id),
+        allocation_code: safeNullableText(candidate.allocation_code),
+        max_selectable_qty: Number(candidate.max_selectable_qty ?? 0),
+        suggested_qty: candidate.suggested_qty == null ? null : Number(candidate.suggested_qty),
       }
-      if (expectedUomId && safeText(balance.uom_id) !== expectedUomId) return sum
-      const qty = Number(balance.qty)
-      return Number.isFinite(qty) ? sum + qty : sum
-    }, 0)
-    const uomLabelText = expectedUomId ? uomLabel(expectedUomId) : ''
-    const messagePayload = {
-      available: formatNumber(availableQty),
-      required: formatNumber(requiredQty),
-      uom: uomLabelText,
-    }
-    if (availableQty >= requiredQty) {
-      actualMaterialsState.success = t('batch.edit.stepInventoryCheckEnough', messagePayload)
-    } else {
-      actualMaterialsState.error = t('batch.edit.stepInventoryCheckShort', messagePayload)
-    }
+    }).filter((candidate) => candidate.candidate_key && candidate.max_selectable_qty > 0)
   } catch (err) {
-    actualMaterialsState.error = `${t('batch.edit.stepInventoryCheckFailed')} (${extractErrorMessage(err) || t('common.unknown')})`
+    materialSourcePicker.error = formatRpcErrorMessage(err, { fallbackKey: 'batch.edit.stepStockSourceLoadFailed' })
   } finally {
-    actualMaterialsState.saving = false
+    materialSourcePicker.loading = false
   }
+}
+
+function selectMaterialSourceCandidate(candidate: MaterialSourceCandidate) {
+  const row = actualMaterialForms.value.find((value) => value.local_key === materialSourcePicker.targetRowKey)
+  if (!row) return
+  row.material_id = candidate.material_id
+  row.lot_id = candidate.lot_id
+  row.uom_id = candidate.uom_id
+  row.source_site_id = candidate.site_id
+  row.source_equipment_id = candidate.equipment_id ?? ''
+  row.allocation_id = candidate.allocation_id ?? ''
+  stepForm.backflush_source_site_id = candidate.site_id
+  if ((parseNumber(row.actual_qty) ?? 0) <= 0 || (parseNumber(row.actual_qty) ?? 0) > candidate.max_selectable_qty) {
+    const requested = candidate.suggested_qty != null && Number.isFinite(candidate.suggested_qty)
+      ? candidate.suggested_qty
+      : candidate.max_selectable_qty
+    row.actual_qty = String(Math.min(requested, candidate.max_selectable_qty))
+  }
+  closeMaterialSourcePicker()
+}
+
+function materialSourceKindLabel(kind: MaterialSourceCandidate['candidate_kind']) {
+  if (kind === 'site_stock') return t('batch.edit.stepSourceSiteStock')
+  if (kind === 'equipment_allocation') return t('batch.edit.stepStockSourceAllocated')
+  return t('batch.edit.stepStockSourceEquipment')
+}
+
+function actualMaterialSourceSummary(row: ActualMaterialFormRow) {
+  const lot = lotOptions.value.find((option) => option.id === row.lot_id)
+  const equipment = equipmentOptionById.value.get(row.source_equipment_id)
+  const allocation = equipmentMaterialAllocations.value.find((option) => option.id === row.allocation_id)
+  return [lot?.lot_no, equipment?.label || t('batch.edit.stepSourceSiteStock'), allocation?.allocation_code].filter(Boolean).join(' / ')
 }
 
 async function assertActualMaterialInventoryAvailability(rows: ActualMaterialFormRow[], sourceSiteId: string | null) {
@@ -2736,7 +2858,7 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
         actual_qty: parseNumber(row.actual_qty) ?? 0,
         uom_id: row.uom_id,
         consumed_at: toIsoDateTime(row.consumed_at) ?? new Date().toISOString(),
-        source_site_id: sourceSiteId,
+        source_site_id: safeNullableText(row.source_site_id) ?? sourceSiteId,
         source_equipment_id: nullableText(row.source_equipment_id),
         allocation_id: nullableText(row.allocation_id),
         snapshot_json: {
@@ -2748,7 +2870,7 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
           material_code: material?.code ?? null,
           material_name: material?.name ?? null,
           lot_no: lot?.lot_no ?? null,
-          source_site_id: sourceSiteId,
+          source_site_id: safeNullableText(row.source_site_id) ?? sourceSiteId,
           source_equipment_id: nullableText(row.source_equipment_id),
           allocation_id: nullableText(row.allocation_id),
           equipment_assignment_id: nullableText(row.equipment_assignment_id),
@@ -3607,6 +3729,7 @@ function createActualMaterialRow(initial: {
   actualQty?: string
   lotId?: string
   consumedAt?: string
+  sourceSiteId?: string
   sourceEquipmentId?: string
   allocationId?: string
   equipmentAssignmentId?: string
@@ -3628,6 +3751,7 @@ function createActualMaterialRow(initial: {
     actual_qty: initial.actualQty ?? '',
     uom_id: initial.uomId ?? '',
     consumed_at: initial.consumedAt ?? toDateTimeInputValue(new Date().toISOString()),
+    source_site_id: initial.sourceSiteId ?? '',
     source_equipment_id: initial.sourceEquipmentId ?? '',
     allocation_id: initial.allocationId ?? '',
     equipment_assignment_id: initial.equipmentAssignmentId ?? '',

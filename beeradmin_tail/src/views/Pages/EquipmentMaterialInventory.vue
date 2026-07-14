@@ -1,23 +1,23 @@
 <template>
-  <AdminLayout>
-    <PageBreadcrumb :pageTitle="pageTitle" />
+  <component :is="embedded ? 'div' : AdminLayout">
+    <PageBreadcrumb v-if="!embedded" :pageTitle="pageTitle" />
     <div class="space-y-4">
-      <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <header v-if="!embedded" class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <h1 class="text-xl font-semibold text-gray-900">{{ pageTitle }}</h1>
-          <p class="text-sm text-gray-500">{{ t('equipmentMaterialInventory.subtitle') }}</p>
+          <p class="text-sm text-gray-500">{{ t('equipmentMaterialManagement.subtitle') }}</p>
         </div>
         <div class="flex gap-2">
           <button class="inline-flex h-9 items-center gap-2 rounded border border-gray-300 px-3 text-sm hover:bg-gray-50" type="button" :disabled="loading" @click="loadRows">
             <RefreshCw class="h-4 w-4" />
             {{ t('common.refresh') }}
           </button>
-          <button class="inline-flex h-9 items-center gap-2 rounded bg-brand-500 px-3 text-sm text-white hover:bg-brand-600" type="button" @click="openMovements">
-            <ArrowRightLeft class="h-4 w-4" />
-            {{ t('equipmentMaterialInventory.actions.movements') }}
-          </button>
         </div>
       </header>
+
+      <div v-if="!embedded" class="inline-flex flex-wrap rounded border border-gray-300 bg-white p-0.5">
+        <button v-for="tab in managementTabs" :key="tab.value" class="h-8 px-3 text-sm" :class="tab.value === 'stock' ? 'rounded bg-gray-900 text-white' : 'text-gray-600'" type="button" @click="openTab(tab.value)">{{ tab.label }}</button>
+      </div>
 
       <section class="border-y border-gray-200 bg-white py-4">
         <div class="grid grid-cols-1 gap-3 md:grid-cols-4">
@@ -97,6 +97,9 @@
                 <td class="px-3 py-2 text-xs text-gray-600">{{ capacityLabel(row) }}</td>
                 <td class="px-3 py-2">
                   <div class="flex justify-end gap-1">
+                    <button class="inline-flex h-8 items-center rounded border border-gray-300 px-2 text-xs hover:bg-gray-100" type="button" @click="openHistory(row)">
+                      {{ t('equipmentMaterialManagement.tabs.history') }}
+                    </button>
                     <button class="inline-flex h-8 items-center gap-1 rounded border border-gray-300 px-2 text-xs hover:bg-gray-100" type="button" @click="openAllocation(row)">
                       <LockKeyhole class="h-3.5 w-3.5" />
                       {{ t('equipmentMaterialInventory.actions.allocate') }}
@@ -104,6 +107,10 @@
                     <button class="inline-flex h-8 items-center gap-1 rounded border border-gray-300 px-2 text-xs hover:bg-gray-100" type="button" :disabled="row.available_for_new_request <= 0" @click="openTransfer(row)">
                       <ArrowRightLeft class="h-3.5 w-3.5" />
                       {{ t('equipmentMaterialInventory.actions.transfer') }}
+                    </button>
+                    <button class="inline-flex h-8 items-center gap-1 rounded border border-red-300 px-2 text-xs text-red-700 hover:bg-red-50" type="button" :disabled="row.available_for_new_request <= 0" @click="openDispose(row)">
+                      <Trash2 class="h-3.5 w-3.5" />
+                      {{ t('equipmentMaterialManagement.tabs.dispose') }}
                     </button>
                   </div>
                 </td>
@@ -165,14 +172,14 @@
         </section>
       </div>
     </div>
-  </AdminLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { ArrowRightLeft, LockKeyhole, RefreshCw, Save, Search, UnlockKeyhole, X } from 'lucide-vue-next'
+import { ArrowRightLeft, LockKeyhole, RefreshCw, Save, Search, Trash2, UnlockKeyhole, X } from 'lucide-vue-next'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { supabase } from '@/lib/supabase'
@@ -224,7 +231,14 @@ type EquipmentOptionRow = {
 
 const { t } = useI18n()
 const router = useRouter()
-const pageTitle = computed(() => t('equipmentMaterialInventory.title'))
+const { embedded } = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const pageTitle = computed(() => t('equipmentMaterialManagement.title'))
+const managementTabs = computed(() => [
+  { value: 'stock', label: t('equipmentMaterialManagement.tabs.stock') },
+  { value: 'history', label: t('equipmentMaterialManagement.tabs.history') },
+  { value: 'register', label: t('equipmentMaterialManagement.tabs.register') },
+  { value: 'dispose', label: t('equipmentMaterialManagement.tabs.dispose') },
+])
 const loading = ref(false)
 const errorMessage = ref('')
 const rows = ref<InventoryRow[]>([])
@@ -302,8 +316,10 @@ async function loadRows() {
   }
 }
 
-function openMovements() { void router.push('/equipment-material-movements') }
-function openTransfer(row: InventoryRow) { void router.push({ path: '/equipment-material-movements', query: { lot: row.lot_id, site: row.site_id, equipment: row.equipment_id, uom: row.uom_id } }) }
+function openTab(tab: string) { void router.push({ path: '/equipment-materials', query: { tab } }) }
+function openHistory(row: InventoryRow) { void router.push({ path: '/equipment-materials', query: { tab: 'history', keyword: row.lot_no, site: row.site_id, equipment: row.equipment_id } }) }
+function openTransfer(row: InventoryRow) { void router.push({ path: '/equipment-materials', query: { tab: 'register', lot: row.lot_id, site: row.site_id, equipment: row.equipment_id, uom: row.uom_id } }) }
+function openDispose(row: InventoryRow) { void router.push({ path: '/equipment-materials', query: { tab: 'dispose', lot: row.lot_id, site: row.site_id, equipment: row.equipment_id, uom: row.uom_id } }) }
 
 async function openAllocation(row: InventoryRow) {
   allocationDialog.open = true
@@ -405,4 +421,6 @@ watch(filters, () => { void loadRows() }, { deep: true })
 onMounted(async () => {
   try { await loadOptions(); await loadRows() } catch (error) { errorMessage.value = formatRpcErrorMessage(error) }
 })
+
+defineExpose({ refresh: loadRows })
 </script>

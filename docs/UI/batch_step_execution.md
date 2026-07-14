@@ -154,14 +154,18 @@
   - note
 - default actual qty should come from scaled `mes.batch_material_plan.planned_qty`
 - users may override actual qty; save is blocked by inventory validation now, and by recipe quantity policy after that policy is implemented
-  - each row should provide an inventory check action that reads `public.inventory_lot_balance_search(jsonb)` and respects selected source equipment/tank when present
+  - each row provides an `在庫から選択` action backed by `public.batch_step_material_source_get(uuid, jsonb)`
+  - the picker returns separate candidates for site stock, unallocated equipment stock, and every matching allocation
+  - selecting a candidate fills the exact material, lot, source site/equipment, UOM, and optional allocation; split consumption uses multiple actual rows
+  - compatible plan/source UOMs are matched through their multiplicative base factors; the picker suggests the plan quantity converted into the exact source-position UOM
+  - when saved actuals already exist, restore their one common `source_site_id` before using batch/equipment fallback so reopening does not change the source context
   - saving actual material rows requires a resolved source site from batch metadata, the page selector, or selected source equipment
 - users may add extra material actual rows only for material types allowed by the recipe step or recipe-level material fallback
 - material type/material selection should use the shared material picker dialog:
   - see `docs/UI/material_picker_dialog.md`
   - restrict selectable material types to recipe-allowed material types for this step unless a caller-specific override is explicitly enabled
   - the picker may create a lightweight material type/material only when the user has permission and the caller enables it
-  - lot/source inventory selection remains separate from this material picker
+  - lot/source inventory selection remains separate from this material-master picker and uses the stock-source picker described above
 - material action metadata:
   - read from `mes.batch_material_plan.requirement_json.execution`
   - fallback to `mes.batch_material_plan.snapshot_json.execution`
@@ -187,6 +191,9 @@
   - derive source site from selected source equipment when the source site is otherwise unresolved
   - reject material actual IDs that do not belong to the selected step
   - reject lot timestamps after consumed timestamp
+  - reject source candidates or saved actual rows that introduce a second source site for the same step
+  - when `allocation_id` is set, revalidate its exact source and target batch/step/material-plan relationship
+  - under the equipment-position/allocation locks, reject unallocated quantity above unreserved availability and allocated quantity above the linked allocation's remaining quantity
 
 ## Intermediate Output Posting
 - Output rows with `output_type = intermediate` can be posted to inventory from the output tab.

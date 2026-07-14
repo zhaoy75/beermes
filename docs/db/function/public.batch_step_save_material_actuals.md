@@ -24,6 +24,9 @@ public.batch_step_save_material_actuals(
 - `actual_qty`
 - `uom_id`
 - `consumed_at`
+- `source_site_id`
+- `source_equipment_id`
+- `allocation_id`
 - `snapshot_json`
 - `note`
 
@@ -38,6 +41,10 @@ public.batch_step_save_material_actuals(
 - Validate lot/material/UOM consistency when a lot is selected.
 - Validate consumed timestamp is not before lot effective creation timestamp.
 - Validate `snapshot_json` is an object.
+- Require all submitted actual rows to resolve to one common source site and preserve that site in each saved snapshot.
+- For exact equipment positions, aggregate rows by lot/equipment/UOM/allocation and lock/revalidate the request through `_assert_equipment_material_decrease`.
+- Unallocated equipment requests cannot exceed unreserved availability; allocation-linked requests cannot exceed that allocation's remaining quantity.
+- Legacy equipment rows without an explicit lot are validated across active matching positions using unreserved availability before the replacement write is accepted.
 
 ## Side Effects
 - Deletes existing material actual rows omitted from `p_rows`.

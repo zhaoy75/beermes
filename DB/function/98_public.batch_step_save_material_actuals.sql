@@ -22,6 +22,11 @@ declare
   v_expected_row_version bigint;
   v_current_row_version bigint;
   v_new_row_version bigint;
+  v_source_validation record;
+  v_position_validation record;
+  v_position_availability jsonb;
+  v_remaining_required_qty numeric;
+  v_position_take_qty numeric;
 begin
   if p_batch_step_id is null then
     raise exception 'BSSMA001: p_batch_step_id is required';
@@ -539,6 +544,106 @@ begin
     raise exception 'BSSMA017: lot cannot be consumed before its effective creation timestamp';
   end if;
 
+  for v_source_validation in
+    select
+      i.lot_id,
+      i.source_equipment_id,
+      i.uom_id,
+      i.allocation_id,
+      sum(i.actual_qty) as requested_qty,
+      (array_agg(i.planned_plan_id order by i.sort_order)
+        filter (where i.planned_plan_id is not null))[1] as planned_plan_id
+    from batch_step_material_actual_input i
+    where i.lot_id is not null
+      and i.source_equipment_id is not null
+    group by i.lot_id, i.source_equipment_id, i.uom_id, i.allocation_id
+    order by i.source_equipment_id::text, i.lot_id::text, i.uom_id::text,
+      coalesce(i.allocation_id::text, '')
+  loop
+    perform public._assert_equipment_material_decrease(
+      v_tenant,
+      v_source_validation.lot_id,
+      v_source_site_id,
+      v_source_validation.source_equipment_id,
+      v_source_validation.uom_id,
+      v_source_validation.requested_qty,
+      v_source_validation.allocation_id,
+      v_batch_id,
+      p_batch_step_id,
+      v_source_validation.planned_plan_id
+    );
+  end loop;
+
+  for v_source_validation in
+    select
+      coalesce(i.material_id, lot_row.material_id) as material_id,
+      i.source_equipment_id,
+      i.uom_id,
+      sum(i.actual_qty) as requested_qty
+    from batch_step_material_actual_input i
+    left join public.lot lot_row
+      on lot_row.tenant_id = v_tenant
+     and lot_row.id = i.lot_id
+    where i.lot_id is null
+      and i.source_equipment_id is not null
+    group by coalesce(i.material_id, lot_row.material_id), i.source_equipment_id, i.uom_id
+    order by i.source_equipment_id::text,
+      coalesce(i.material_id, lot_row.material_id)::text,
+      i.uom_id::text
+  loop
+    v_remaining_required_qty := v_source_validation.requested_qty;
+
+    for v_position_validation in
+      select inventory.lot_id
+      from public.inv_inventory inventory
+      join public.lot lot_row
+        on lot_row.tenant_id = inventory.tenant_id
+       and lot_row.id = inventory.lot_id
+       and lot_row.status = 'active'
+      where inventory.tenant_id = v_tenant
+        and inventory.site_id = v_source_site_id
+        and inventory.equipment_id = v_source_validation.source_equipment_id
+        and inventory.uom_id = v_source_validation.uom_id
+        and inventory.qty > 0
+        and lot_row.material_id = v_source_validation.material_id
+      order by public.lot_effective_created_at(inventory.lot_id), inventory.lot_id::text
+    loop
+      v_position_availability := public._equipment_material_position_availability(
+        v_tenant,
+        v_position_validation.lot_id,
+        v_source_site_id,
+        v_source_validation.source_equipment_id,
+        v_source_validation.uom_id
+      );
+      v_position_take_qty := least(
+        v_remaining_required_qty,
+        greatest((v_position_availability ->> 'available_qty')::numeric, 0)
+      );
+
+      if v_position_take_qty > 0 then
+        perform public._assert_equipment_material_decrease(
+          v_tenant,
+          v_position_validation.lot_id,
+          v_source_site_id,
+          v_source_validation.source_equipment_id,
+          v_source_validation.uom_id,
+          v_position_take_qty,
+          null,
+          v_batch_id,
+          p_batch_step_id,
+          null
+        );
+        v_remaining_required_qty := v_remaining_required_qty - v_position_take_qty;
+      end if;
+
+      exit when v_remaining_required_qty <= 0;
+    end loop;
+
+    if v_remaining_required_qty > 0 then
+      raise exception 'BSSMA031: material actual quantity exceeds unreserved equipment availability';
+    end if;
+  end loop;
+
   delete from mes.batch_material_actual actual_row
   where actual_row.tenant_id = v_tenant
     and actual_row.batch_step_id = p_batch_step_id
@@ -626,4 +731,4 @@ end;
 $$;
 revoke execute on function public.batch_step_save_material_actuals(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_material_actuals(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":11}';
+comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":12}';

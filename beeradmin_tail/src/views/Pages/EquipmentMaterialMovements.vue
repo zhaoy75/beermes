@@ -46,7 +46,7 @@
               <div class="flex flex-col gap-2 md:col-span-3 sm:flex-row sm:items-end">
                 <label class="min-w-0 flex-1 text-sm"><span class="mb-1 block text-xs font-medium">{{ t('equipmentMaterialMovements.sourceSearch') }}</span><input v-model.trim="positionKeyword" class="h-9 w-full rounded border border-gray-300 px-2" type="search" @keyup.enter.prevent="loadPositionPage(true)" /></label>
                 <button class="h-9 rounded border border-gray-300 px-3 text-sm" type="button" :disabled="positionsLoading" @click="loadPositionPage(true)">{{ t('common.search') }}</button>
-                <button v-if="positions.length < positionsTotal" class="h-9 rounded border border-gray-300 px-3 text-sm" type="button" :disabled="positionsLoading" @click="loadPositionPage(false)">{{ t('equipmentMaterialMovements.loadMore', { shown: positions.length, total: positionsTotal }) }}</button>
+                <button v-if="positionsLoadedCount < positionsTotal" class="h-9 rounded border border-gray-300 px-3 text-sm" type="button" :disabled="positionsLoading" @click="loadPositionPage(false)">{{ t('equipmentMaterialMovements.loadMore', { shown: positions.length, total: positionsTotal }) }}</button>
               </div>
               <p v-if="positionError" class="text-sm text-red-700 md:col-span-3">{{ positionError }}</p>
               <label class="text-sm md:col-span-2"><span class="mb-1 block text-xs font-medium">{{ t('equipmentMaterialMovements.transfer.source') }}</span><select v-model="transferForm.sourceKey" class="h-9 w-full rounded border border-gray-300 bg-white px-2"><option value="">{{ t('common.select') }}</option><option v-for="position in positions" :key="positionKey(position)" :value="positionKey(position)">{{ positionLabel(position) }}</option></select></label>
@@ -70,7 +70,7 @@
               <div class="flex flex-col gap-2 md:col-span-3 sm:flex-row sm:items-end">
                 <label class="min-w-0 flex-1 text-sm"><span class="mb-1 block text-xs font-medium">{{ t('equipmentMaterialMovements.sourceSearch') }}</span><input v-model.trim="positionKeyword" class="h-9 w-full rounded border border-gray-300 px-2" type="search" @keyup.enter.prevent="loadPositionPage(true)" /></label>
                 <button class="h-9 rounded border border-gray-300 px-3 text-sm" type="button" :disabled="positionsLoading" @click="loadPositionPage(true)">{{ t('common.search') }}</button>
-                <button v-if="positions.length < positionsTotal" class="h-9 rounded border border-gray-300 px-3 text-sm" type="button" :disabled="positionsLoading" @click="loadPositionPage(false)">{{ t('equipmentMaterialMovements.loadMore', { shown: positions.length, total: positionsTotal }) }}</button>
+                <button v-if="positionsLoadedCount < positionsTotal" class="h-9 rounded border border-gray-300 px-3 text-sm" type="button" :disabled="positionsLoading" @click="loadPositionPage(false)">{{ t('equipmentMaterialMovements.loadMore', { shown: positions.length, total: positionsTotal }) }}</button>
               </div>
               <p v-if="positionError" class="text-sm text-red-700 md:col-span-3">{{ positionError }}</p>
               <label class="text-sm md:col-span-2"><span class="mb-1 block text-xs font-medium">{{ t('equipmentMaterialManagement.disposal.source') }}</span><select v-model="disposalForm.sourceKey" class="h-9 w-full rounded border border-gray-300 bg-white px-2"><option value="">{{ t('common.select') }}</option><option v-for="position in positions" :key="positionKey(position)" :value="positionKey(position)">{{ positionLabel(position) }}</option></select></label>
@@ -119,7 +119,7 @@ type ReversePreview = { can_reverse?: boolean, plan_hash?: string, blockers?: Ar
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const { embedded } = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const { embedded = false } = defineProps<{ embedded?: boolean }>()
 const pageTitle = computed(() => t('equipmentMaterialManagement.title'))
 const tabs = computed(() => [
   { value: 'stock', label: t('equipmentMaterialManagement.tabs.stock') },
@@ -133,6 +133,7 @@ const equipmentOptions = ref<Array<{ id: string, siteId: string, label: string }
 const tankEquipmentIds = ref<Set<string>>(new Set())
 const positions = ref<Position[]>([])
 const positionsTotal = ref(0)
+const positionsLoadedCount = ref(0)
 const positionsLoading = ref(false)
 const positionKeyword = ref('')
 const positionError = ref('')
@@ -192,7 +193,7 @@ async function loadPositionPage(reset: boolean) {
   positionsLoading.value = true
   positionError.value = ''
   try {
-    const offset = reset ? 0 : positions.value.length
+    const offset = reset ? 0 : positionsLoadedCount.value
     const { data, error } = await supabase.rpc('equipment_material_inventory_get', {
       p_filter: { keyword: positionKeyword.value || null, limit: positionPageSize, offset },
     })
@@ -202,10 +203,12 @@ async function loadPositionPage(reset: boolean) {
     positionsTotal.value = Number(payload?.total ?? nextRows.length)
     if (reset) {
       positions.value = nextRows
+      positionsLoadedCount.value = nextRows.length
     } else {
       const merged = new Map(positions.value.map((position) => [positionKey(position), position]))
       nextRows.forEach((position) => merged.set(positionKey(position), position))
       positions.value = [...merged.values()]
+      positionsLoadedCount.value += nextRows.length
     }
   } catch (error) {
     positionError.value = formatRpcErrorMessage(error)

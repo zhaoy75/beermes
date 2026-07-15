@@ -1,6 +1,6 @@
 <template>
-  <AdminLayout>
-    <PageBreadcrumb :pageTitle="t('materialPlanning.title')" />
+  <component :is="embedded ? 'div' : AdminLayout">
+    <PageBreadcrumb v-if="!embedded" :pageTitle="t('materialPlanning.title')" />
     <main class="min-h-screen space-y-4 bg-white p-4 text-gray-900">
       <header class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
@@ -453,7 +453,7 @@
         </form>
       </div>
     </main>
-  </AdminLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
@@ -467,6 +467,10 @@ import { formatDateOnly } from '@/lib/dateOnly'
 import { formatJstDate } from '@/lib/jstDateTime'
 import { formatRpcErrorMessage } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
+
+withDefaults(defineProps<{ embedded?: boolean }>(), {
+  embedded: false,
+})
 
 type ProjectionRow = {
   material_id: string

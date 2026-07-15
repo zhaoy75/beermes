@@ -231,7 +231,7 @@ type EquipmentOptionRow = {
 
 const { t } = useI18n()
 const router = useRouter()
-const { embedded } = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const { embedded = false } = defineProps<{ embedded?: boolean }>()
 const pageTitle = computed(() => t('equipmentMaterialManagement.title'))
 const managementTabs = computed(() => [
   { value: 'stock', label: t('equipmentMaterialManagement.tabs.stock') },

@@ -95,17 +95,37 @@
                 <label class="mb-1 block text-sm text-gray-600">
                   {{ t('rawMaterialInventoryEdit.fields.material') }}<span class="text-red-600">*</span>
                 </label>
-                <select
-                  v-model="form.material_id"
-                  class="h-[40px] w-full rounded border border-gray-300 bg-white px-3"
-                  :disabled="mode !== 'create'"
-                  @change="handleMaterialChange"
+                <button
+                  v-if="mode === 'create'"
+                  type="button"
+                  class="flex min-h-[76px] w-full items-start justify-between gap-3 rounded border px-3 py-3 text-left transition"
+                  :class="errors.material_id ? 'border-red-300 bg-red-50/60' : 'border-gray-300 bg-white hover:border-blue-300 hover:bg-blue-50/40'"
+                  aria-haspopup="dialog"
+                  @click="openMaterialPicker"
                 >
-                  <option value="">{{ t('common.select') }}</option>
-                  <option v-for="option in filteredMaterialOptions" :key="option.id" :value="option.id">
-                    {{ option.material_code }} - {{ option.material_name }}
-                  </option>
-                </select>
+                  <div class="min-w-0 flex-1">
+                    <template v-if="selectedMaterial">
+                      <div class="truncate font-medium text-gray-900">{{ selectedMaterial.material_name || selectedMaterial.material_code }}</div>
+                      <div class="mt-1 truncate font-mono text-xs text-gray-500">{{ selectedMaterial.material_code }}</div>
+                      <div class="mt-1 text-xs text-gray-500">{{ selectedUomLabel }}</div>
+                    </template>
+                    <template v-else>
+                      <div class="text-sm text-gray-400">{{ t('rawMaterialInventoryEdit.materialSelector.placeholder') }}</div>
+                      <div class="mt-1 text-xs text-gray-500">{{ t('rawMaterialInventoryEdit.materialSelector.hint') }}</div>
+                    </template>
+                  </div>
+                  <span class="shrink-0 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">
+                    {{ t('rawMaterialInventoryEdit.materialSelector.change') }}
+                  </span>
+                </button>
+                <div v-else class="min-h-[76px] rounded border border-gray-200 bg-gray-50 px-3 py-3">
+                  <div v-if="selectedMaterial">
+                    <div class="font-medium text-gray-900">{{ selectedMaterial.material_name || selectedMaterial.material_code }}</div>
+                    <div class="mt-1 font-mono text-xs text-gray-500">{{ selectedMaterial.material_code }}</div>
+                    <div class="mt-1 text-xs text-gray-500">{{ selectedUomLabel }}</div>
+                  </div>
+                  <div v-else class="text-sm text-gray-400">{{ t('common.noData') }}</div>
+                </div>
                 <p v-if="errors.material_id" class="mt-1 text-xs text-red-600">{{ errors.material_id }}</p>
               </div>
 
@@ -255,6 +275,20 @@
         </section>
       </div>
     </div>
+
+    <MaterialPickerDialog
+      :open="materialPickerOpen"
+      mode="material"
+      :title="t('rawMaterialInventoryEdit.materialSelector.title')"
+      :root-material-type-code="inventoryRootCode"
+      :allowed-material-type-ids="pickerAllowedMaterialTypeIds"
+      :selected-material-type-id="form.material_type_id"
+      :selected-material-id="form.material_id"
+      :allow-create-material="!isIntermediateInventory"
+      :allow-create-material-type="false"
+      @close="closeMaterialPicker"
+      @select="handleMaterialPickerSelect"
+    />
   </AdminLayout>
 </template>
 
@@ -266,6 +300,7 @@ import { toast } from 'vue3-toastify'
 import 'vue3-toastify/dist/index.css'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
 import AppDateTimePicker from '@/components/common/AppDateTimePicker.vue'
+import MaterialPickerDialog from '@/components/common/MaterialPickerDialog.vue'
 import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { openTypeDefGraph, type TypeDefGraphSelection } from '@/composables/useTypeDefGraphModal'
 import { supabase } from '@/lib/supabase'
@@ -296,6 +331,14 @@ type MaterialRow = {
   material_type_id: string | null
   base_uom_id: string | null
   status: string
+}
+
+type MaterialPickerSelection = {
+  material_type_id: string
+  material_id?: string
+  material_code?: string
+  material_name?: string
+  base_uom_id?: string | null
 }
 
 type SiteOption = {
@@ -425,6 +468,7 @@ const tenantId = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const loadError = ref('')
+const materialPickerOpen = ref(false)
 
 const materialTypes = ref<MaterialTypeRow[]>([])
 const materialRows = ref<MaterialRow[]>([])
@@ -511,37 +555,17 @@ const rawMaterialTypeIds = computed(() => {
   return ids
 })
 
-const selectedTypeDescendantIds = computed(() => {
-  if (!form.material_type_id) return new Set<string>()
-  const ids = new Set<string>()
-  const visit = (typeId: string) => {
-    if (ids.has(typeId)) return
-    ids.add(typeId)
-    materialTypes.value.forEach((row) => {
-      if (row.parent_type_id === typeId) visit(row.type_id)
-    })
-  }
-  visit(form.material_type_id)
-  return ids
-})
-
 const formSelectedType = computed(() => (
   form.material_type_id ? materialTypeMap.value.get(form.material_type_id) ?? null : null
 ))
 
 const formTypePathText = computed(() => materialTypePathText(form.material_type_id))
 
-const filteredMaterialOptions = computed(() => {
-  return materialRows.value
-    .filter((row) => {
-      if (!row.material_type_id) return false
-      if (rawMaterialTypeIds.value.size > 0 && !rawMaterialTypeIds.value.has(row.material_type_id)) return false
-      if (selectedTypeDescendantIds.value.size === 0) return true
-      return selectedTypeDescendantIds.value.has(row.material_type_id)
-    })
-    .slice()
-    .sort((a, b) => a.material_code.localeCompare(b.material_code))
-})
+const pickerAllowedMaterialTypeIds = computed(() => (
+  rawMaterialRoot.value
+    ? Array.from(rawMaterialTypeIds.value)
+    : [`__missing_${inventoryRootCode.value.toLowerCase()}_root__`]
+))
 
 const selectedMaterial = computed(() => (form.material_id ? materialMap.value.get(form.material_id) ?? null : null))
 const selectedUomLabel = computed(() => {
@@ -1057,16 +1081,42 @@ function openMaterialTypePicker() {
   })
 }
 
-function handleMaterialChange() {
+function openMaterialPicker() {
+  if (mode.value !== 'create') return
+  materialPickerOpen.value = true
+}
+
+function closeMaterialPicker() {
+  materialPickerOpen.value = false
+}
+
+function handleMaterialPickerSelect(selection: MaterialPickerSelection) {
+  if (!selection.material_id || !isAllowedRawMaterialType(selection.material_type_id)) return
+
   clearErrors()
-  const material = selectedMaterial.value
-  if (!material) {
-    form.uom_id = ''
-    return
+  const material: MaterialRow = {
+    id: selection.material_id,
+    material_code: selection.material_code ?? '',
+    material_name: selection.material_name ?? selection.material_code ?? '',
+    material_type_id: selection.material_type_id,
+    base_uom_id: selection.base_uom_id ?? null,
+    status: 'active',
   }
-  form.material_type_id = material.material_type_id ?? form.material_type_id
+
+  const existingIndex = materialRows.value.findIndex((row) => row.id === material.id)
+  if (existingIndex === -1) {
+    materialRows.value = [...materialRows.value, material]
+  } else {
+    const nextRows = materialRows.value.slice()
+    nextRows[existingIndex] = material
+    materialRows.value = nextRows
+  }
+
+  form.material_type_id = selection.material_type_id
+  form.material_id = material.id
   form.uom_id = material.base_uom_id ?? ''
-  void loadAttrFields(form.material_type_id, mode.value === 'create' ? null : lotId.value)
+  materialPickerOpen.value = false
+  void loadAttrFields(form.material_type_id, null)
 }
 
 function validateAttrFields() {

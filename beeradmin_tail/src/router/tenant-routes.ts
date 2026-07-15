@@ -353,7 +353,7 @@ export const tenantRoutes: RouteRecordRaw[] = [
   {
     path: '/rawMaterialInventory',
     name: 'RawMaterialInventory',
-    component: () => import('@/views/Pages/RawMaterialInventory.vue'),
+    component: () => import('@/views/Pages/RawMaterialInventoryWorkspace.vue'),
     meta: {
       title: 'Raw Material Inventory',
       requiresAuth: true,
@@ -362,7 +362,10 @@ export const tenantRoutes: RouteRecordRaw[] = [
   {
     path: '/material-planning',
     name: 'MaterialPlanning',
-    component: () => import('@/views/Pages/MaterialPlanning.vue'),
+    redirect: (to) => ({
+      path: '/rawMaterialInventory',
+      query: { ...to.query, tab: 'planning' },
+    }),
     meta: {
       title: 'Material Planning',
       requiresAuth: true,
@@ -371,7 +374,10 @@ export const tenantRoutes: RouteRecordRaw[] = [
   {
     path: '/purchase-orders',
     name: 'PurchaseOrders',
-    component: () => import('@/views/Pages/PurchaseOrders.vue'),
+    redirect: (to) => ({
+      path: '/rawMaterialInventory',
+      query: { ...to.query, tab: 'orders' },
+    }),
     meta: {
       title: 'Purchase Orders',
       requiresAuth: true,
@@ -380,7 +386,10 @@ export const tenantRoutes: RouteRecordRaw[] = [
   {
     path: '/purchase-orders/:orderId',
     name: 'PurchaseOrderDetail',
-    component: () => import('@/views/Pages/PurchaseOrders.vue'),
+    redirect: (to) => ({
+      path: '/rawMaterialInventory',
+      query: { ...to.query, tab: 'orders', orderId: String(to.params.orderId) },
+    }),
     meta: {
       title: 'Purchase Order Detail',
       requiresAuth: true,

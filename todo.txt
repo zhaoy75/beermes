@@ -1332,7 +1332,7 @@ Crisp Maris Otter → A社から
    レシピと仕込表の関係
 2回目　  7/7 17:00 レシピ＆バッチ（仕込み）　＋　タンク装置
 3回目　  7/14 17:30 タンク装置 + 原材料 ⭐️
-4回目　　7/23 18:00 業務フロー、機能一覧確認１
+4回目　　7/25 17:00 業務フロー、機能一覧確認１
 5回目　　業務フロー、機能一覧確認2
 6回目　　予備
 7回目　　予備
@@ -1452,3 +1452,9 @@ WBS
 
 
 aP36O[8}7th4
+
+for raw material management, i have following requirement, please give me some suggestion about db design, workflow and ui
+- there should be a real inventory and estimating inventory, 
+  for example, i have create batch from recipe for next month so the system will know how many raw material will be needed in the near future
+  so the estimating inventory will be inventory qty - future needs
+- for material which estimating inventory is very low and system need to management some order information like order status, order qty and Scheduled delivery date

@@ -15,7 +15,7 @@ projected quantity = real on hand - remaining batch demand + expected incoming
 ```
 
 - `real on hand`: `inv_inventory.qty`, converted from its UOM to `mst_material.base_uom_id`.
-- `remaining batch demand`: planned quantity minus inventory-effective posted `production_issue` movement quantity linked through the durable material-actual ID, never below zero. Saving a draft material actual does not reduce demand.
+- `remaining batch demand`: for an eligible non-terminal step, planned quantity minus inventory-effective posted `production_issue` quantity linked through `batch_material_actual.inventory_issue_movement_id`, excluding an actual with an effective reversal claim, never below zero. Saving a draft actual does not reduce demand.
 - `expected incoming`: ordered quantity minus effective received quantity minus cancelled quantity.
 - `effective received`: posted receipt quantities minus posted compensating reversal quantities. A void original with its linked posted reversal remains part of the zero-net pair.
 - Demand is applied before incoming supply on the same JST business date.
@@ -38,12 +38,13 @@ The migration also adds:
 - `public.mes_batches.row_version`.
 - Typed material, demand-site, planned-use, lifecycle, audit, and row-version fields on `mes.batch_material_plan`.
 - `mes.batch_material_actual.batch_material_plan_id` and `unplanned_reason`, enforced as planned/unplanned XOR.
+- Durable material-consumption outcome and issue/reversal/correction claim columns on `mes.batch_material_actual`; projection readers do not infer posting from free-form movement metadata.
 - `public.inv_movement_lines.purchase_order_line_id`.
 - `public.inv_movements.reversal_of_movement_id`, with at most one reversal per original movement.
 
 Existing recipe-release writers are supported by a compatibility trigger that resolves typed plan identity/site/date from their durable snapshot and batch. New plan writes must use the typed command API.
 
-Legacy actual migration links a plan only when a snapshot or posted movement identifies one compatible plan unambiguously. All other legacy rows receive an explicit unplanned reason, and deployment emits linked/unplanned counts instead of guessing by material.
+Legacy actual migration links a plan only when a snapshot or posted movement identifies one compatible plan unambiguously. All other legacy rows receive an explicit unplanned reason, and deployment emits linked/unplanned counts instead of guessing by material. The durable-consumption migration emits claimed/reversed/unresolved diagnostics before constraint validation. A positive plan-linked actual that still has production-issue metadata but no durable issue claim, or has an invalid durable issue/reversal chain, makes the projection incomplete. When that demand class is included, suggestions are disabled and suggested quantities fail closed at zero until the linkage is repaired.
 
 ## Concurrency and Lifecycle
 
@@ -57,7 +58,7 @@ Callers send the version they read. A stale batch, plan, policy, order, or line 
 
 An omitted unreferenced material plan is physically deleted. A plan referenced by consumption or allocation is retired with actor, time, and reason. Actual-linked plan step/material/UOM identity is immutable, planned quantity cannot fall below posted linked consumption, and an active, unexpired equipment-material allocation blocks retirement or protected changes.
 
-Archived or controlled-cancelled batches do not contribute future demand. A no-history physical batch delete removes plan demand through the existing cascade. Batch List uses the additive version-aware `*_v2` deletion/cancellation functions; legacy public signatures remain available for compatibility.
+Archived or controlled-cancelled batches do not contribute future demand. A plan linked to a step in `completed`, `skipped`, or `cancelled` also contributes no future demand; its plans and actuals remain historical. A no-history physical batch delete removes plan demand through the existing cascade. Batch List uses the additive version-aware `*_v2` deletion/cancellation functions; legacy public signatures remain available for compatibility.
 
 ## Purchase Lifecycle
 
@@ -127,4 +128,4 @@ This release intentionally defers composite tenant foreign keys. Ordinary foreig
 
 ## Validation
 
-`DB/test/estimating_inventory_contract.sql` verifies schema, RLS/grants, version comments/triggers, current-date enforcement, posted-only demand reduction, linked-plan protection, UOM/site validation, integer JPY storage, non-PO reversal rejection, order lifecycle, partial receipt/reversal arithmetic, and mixed-line cancellation inside a rollback-only transaction.
+`DB/test/estimating_inventory_contract.sql` verifies schema, RLS/grants, version comments/triggers, current-date enforcement, durable-claim posted-only demand reduction, ambiguous legacy linkage fail-closed behavior, terminal-step demand closure, linked-plan protection, UOM/site validation, integer JPY storage, non-PO reversal rejection, order lifecycle, partial receipt/reversal arithmetic, and mixed-line cancellation inside a rollback-only transaction.

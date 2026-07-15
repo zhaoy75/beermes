@@ -11,8 +11,11 @@ declare
   v_tenant uuid;
   v_actor_user_id uuid;
   v_batch_id uuid;
+  v_locked_batch public.mes_batches%rowtype;
   v_batch_meta jsonb;
+  v_batch_status text;
   v_batch_manufacturing_site_id uuid;
+  v_step_status text;
   v_source_site_id uuid;
   v_payload_source_site_id uuid;
   v_equipment_source_site_id uuid;
@@ -50,18 +53,9 @@ begin
     raise exception 'BSSMA002: rows must be a JSON array';
   end if;
 
-  select
-    s.batch_id,
-    b.manufacturing_site_id,
-    coalesce(b.meta, '{}'::jsonb)
-    into
-      v_batch_id,
-      v_batch_manufacturing_site_id,
-      v_batch_meta
+  select s.batch_id
+    into v_batch_id
   from mes.batch_step s
-  join public.mes_batches b
-    on b.tenant_id = s.tenant_id
-   and b.id = s.batch_id
   where s.tenant_id = v_tenant
     and s.id = p_batch_step_id;
 
@@ -69,14 +63,29 @@ begin
     raise exception 'BSSMA003: batch step not found';
   end if;
 
-  perform public._assert_live_batch_for_write(v_batch_id);
+  -- Batch-first lock order serializes this draft save with batch terminal
+  -- transitions. Read all guarded state only after the locks are held.
+  v_locked_batch := public._assert_live_batch_for_write(v_batch_id);
+  v_batch_manufacturing_site_id := v_locked_batch.manufacturing_site_id;
+  v_batch_status := v_locked_batch.status::text;
+  v_batch_meta := coalesce(v_locked_batch.meta, '{}'::jsonb);
 
-  select s.row_version
-    into v_current_row_version
+  select s.status::text, s.row_version
+    into v_step_status, v_current_row_version
   from mes.batch_step s
   where s.tenant_id = v_tenant
     and s.id = p_batch_step_id
+    and s.batch_id = v_batch_id
   for update of s;
+
+  if not found then
+    raise exception 'BSSMA003: batch step not found';
+  end if;
+
+  if v_step_status in ('completed', 'skipped', 'cancelled')
+     or v_batch_status = 'finished' then
+    raise exception 'BSSMA036: terminal batch step material actuals require the correction command';
+  end if;
 
   if v_current_row_version <> v_expected_row_version then
     raise exception 'BSSMA409: stale batch step row version';
@@ -113,6 +122,8 @@ begin
     source_equipment_id uuid null,
     allocation_id uuid null,
     planned_plan_id uuid null,
+    consumption_outcome text null,
+    no_use_reason text null,
     snapshot_json jsonb not null default '{}'::jsonb,
     note text null
   ) on commit drop;
@@ -129,6 +140,8 @@ begin
     source_equipment_id,
     allocation_id,
     planned_plan_id,
+    consumption_outcome,
+    no_use_reason,
     snapshot_json,
     note
   )
@@ -147,6 +160,11 @@ begin
     nullif(btrim(coalesce(elem.value ->> 'source_equipment_id', elem.value -> 'snapshot_json' ->> 'source_equipment_id', '')), '')::uuid,
     nullif(btrim(coalesce(elem.value ->> 'allocation_id', elem.value -> 'snapshot_json' ->> 'allocation_id', '')), '')::uuid,
     nullif(btrim(coalesce(elem.value ->> 'planned_plan_id', elem.value -> 'snapshot_json' ->> 'plan_id', '')), '')::uuid,
+    lower(coalesce(
+      nullif(btrim(elem.value ->> 'consumption_outcome'), ''),
+      case when nullif(btrim(coalesce(elem.value ->> 'actual_qty', '')), '')::numeric = 0 then 'no_use' else 'used' end
+    )),
+    nullif(btrim(coalesce(elem.value ->> 'no_use_reason', elem.value -> 'snapshot_json' ->> 'no_use_reason', '')), ''),
     case
       when elem.value ? 'snapshot_json' then elem.value -> 'snapshot_json'
       else '{}'::jsonb
@@ -165,9 +183,30 @@ begin
   if exists (
     select 1
     from batch_step_material_actual_input
-    where actual_qty <= 0
+    where actual_qty < 0
   ) then
-    raise exception 'BSSMA006: actual_qty must be greater than zero';
+    raise exception 'BSSMA006: actual_qty cannot be negative';
+  end if;
+
+  if exists (
+    select 1
+    from batch_step_material_actual_input
+    where actual_qty > 0
+      and (consumption_outcome <> 'used' or no_use_reason is not null)
+  ) then
+    raise exception 'BSSMA034: positive actual requires used outcome without a no-use reason';
+  end if;
+
+  if exists (
+    select 1
+    from batch_step_material_actual_input
+    where actual_qty = 0 and (
+         consumption_outcome <> 'no_use'
+         or planned_plan_id is null
+         or no_use_reason is null
+       )
+  ) then
+    raise exception 'BSSMA035: zero actual requires a planned no-use outcome and reason';
   end if;
 
   if exists (
@@ -321,6 +360,7 @@ begin
   if exists (
     select 1
     from batch_step_material_actual_input
+    where actual_qty > 0
   ) and v_source_site_id is null then
     raise exception 'BSSMA018: source site could not be resolved from batch metadata';
   end if;
@@ -711,6 +751,8 @@ begin
            else null
          end,
          actual_qty = input_row.actual_qty,
+         consumption_outcome = input_row.consumption_outcome,
+         no_use_reason = input_row.no_use_reason,
          uom_id = input_row.uom_id,
          consumed_at = input_row.consumed_at,
          snapshot_json = jsonb_strip_nulls(input_row.snapshot_json || jsonb_build_object(
@@ -738,6 +780,8 @@ begin
     batch_material_plan_id,
     unplanned_reason,
     actual_qty,
+    consumption_outcome,
+    no_use_reason,
     uom_id,
     consumed_at,
     snapshot_json,
@@ -757,6 +801,8 @@ begin
       else null
     end,
     input_row.actual_qty,
+    input_row.consumption_outcome,
+    input_row.no_use_reason,
     input_row.uom_id,
     input_row.consumed_at,
     jsonb_strip_nulls(input_row.snapshot_json || jsonb_build_object(
@@ -796,4 +842,4 @@ end;
 $$;
 revoke execute on function public.batch_step_save_material_actuals(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_material_actuals(uuid, jsonb) to authenticated, service_role;
-comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":14}';
+comment on function public.batch_step_save_material_actuals(uuid, jsonb) is '{"version":17}';

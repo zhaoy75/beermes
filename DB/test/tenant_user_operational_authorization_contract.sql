@@ -21,10 +21,10 @@ begin
     select *
     from (values
       ('public.batch_step_save_equipment_assignments(uuid,jsonb)', '{"version":6}'),
-      ('public.batch_step_save_execution(uuid,jsonb)', '{"version":5}'),
-      ('public.batch_step_save_material_actuals(uuid,jsonb)', '{"version":14}'),
+      ('public.batch_step_save_execution(uuid,jsonb)', '{"version":6}'),
+      ('public.batch_step_save_material_actuals(uuid,jsonb)', '{"version":17}'),
       ('public.batch_step_post_inventory_outputs(uuid,jsonb)', '{"version":8}'),
-      ('public.batch_step_complete_backflush_release(uuid,jsonb)', '{"version":5}'),
+      ('public.batch_step_complete_backflush_release(uuid,jsonb)', '{"version":6}'),
       ('public.equipment_reservation_preview(jsonb)', '{"version":5}'),
       ('public.equipment_reservation_save(jsonb)', '{"version":5}'),
       ('public._equipment_reservation_transition(uuid,jsonb,text)', '{"version":3}'),

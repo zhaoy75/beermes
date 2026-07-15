@@ -35,6 +35,7 @@ public.batch_step_save_execution(
 - Reject transitions out of terminal statuses.
 - Reject missing required HACCP / CCP result statuses when completing.
 - Reject missing completion-gated trace captures, missing required trace fields, and numeric trace constraint violations when completing.
+- Before `completed`, `skipped`, or `cancelled`, enforce the shared material-consumption completion gate: every active plan needs effective posted use or a reasoned planned no-use outcome, and unresolved/reversed actuals cannot satisfy completion.
 
 ## Side Effects
 - Updates `mes.batch_step`.
@@ -45,6 +46,7 @@ public.batch_step_save_execution(
 
 ## Compatibility
 - Additive function. Does not replace or modify current production functions.
+- Stored-function version 6 adds the terminal material-consumption gate.
 
 ## Supporting Record Saves
 - `public.batch_step_save_execution_logs(uuid,jsonb)` and `public.batch_step_save_deviations(uuid,jsonb)` use `{ expected_row_version, rows }` replacement payloads.

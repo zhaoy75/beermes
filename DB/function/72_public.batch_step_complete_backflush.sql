@@ -342,6 +342,13 @@ begin
       raise exception 'BSBC011: source site could not be resolved from batch metadata';
     end if;
 
+    perform public._inventory_stocktake_lock_sites_shared(v_tenant, array[v_source_site_id]);
+    perform public._inventory_assert_no_active_stocktake(
+      v_tenant,
+      array[v_source_site_id],
+      'BSBC409'
+    );
+
     v_batch_code := upper(regexp_replace(coalesce(v_batch_code, 'BATCH'), '[^A-Za-z0-9]+', '_', 'g'));
     v_batch_code := regexp_replace(v_batch_code, '^_+|_+$', '', 'g');
     v_batch_code := coalesce(nullif(v_batch_code, ''), 'BATCH');
@@ -807,4 +814,4 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":11}';
+comment on function public.batch_step_complete_backflush(uuid, jsonb) is '{"version":12}';

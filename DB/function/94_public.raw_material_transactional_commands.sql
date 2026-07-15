@@ -248,6 +248,234 @@ $$;
 
 comment on function public._raw_material_assert_inventory_counting_site(uuid, uuid, text) is '{"version":1}';
 
+create or replace function public._raw_material_validate_attr_values(
+  p_tenant uuid,
+  p_attr_values jsonb default '[]'::jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_attr jsonb;
+  v_attr_id bigint;
+  v_definition public.attr_def%rowtype;
+  v_data_type text;
+  v_value_count integer;
+  v_value_text text;
+  v_value_num numeric;
+  v_value_date date;
+  v_value_ts timestamptz;
+  v_value_ref_type_id uuid;
+  v_registry_def_id uuid;
+  v_uom_id uuid;
+begin
+  if p_tenant is null then
+    raise exception 'RMATTR004: tenant is required';
+  end if;
+  if coalesce(jsonb_typeof(p_attr_values), 'null') <> 'array' then
+    raise exception 'RMATTR001: attr_values must be an array';
+  end if;
+  if exists (
+    select 1
+    from jsonb_array_elements(p_attr_values) attr(value)
+    where jsonb_typeof(attr.value) <> 'object'
+  ) then
+    raise exception 'RMATTR005: every attribute value must be an object';
+  end if;
+
+  for v_attr in select value from jsonb_array_elements(p_attr_values)
+  loop
+    begin
+      v_attr_id := nullif(btrim(coalesce(v_attr ->> 'attr_id', '')), '')::bigint;
+    exception when invalid_text_representation or numeric_value_out_of_range then
+      raise exception 'RMATTR003: attr_id is required and must be a bigint';
+    end;
+    if v_attr_id is null then
+      raise exception 'RMATTR003: attr_id is required and must be a bigint';
+    end if;
+
+    select definition.* into v_definition
+    from public.attr_def definition
+    where definition.tenant_id = p_tenant
+      and definition.attr_id = v_attr_id
+      and definition.domain = 'lot'
+      and definition.is_active;
+    if not found then
+      raise exception 'RMATTR006: active lot attribute definition not found: %', v_attr_id;
+    end if;
+
+    v_value_count :=
+      case when nullif(btrim(coalesce(v_attr ->> 'value_text', '')), '') is null then 0 else 1 end
+      + case when v_attr ? 'value_num' and v_attr -> 'value_num' <> 'null'::jsonb then 1 else 0 end
+      + case when v_attr ? 'value_bool' and v_attr -> 'value_bool' <> 'null'::jsonb then 1 else 0 end
+      + case when v_attr ? 'value_date' and v_attr -> 'value_date' <> 'null'::jsonb then 1 else 0 end
+      + case when v_attr ? 'value_ts' and v_attr -> 'value_ts' <> 'null'::jsonb then 1 else 0 end
+      + case when v_attr ? 'value_json' and v_attr -> 'value_json' <> 'null'::jsonb then 1 else 0 end
+      + case when nullif(btrim(coalesce(v_attr ->> 'value_ref_type_id', '')), '') is null then 0 else 1 end;
+    if v_value_count <> 1 then
+      raise exception 'RMATTR007: attribute % requires exactly one non-null value', v_attr_id;
+    end if;
+
+    begin
+      v_uom_id := nullif(btrim(coalesce(v_attr ->> 'uom_id', '')), '')::uuid;
+    exception when invalid_text_representation then
+      raise exception 'RMATTR008: attribute % has an invalid UOM id', v_attr_id;
+    end;
+    if v_uom_id is distinct from v_definition.uom_id then
+      raise exception 'RMATTR008: attribute % UOM must match its definition', v_attr_id;
+    end if;
+
+    v_data_type := lower(btrim(v_definition.data_type));
+    if v_data_type in ('string', 'text', 'enum') then
+      if nullif(btrim(coalesce(v_attr ->> 'value_text', '')), '') is null then
+        raise exception 'RMATTR009: attribute % requires value_text', v_attr_id;
+      end if;
+      v_value_text := btrim(v_attr ->> 'value_text');
+      if nullif(btrim(coalesce(v_definition.text_regex, '')), '') is not null then
+        begin
+          if v_value_text !~ v_definition.text_regex then
+            raise exception 'RMATTR010: attribute % does not match its text pattern', v_attr_id;
+          end if;
+        exception when invalid_regular_expression then
+          raise exception 'RMATTR010: attribute % has an invalid configured text pattern', v_attr_id;
+        end;
+      end if;
+      if v_definition.allowed_values is not null
+         and (case jsonb_typeof(v_definition.allowed_values)
+           when 'array' then jsonb_array_length(v_definition.allowed_values) > 0
+           when 'object' then exists (
+             select 1 from jsonb_object_keys(v_definition.allowed_values)
+           )
+           else false
+         end)
+         and not (
+           (
+             jsonb_typeof(v_definition.allowed_values) = 'array'
+             and exists (
+               select 1
+               from jsonb_array_elements_text(v_definition.allowed_values) allowed(value)
+               where btrim(allowed.value) = v_value_text
+             )
+           )
+           or (
+             jsonb_typeof(v_definition.allowed_values) = 'object'
+             and (
+               v_definition.allowed_values ? v_value_text
+               or exists (
+                 select 1
+                 from jsonb_each_text(v_definition.allowed_values) allowed(key, value)
+                 where btrim(allowed.value) = v_value_text
+               )
+             )
+           )
+         ) then
+        raise exception 'RMATTR011: attribute % is outside its allowed values', v_attr_id;
+      end if;
+    elsif v_data_type in ('number', 'numeric', 'decimal', 'integer') then
+      if not (v_attr ? 'value_num') or v_attr -> 'value_num' = 'null'::jsonb then
+        raise exception 'RMATTR009: attribute % requires value_num', v_attr_id;
+      end if;
+      begin
+        v_value_num := (v_attr ->> 'value_num')::numeric;
+      exception when invalid_text_representation or numeric_value_out_of_range then
+        raise exception 'RMATTR012: attribute % requires a valid finite number', v_attr_id;
+      end;
+      if v_value_num::text in ('NaN', 'Infinity', '-Infinity')
+         or (v_data_type = 'integer' and trunc(v_value_num) <> v_value_num)
+         or (v_definition.num_min is not null and v_value_num < v_definition.num_min)
+         or (v_definition.num_max is not null and v_value_num > v_definition.num_max) then
+        raise exception 'RMATTR012: attribute % violates its numeric constraints', v_attr_id;
+      end if;
+    elsif v_data_type in ('boolean', 'bool') then
+      if not (v_attr ? 'value_bool')
+         or jsonb_typeof(v_attr -> 'value_bool') <> 'boolean' then
+        raise exception 'RMATTR009: attribute % requires boolean value_bool', v_attr_id;
+      end if;
+    elsif v_data_type = 'date' then
+      if not (v_attr ? 'value_date')
+         or jsonb_typeof(v_attr -> 'value_date') <> 'string'
+         or coalesce(v_attr ->> 'value_date', '') !~ '^\d{4}-\d{2}-\d{2}$' then
+        raise exception 'RMATTR009: attribute % requires YYYY-MM-DD value_date', v_attr_id;
+      end if;
+      begin
+        v_value_date := (v_attr ->> 'value_date')::date;
+      exception when invalid_datetime_format or datetime_field_overflow then
+        raise exception 'RMATTR013: attribute % has an invalid date', v_attr_id;
+      end;
+    elsif v_data_type in ('timestamp', 'timestamptz', 'datetime') then
+      if not (v_attr ? 'value_ts')
+         or jsonb_typeof(v_attr -> 'value_ts') <> 'string'
+         or coalesce(v_attr ->> 'value_ts', '') !~* '(z|[+-]\d{2}:\d{2})$' then
+        raise exception 'RMATTR009: attribute % requires timezone-qualified value_ts', v_attr_id;
+      end if;
+      begin
+        v_value_ts := (v_attr ->> 'value_ts')::timestamptz;
+      exception when invalid_datetime_format or datetime_field_overflow then
+        raise exception 'RMATTR013: attribute % has an invalid timestamp', v_attr_id;
+      end;
+    elsif v_data_type = 'json' then
+      if not (v_attr ? 'value_json') or v_attr -> 'value_json' = 'null'::jsonb then
+        raise exception 'RMATTR009: attribute % requires value_json', v_attr_id;
+      end if;
+    elsif v_data_type = 'ref' then
+      if v_definition.ref_kind = 'type_def' then
+        if nullif(btrim(coalesce(v_attr ->> 'value_ref_type_id', '')), '') is null then
+          raise exception 'RMATTR009: attribute % requires value_ref_type_id', v_attr_id;
+        end if;
+        begin
+          v_value_ref_type_id := (v_attr ->> 'value_ref_type_id')::uuid;
+        exception when invalid_text_representation then
+          raise exception 'RMATTR014: attribute % has an invalid type reference', v_attr_id;
+        end;
+        if not exists (
+          select 1
+          from public.type_def reference
+          where reference.tenant_id = p_tenant
+            and reference.type_id = v_value_ref_type_id
+            and reference.domain = v_definition.ref_domain
+            and reference.is_active
+        ) then
+          raise exception 'RMATTR014: attribute % type reference is inactive or outside its domain', v_attr_id;
+        end if;
+      elsif v_definition.ref_kind = 'registry_def' then
+        if not (v_attr ? 'value_json')
+           or jsonb_typeof(v_attr -> 'value_json') <> 'object'
+           or nullif(btrim(coalesce(v_attr #>> '{value_json,def_id}', '')), '') is null
+           or v_attr #>> '{value_json,kind}' is distinct from v_definition.ref_domain then
+          raise exception 'RMATTR009: attribute % requires a typed registry value_json reference', v_attr_id;
+        end if;
+        begin
+          v_registry_def_id := (v_attr #>> '{value_json,def_id}')::uuid;
+        exception when invalid_text_representation then
+          raise exception 'RMATTR014: attribute % has an invalid registry reference', v_attr_id;
+        end;
+        if not exists (
+          select 1
+          from public.registry_def reference
+          where reference.def_id = v_registry_def_id
+            and reference.kind = v_definition.ref_domain
+            and reference.is_active
+            and (
+              reference.scope = 'system'
+              or (reference.scope = 'tenant' and reference.owner_id = p_tenant)
+              or (reference.scope = 'user' and reference.owner_id = auth.uid())
+            )
+        ) then
+          raise exception 'RMATTR014: attribute % registry reference is inactive or outside its kind', v_attr_id;
+        end if;
+      else
+        raise exception 'RMATTR014: attribute % uses an unsupported reference kind', v_attr_id;
+      end if;
+    else
+      raise exception 'RMATTR015: attribute % uses unsupported data type %', v_attr_id, v_definition.data_type;
+    end if;
+  end loop;
+end;
+$$;
+comment on function public._raw_material_validate_attr_values(uuid, jsonb) is '{"version":1}';
+
 create or replace function public._raw_material_save_lot_attrs(
   p_tenant uuid,
   p_lot_id uuid,
@@ -426,6 +654,8 @@ begin
     raise exception 'RMINVC002: material_id, site_id, uom_id, and positive qty are required';
   end if;
   perform public._raw_material_assert_inventory_counting_site(v_tenant, v_site_id, 'RMINVC003');
+  perform public._inventory_stocktake_lock_sites_shared(v_tenant, array[v_site_id]);
+  perform public._inventory_assert_no_active_stocktake(v_tenant, array[v_site_id], 'RMINVC409');
 
   insert into public.lot (
     tenant_id,
@@ -516,7 +746,7 @@ begin
 end;
 $$;
 
-comment on function public.raw_material_inventory_create(jsonb) is '{"version":2}';
+comment on function public.raw_material_inventory_create(jsonb) is '{"version":3}';
 
 create or replace function public.raw_material_inventory_adjust(p_lot_id uuid, p_doc jsonb)
 returns jsonb
@@ -527,6 +757,7 @@ as $$
 declare
   v_tenant uuid;
   v_lot record;
+  v_lock_site_id uuid;
   v_next_qty numeric;
   v_current_qty numeric;
   v_delta numeric;
@@ -541,6 +772,18 @@ begin
   end if;
 
   v_tenant := public._assert_tenant();
+  select lot.site_id into v_lock_site_id
+  from public.lot lot
+  where lot.tenant_id = v_tenant and lot.id = p_lot_id;
+  if not found then
+    raise exception 'RMINVA002: lot not found: %', p_lot_id;
+  end if;
+  if v_lock_site_id is null then
+    raise exception 'RMINVA003: lot site is required';
+  end if;
+  perform public._raw_material_assert_inventory_counting_site(v_tenant, v_lock_site_id, 'RMINVA006');
+  perform public._inventory_stocktake_lock_sites_shared(v_tenant, array[v_lock_site_id]);
+  perform public._inventory_assert_no_active_stocktake(v_tenant, array[v_lock_site_id], 'RMINVA409');
   perform public._lock_lots(array[p_lot_id]);
 
   select *
@@ -556,7 +799,9 @@ begin
   if v_lot.site_id is null then
     raise exception 'RMINVA003: lot site is required';
   end if;
-  perform public._raw_material_assert_inventory_counting_site(v_tenant, v_lot.site_id, 'RMINVA006');
+  if v_lot.site_id is distinct from v_lock_site_id then
+    raise exception 'RMINVA409: lot site changed while waiting; retry the adjustment';
+  end if;
 
   v_next_qty := coalesce(nullif(p_doc ->> 'next_qty', '')::numeric, nullif(p_doc ->> 'qty', '')::numeric);
   v_uom_id := coalesce(nullif(p_doc ->> 'uom_id', '')::uuid, v_lot.uom_id);
@@ -661,7 +906,7 @@ begin
 end;
 $$;
 
-comment on function public.raw_material_inventory_adjust(uuid, jsonb) is '{"version":4}';
+comment on function public.raw_material_inventory_adjust(uuid, jsonb) is '{"version":5}';
 
 create or replace function public.raw_material_inventory_move(p_lot_id uuid, p_doc jsonb)
 returns jsonb
@@ -672,6 +917,7 @@ as $$
 declare
   v_tenant uuid;
   v_lot record;
+  v_lock_site_id uuid;
   v_dest_site_id uuid;
   v_uom_id uuid;
   v_qty numeric;
@@ -685,6 +931,29 @@ begin
   end if;
 
   v_tenant := public._assert_tenant();
+  v_dest_site_id := nullif(p_doc ->> 'dest_site_id', '')::uuid;
+  select lot.site_id into v_lock_site_id
+  from public.lot lot
+  where lot.tenant_id = v_tenant and lot.id = p_lot_id;
+  if not found then
+    raise exception 'RMINVM002: lot not found: %', p_lot_id;
+  end if;
+  if v_lock_site_id is null then
+    raise exception 'RMINVM003: source site is required';
+  end if;
+  if v_dest_site_id is null or v_dest_site_id = v_lock_site_id then
+    raise exception 'RMINVM004: different destination site is required';
+  end if;
+  perform public._raw_material_assert_inventory_counting_site(v_tenant, v_dest_site_id, 'RMINVM007');
+  perform public._inventory_stocktake_lock_sites_shared(
+    v_tenant,
+    array[v_lock_site_id, v_dest_site_id]
+  );
+  perform public._inventory_assert_no_active_stocktake(
+    v_tenant,
+    array[v_lock_site_id, v_dest_site_id],
+    'RMINVM409'
+  );
   perform public._lock_lots(array[p_lot_id]);
 
   select *
@@ -700,17 +969,15 @@ begin
   if v_lot.site_id is null then
     raise exception 'RMINVM003: source site is required';
   end if;
+  if v_lot.site_id is distinct from v_lock_site_id then
+    raise exception 'RMINVM409: lot site changed while waiting; retry the move';
+  end if;
 
-  v_dest_site_id := nullif(p_doc ->> 'dest_site_id', '')::uuid;
   v_uom_id := coalesce(nullif(p_doc ->> 'uom_id', '')::uuid, v_lot.uom_id);
   v_qty := public._raw_material_lot_site_qty(v_tenant, p_lot_id, v_lot.site_id, v_lot.uom_id);
   v_movement_at := coalesce(nullif(p_doc ->> 'movement_at', '')::timestamptz, now());
   v_doc_no := coalesce(nullif(btrim(p_doc ->> 'doc_no'), ''), public._raw_material_generate_doc_no('RMITR', v_movement_at));
 
-  if v_dest_site_id is null or v_dest_site_id = v_lot.site_id then
-    raise exception 'RMINVM004: different destination site is required';
-  end if;
-  perform public._raw_material_assert_inventory_counting_site(v_tenant, v_dest_site_id, 'RMINVM007');
   if v_uom_id is null or v_qty <= 0 then
     raise exception 'RMINVM005: move requires positive current quantity and uom_id';
   end if;
@@ -806,7 +1073,7 @@ begin
 end;
 $$;
 
-comment on function public.raw_material_inventory_move(uuid, jsonb) is '{"version":4}';
+comment on function public.raw_material_inventory_move(uuid, jsonb) is '{"version":5}';
 
 create or replace function public.raw_material_inventory_dispose(p_lot_id uuid, p_doc jsonb default '{}'::jsonb)
 returns jsonb
@@ -817,6 +1084,7 @@ as $$
 declare
   v_tenant uuid;
   v_lot record;
+  v_lock_site_id uuid;
   v_current_qty numeric;
   v_qty numeric;
   v_remaining_qty numeric;
@@ -837,6 +1105,17 @@ begin
   end if;
 
   v_tenant := public._assert_tenant();
+  select lot.site_id into v_lock_site_id
+  from public.lot lot
+  where lot.tenant_id = v_tenant and lot.id = p_lot_id;
+  if not found then
+    raise exception 'RMINVD003: lot not found: %', p_lot_id;
+  end if;
+  if v_lock_site_id is null then
+    raise exception 'RMINVD004: lot site is required';
+  end if;
+  perform public._inventory_stocktake_lock_sites_shared(v_tenant, array[v_lock_site_id]);
+  perform public._inventory_assert_no_active_stocktake(v_tenant, array[v_lock_site_id], 'RMINVD409');
   perform public._lock_lots(array[p_lot_id]);
 
   select *
@@ -851,6 +1130,9 @@ begin
   end if;
   if v_lot.site_id is null then
     raise exception 'RMINVD004: lot site is required';
+  end if;
+  if v_lot.site_id is distinct from v_lock_site_id then
+    raise exception 'RMINVD409: lot site changed while waiting; retry the disposal';
   end if;
 
   v_uom_id := coalesce(nullif(p_doc ->> 'uom_id', '')::uuid, v_lot.uom_id);
@@ -1122,6 +1404,12 @@ begin
   if v_movement.dest_site_id is null then
     raise exception 'RMRCPPOST004: destination site is required';
   end if;
+  perform public._inventory_stocktake_lock_sites_shared(v_tenant, array[v_movement.dest_site_id]);
+  perform public._inventory_assert_no_active_stocktake(
+    v_tenant,
+    array[v_movement.dest_site_id],
+    'RMRCPPOST409'
+  );
 
   for v_line in
     select *
@@ -1299,6 +1587,7 @@ revoke execute on function public._raw_material_generate_lot_no(text, timestampt
 revoke execute on function public._raw_material_lot_site_qty(uuid, uuid, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public._raw_material_refresh_projection_locked(uuid, uuid) from public, anon, authenticated;
 revoke execute on function public._raw_material_assert_inventory_counting_site(uuid, uuid, text) from public, anon, authenticated;
+revoke execute on function public._raw_material_validate_attr_values(uuid, jsonb) from public, anon, authenticated;
 revoke execute on function public._raw_material_save_lot_attrs(uuid, uuid, jsonb, jsonb) from public, anon, authenticated;
 revoke execute on function public._raw_material_posted_movement(uuid, text, public.inv_doc_type, timestamptz, uuid, uuid, text, text, jsonb) from public, anon, authenticated;
 
@@ -1322,9 +1611,9 @@ grant execute on function public.raw_material_receipt_save_and_post(jsonb) to au
 grant execute on function public.raw_material_receipt_delete(uuid) to authenticated, service_role;
 grant execute on function public.inv_inventory_refresh_projection(uuid[]) to service_role;
 
-comment on function public.raw_material_inventory_dispose(uuid, jsonb) is '{"version":4}';
+comment on function public.raw_material_inventory_dispose(uuid, jsonb) is '{"version":5}';
 comment on function public.raw_material_receipt_save(jsonb) is '{"version":1}';
-comment on function public.raw_material_receipt_post(uuid) is '{"version":1}';
+comment on function public.raw_material_receipt_post(uuid) is '{"version":2}';
 comment on function public.raw_material_receipt_save_and_post(jsonb) is '{"version":1}';
 comment on function public.raw_material_receipt_delete(uuid) is '{"version":1}';
 comment on function public._raw_material_refresh_projection_locked(uuid, uuid) is '{"version":1}';

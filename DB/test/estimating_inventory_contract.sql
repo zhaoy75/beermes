@@ -2,9 +2,16 @@
 
 begin;
 
+-- The estimating migration predates durable claim immutability. A database that
+-- already has the later guard installed must replay this older migration without
+-- invoking the later trigger; rollback restores the deployed trigger.
+drop trigger if exists trg_batch_material_actual_inventory_claim on mes.batch_material_actual;
+drop trigger if exists trg_batch_material_actual_claim_deferred on mes.batch_material_actual;
+
 \ir ../ddl/zz_estimating_inventory.sql
 -- Deployment migration must be safe when replayed by recovery/repair tooling.
 \ir ../ddl/zz_estimating_inventory.sql
+\ir ../ddl/zz_raw_material_stocktake_consumption.sql
 \ir ../function/116_public.estimating_inventory.sql
 \ir ../function/117_public.procurement_commands.sql
 
@@ -54,8 +61,8 @@ begin
     raise exception 'receipt/reversal linkage contract failed';
   end if;
 
-  if obj_description('public.raw_material_supply_projection_get(jsonb)'::regprocedure, 'pg_proc') <> '{"version":1}'
-     or obj_description('public.raw_material_supply_timeline_get(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":1}'
+  if obj_description('public.raw_material_supply_projection_get(jsonb)'::regprocedure, 'pg_proc') <> '{"version":3}'
+     or obj_description('public.raw_material_supply_timeline_get(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":3}'
      or obj_description('public.batch_material_plan_save_command(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":1}'
      or obj_description('public.replenishment_policy_save_command(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":1}'
      or obj_description('public.purchase_order_save_command(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":1}'
@@ -274,10 +281,10 @@ begin
 
   insert into mes.batch_material_actual (
     tenant_id, batch_id, material_id, actual_qty, uom_id,
-    batch_material_plan_id, snapshot_json, created_by
+    batch_material_plan_id, consumption_outcome, snapshot_json, created_by
   ) values (
     v_fixture.tenant_id, v_batch_id, v_fixture.material_id, 1, v_alt_uom_id,
-    v_plan_id, '{}'::jsonb, v_fixture.user_id
+    v_plan_id, 'used', '{}'::jsonb, v_fixture.user_id
   ) returning id into v_actual_id;
 
   v_projection := public.raw_material_supply_projection_get(jsonb_build_object(
@@ -330,6 +337,22 @@ begin
     'site_id', v_fixture.site_id,
     'page_size', 1
   ));
+  if coalesce((v_projection ->> 'projection_complete')::boolean, true)
+     or coalesce((v_projection ->> 'suggestions_enabled')::boolean, true) then
+    raise exception 'ambiguous legacy production-issue linkage did not fail projection completeness: %',
+      v_projection;
+  end if;
+
+  update mes.batch_material_actual
+     set inventory_issue_movement_id = v_actual_movement_id,
+         inventory_posted_at = now()
+   where id = v_actual_id;
+
+  v_projection := public.raw_material_supply_projection_get(jsonb_build_object(
+    'material_id', v_fixture.material_id,
+    'site_id', v_fixture.site_id,
+    'page_size', 1
+  ));
   v_forecast_after := coalesce((v_projection -> 'rows' -> 0 ->> 'forecast_demand_qty')::numeric, 0);
   if v_forecast_after <> v_forecast_before + 12 then
     raise exception 'posted converted consumption did not reduce summary demand: %, %', v_forecast_before, v_forecast_after;
@@ -356,6 +379,10 @@ begin
     raise exception 'posted material actual deletion was accepted';
   end if;
 
+  update mes.batch_material_actual
+     set inventory_issue_movement_id = null,
+         inventory_posted_at = null
+   where id = v_actual_id;
   delete from public.inv_movements where id = v_actual_movement_id;
   delete from mes.batch_material_actual where id = v_actual_id;
   v_plan_result := public.batch_material_plan_save_command(v_batch_id, jsonb_build_object(

@@ -23,6 +23,7 @@ public.raw_material_inventory_dispose(
 ## Behavior
 - Requires an authenticated tenant context via `public._assert_tenant()`.
 - Locks the target lot.
+- Takes the shared inventory-site transaction lock and rejects disposal while the source site has an active stocktake.
 - Computes current lot/site balance from posted movement lines in the lot UOM.
 - Rejects `p_doc.uom_id` values that differ from the lot UOM. This function does not perform UOM conversion.
 - If `p_doc.qty` is absent, disposes the full current balance.
@@ -39,4 +40,4 @@ public.raw_material_inventory_dispose(
 - `remaining_qty`
 
 ## Version
-- `{"version":3}`
+- `{"version":5}`; version 5 adds site stocktake serialization/freeze enforcement.

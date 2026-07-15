@@ -1,5 +1,274 @@
 # Current Task
 
+## Active Fix: Follow-up Raw-Material Integrity Review
+
+### Goal
+- Close the three remaining high-severity findings from the second source review.
+- Make material-actual draft saving serialize correctly with batch/step terminal transitions.
+- Prevent migrations from creating or retaining semantically invalid durable consumption claims.
+- Enforce lot-attribute data types and configured constraints in the database for stocktake-created lots.
+
+### Scope
+- Acquire the batch lock before the step lock, then read and validate current batch/step statuses from the locked rows in `batch_step_save_material_actuals`.
+- Backfill a legacy issue claim only when exactly one tagged production issue has an exact six-decimal quantity total and every tagged line matches the actual material, UOM, and batch.
+- Conservatively clear existing invalid issue/reversal claim pointers while retaining the movement ledger and material actual for explicit business repair; keep such rows unresolved and fail closed.
+- Add reusable server-side typed attribute-value validation for text, number, boolean, date, timestamp, JSON, `type_def` references, and `registry_def` references, including UOM, range, regex, allowed-value, domain, and active-reference checks.
+- Revalidate new-lot attributes both when an unexpected stocktake line is added and immediately before its lot is created during stocktake posting.
+- Add rollback-only SQL contracts for migration backfill/repair semantics, locked-status source structure, and invalid attribute payloads.
+- Update function/error/design documentation and stored-function versions for changed behavior.
+
+### Non-Goals
+- Do not fix the medium findings for claim-trigger line identity, duplicate UI attribute definitions, cumulative preview allocation, or inactive-tab caching in this pass.
+- Do not change the three-table stocktake model, public RPC signatures, procurement lifecycle, projection formula, or inventory quantity semantics.
+- Do not infer or fabricate historical consumption quantities. Invalid legacy claims become unresolved; their movements and actual rows remain intact.
+- Do not deploy to stage as part of this task.
+
+### Affected Files
+- `specs/current-task.md`
+- `specs/raw-material-inventory-workspace-grand-design.md`
+- `DB/ddl/zz_raw_material_stocktake_consumption.sql`
+- `DB/function/94_public.raw_material_transactional_commands.sql`
+- `DB/function/98_public.batch_step_save_material_actuals.sql`
+- `DB/function/118_public.raw_material_stocktake_consumption.sql`
+- `DB/test/raw_material_stocktake_consumption_contract.sql`
+- `DB/test/equipment_material_unified_management_contract.sql`
+- `DB/test/phase2_release_blockers_contract.sql`
+- `DB/test/tenant_user_operational_authorization_contract.sql`
+- `docs/db/function/public.batch_step_save_material_actuals.md`
+- `docs/db/function/public.raw-material-stocktake.md`
+- `docs/db/function/public.batch-step-material-consumption.md`
+- `docs/db/function/stored-function-error-catalog.md`
+
+### Data Model / API Changes
+- No table, column, or public function signature changes are introduced.
+- Invalid legacy issue claims are repaired by clearing only `inventory_issue_movement_id`, `inventory_posted_at`, `inventory_reversal_movement_id`, and `inventory_reversed_at`; source movements and actual facts are not deleted or rewritten.
+- `batch_step_save_material_actuals(uuid,jsonb)` keeps its request/response shape but evaluates terminal status only after acquiring batch-then-step row locks.
+- New-lot `attr_values` keeps its existing JSON shape, but the server now rejects a value column that disagrees with `attr_def.data_type` or violates the definition's configured constraints/reference/UOM contract.
+
+### Validation Plan
+- Replay the additive migration twice and assert valid legacy candidates are claimed while wrong-quantity or wrong-identity candidates remain unclaimed; assert no invalid pre-existing claim survives replay.
+- Add database contract cases for wrong value column, numeric range, text regex/allowed values, attribute UOM, inactive/wrong-domain `type_def`, and malformed/wrong-kind `registry_def` references.
+- Assert stored-function source locks the batch before the step and evaluates statuses from those locked rows; retain runtime terminal-save coverage.
+- Run the raw-material stocktake/consumption and estimating-inventory rollback-only SQL contracts.
+- Run all relevant SQL contract suites, frontend unit tests where available, lint, type-check, production build, stored-function version checks, and scoped whitespace checks.
+
+### Final Decisions
+- `batch_step_save_material_actuals` now resolves the step's batch ID, acquires the batch row lock through `_assert_live_batch_for_write`, then locks the step and evaluates both terminal statuses from those locked rows. The public payload remains unchanged and the function advances to version 17.
+- Legacy claim migration uses one semantic predicate for repair/backfill: exactly one effective posted issue chain, exact six-decimal tagged-line total, and matching material/UOM/batch on every tagged line. A posted issue with no inverse or a void issue with exactly one posted adjustment inverse is eligible; other status/reversal shapes remain unresolved.
+- Migration replay clears only invalid issue/reversal pointers and timestamps under an exclusive table lock with existing claim triggers restored before lock release. It never deletes or rewrites a movement, material actual, or quantity. Valid candidates are backfilled; invalid candidates remain `要確認`.
+- `_raw_material_validate_attr_values(uuid,jsonb)` is the reusable typed definition validator. Stocktake maps its internal `RMATTR` failures to `IST250`, validates on unexpected-line creation, and validates again under stocktake locks immediately before creating a positive-variance lot.
+- Attribute validation enforces exact typed value columns, definition UOM, numeric/integer bounds, text regex/non-empty allowed values, `YYYY-MM-DD` dates, timezone-qualified timestamps, JSON presence, and active same-domain/kind references. Stocktake validation/post functions advance to versions 2/3/3 respectively.
+
+### Validation Results
+- `DB/test/raw_material_stocktake_consumption_contract.sql`: passed and rolled back after repeated runs. It replays the additive migration twice, proves valid candidate backfill, rejects wrong-quantity/wrong-identity candidates, rejects invalid reversal chains, and verifies no invalid claim survives replay. The existing local wrong-quantity claim was detected and its pointers were cleared inside the transaction before rollback.
+- The same contract passed typed value-column, numeric range, text regex/allowed-value, definition-UOM, invalid date, timezone-less timestamp, wrong/inactive type reference, wrong-kind registry reference, valid all-type persistence, and post-time revalidation coverage.
+- `DB/test/estimating_inventory_contract.sql`, `DB/test/equipment_material_unified_management_contract.sql`, `DB/test/phase2_release_blockers_contract.sql`, and `DB/test/tenant_user_operational_authorization_contract.sql`: passed and rolled back.
+- `npm run type-check`: passed.
+- Targeted ESLint for the raw-material workspace, stocktake, batch-step execution, planning/orders, inventory edit, routes, and workspace tabs: passed.
+- `npm run build:localtest`: passed; the existing large-chunk advisory remains.
+- The package has no unit-test script; rollback-only SQL contracts are the executable unit/contract coverage for these backend changes.
+- Repository-wide `npm run lint -- --no-fix` still reports 77 pre-existing errors in unrelated template/demo files. No frontend file was changed by this follow-up fix, and all feature-scoped frontend files pass ESLint.
+- Scoped `git diff --check`: passed. The repository-wide check still encounters pre-existing trailing whitespace in `todo.txt`, outside this task.
+
+## Active Fix: Raw-Material Workspace High-Severity Integrity Findings
+
+### Goal
+- Close the critical/high findings from the post-implementation source review before deployment.
+- Preserve one physical inventory effect per material actual and one completed-step correction event per original production issue.
+- Keep completed-step usage, stocktake-created lots, and estimating-inventory completeness aligned with the approved grand design.
+
+### Scope
+- Reject duplicate material-actual IDs and enforce that claimed movement-line quantity equals the claimed actual quantity.
+- Make completed/finished material actuals writable only through the internal atomic correction path; remove client authority over correction mode.
+- Lock and revalidate correction state so an already reversed/corrected issue cannot receive another replacement event.
+- Derive correction material/UOM identity from a linked plan and reject inconsistent caller values.
+- Validate stocktake UOM compatibility, carry new-lot attribute values into durable lot attributes, and require valid unexpected-new-lot data before posting.
+- Make unresolved or ambiguous legacy material usage block projection completeness/suggestions and emit migration diagnostics before constraint validation.
+- Add rollback-only regression contracts for the repaired adversarial cases and update affected UI/function documentation.
+
+### Non-Goals
+- Do not address the medium findings for cumulative multi-actual preview allocation, inactive-tab caching, site archive coordination, or service-role count-entry immutability in this pass.
+- Do not change the three-table stocktake model, procurement tables, projection formula, or tenant-safe relational-integrity decision.
+- Do not add the deferred completed-step correction UI.
+
+### Affected Files
+- `specs/current-task.md`
+- `DB/ddl/zz_raw_material_stocktake_consumption.sql`
+- `DB/function/06_public.raw_material_inventory_guards.sql`
+- `DB/function/98_public.batch_step_save_material_actuals.sql`
+- `DB/function/116_public.estimating_inventory.sql`
+- `DB/function/118_public.raw_material_stocktake_consumption.sql`
+- `DB/test/raw_material_stocktake_consumption_contract.sql`
+- `DB/test/estimating_inventory_contract.sql`
+- `DB/test/equipment_material_unified_management_contract.sql`
+- `DB/test/phase2_release_blockers_contract.sql`
+- `DB/test/tenant_user_operational_authorization_contract.sql`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/views/Pages/RawMaterialStocktake.vue`
+- `beeradmin_tail/src/locales/en.json`
+- `beeradmin_tail/src/locales/ja.json`
+- `docs/UI/batch_step_execution.md`
+- `docs/UI/raw-material-inventory-workspace.md`
+- `docs/db/estimating-inventory.md`
+- `docs/db/function/public.batch-step-material-consumption.md`
+- `docs/db/function/public.batch_step_save_material_actuals.md`
+- `docs/db/function/public.raw-material-stocktake.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `specs/raw-material-inventory-workspace-grand-design.md`
+
+### Data Model / API Changes
+- Keep all public function signatures stable. Duplicate `actual_ids`, external `correction_mode`, terminal-step draft saves, repeated correction targets, and plan/material/UOM mismatches become explicit validation failures.
+- `new_lot_doc.attr_values` is the canonical stocktake payload for durable `entity_attr` lot values; the stocktake post command persists it with the existing lot-attribute helper.
+- Projection completeness additionally treats positive unclaimed actuals with production-issue metadata as unresolved legacy consumption.
+- No new table or column is introduced.
+
+### Validation Plan
+- Extend SQL contracts for duplicate IDs, terminal-step save/post rejection, one-time correction, plan identity, UOM compatibility, new-lot attribute persistence, and unresolved legacy projection completeness.
+- Run the raw-material stocktake/consumption and estimating-inventory rollback-only SQL contracts.
+- Run focused frontend lint, project type-check, and production build.
+- Run scoped whitespace checks and confirm stored-function version comments match changed behavior.
+
+### Final Decisions
+- Material-consumption preview accepts each actual ID exactly once. The durable claim guard requires the matching movement-line total to equal the actual quantity at six-decimal precision.
+- Ordinary material-actual save/post is unavailable for terminal steps and finished batches. Completed/backflush correction authority is transaction-local to the tenant-admin correction command; it cannot be enabled by a client flag.
+- One original issue can be reversed/corrected once. Correction locks and revalidates its batch, step, and issue, and derives plan-linked material/UOM identity from the plan.
+- Unexpected stocktake lines accept only a compatible UOM. New-lot assigned/required attributes are validated, retained in the line snapshot, and persisted to `entity_attr` during the same posting transaction.
+- Ambiguous or invalid legacy issue linkage is reported before constraint validation, blocks terminal completion, marks projection incomplete, and disables suggestions for included demand rather than being guessed.
+
+### Validation Results
+- `DB/test/raw_material_stocktake_consumption_contract.sql`: passed and rolled back. Coverage includes double migration replay, duplicate actual rejection, client correction-mode rejection, linked-plan identity, exact issue/one-time reversal, terminal save/post blocking, incompatible unexpected UOM, and new-lot attribute persistence.
+- `DB/test/estimating_inventory_contract.sql`: passed and rolled back. Coverage includes ambiguous legacy issue metadata forcing `projection_complete = false` and `suggestions_enabled = false` before a durable claim is established.
+- `DB/test/equipment_material_contract.sql`, `DB/test/equipment_material_unified_management_contract.sql`, `DB/test/phase2_release_blockers_contract.sql`, and `DB/test/tenant_user_operational_authorization_contract.sql`: passed and rolled back after their stored-function version assertions were aligned with the delivered APIs.
+- Focused ESLint for `BatchStepExecution.vue` and `RawMaterialStocktake.vue`: passed.
+- Vue/TypeScript type-check: passed.
+- English/Japanese locale JSON parsing: passed.
+- Production build: passed; the existing chunk-size advisory remains.
+- Scoped trailing-whitespace and tracked-diff checks: passed.
+- The frontend package has no unit-test script; the rollback-only SQL contracts are the executable unit/contract coverage for these database behaviors.
+- The local test database diagnostic found one pre-existing legacy actual (`471a83ce-67ea-430c-948f-a352ae254456`) whose claimed quantity is `2` but whose matching issue-line total is `1`. The fix now fails closed and reports it; correcting that historical business fact requires an explicit data-repair decision and is not guessed by this change.
+
+## Active Implementation: Unified Raw-Material Inventory, Stocktake, and Consumption Workspace
+
+### Goal
+- Implement the approved raw-material workspace that connects physical inventory, estimated inventory, purchasing, and PO-linked receiving without mixing their authoritative data models.
+- Let users move naturally from shortage review to purchase draft, order confirmation, partial/full receipt, and refreshed physical/projected inventory.
+- Add an auditable `棚卸し` workflow and complete the design boundary between batch-step material actual entry and inventory-effective consumption posting.
+
+### Scope
+- Deliver one parent workspace with `実在庫`, `見込在庫`, `発注・入荷`, and `棚卸し` tabs while preserving legacy route entry points.
+- Define shared filter/context behavior, tab-specific actions, deep links, responsive layouts, loading/error/empty states, permissions, and accessibility policy.
+- Define an `入荷登録` workflow for confirmed/partially received purchase orders that prefills immutable order information and requires confirmation of actual receipt information.
+- Reuse the existing PO receipt command so successful receipt creates linked movement/lot/inventory history, reduces PO open quantity, advances status, and refreshes actual/projected inventory atomically.
+- Define partial-receipt, multi-destination, duplicate-submit, stale-version, validation, and failure-recovery behavior.
+- Define route compatibility, rollout sequencing, acceptance criteria, and explicit deferred items.
+- Define stocktake scope/snapshot, blind count, recount, review/approval, adjustment posting, movement freeze, audit history, and cross-tab refresh behavior.
+- Define material-actual lifecycle states and inventory posting for `exact`, `estimate`, and `backflush` consumption modes, including lot/equipment/allocation traceability and stocktake conflicts.
+- Resolve the high-priority design review findings: serialize stocktake start against every movement writer, define a controlled stocktake-post bypass, enforce blind reads server-side, persist deterministic snapshot evidence, separate latest versus accepted counts, add a durable one-time consumption claim, and close reversal/completion state gaps.
+- Reuse the already-delivered procurement tables, estimating-inventory RPCs, PO lifecycle, receipt posting/reversal, and standalone page behavior; do not duplicate those implementations.
+- Add database contract coverage, UI/API documentation, Japanese/English labels, and deployment-order integration for the new behavior.
+
+### Non-Goals
+- Do not replace the existing procurement tables, projection formulas, PO editor, or receipt command with parallel implementations.
+- Do not merge real inventory and estimated inventory into one table or one persisted balance.
+- Do not add inventory merely by changing an order status or through an unconfirmed one-click action.
+- Do not redesign the existing purchase-order lifecycle, movement ledger, lot model, replenishment calculation, authorization model, or batch-demand calculation beyond the explicit stocktake/consumption integration contract.
+- Do not add automatic supplier ordering, automatic over-receipt, invoice matching, supplier ASN integration, or a dedicated receipt-reversal UI.
+- Do not overwrite inventory or posted material consumption in place; corrections remain compensating movements with durable history.
+- Do not include equipment-held material in the first stocktake scope; extend it only through a later position-aware counting design.
+
+### Affected Files
+- `specs/current-task.md`
+- `specs/raw-material-inventory-workspace-grand-design.md`
+- `specs/estimating-inventory-grand-design.md`
+- `DB/ddl/zz_raw_material_stocktake_consumption.sql`
+- `DB/function/06_public.raw_material_inventory_guards.sql`
+- `DB/function/72_public.batch_step_complete_backflush.sql`
+- `DB/function/94_public.raw_material_transactional_commands.sql`
+- `DB/function/97_public.batch_step_save_execution.sql`
+- `DB/function/98_public.batch_step_save_material_actuals.sql`
+- `DB/function/103_public.batch_step_complete_backflush_release.sql`
+- `DB/function/116_public.estimating_inventory.sql`
+- `DB/function/118_public.raw_material_stocktake_consumption.sql`
+- `DB/test/raw_material_stocktake_consumption_contract.sql`
+- `DB/test/estimating_inventory_contract.sql`
+- `docs/UI/raw-material-inventory-workspace.md`
+- `docs/UI/batch_step_execution.md`
+- `docs/db/estimating-inventory.md`
+- `docs/db/function/public.raw-material-stocktake.md`
+- `docs/db/function/public.raw_material_inventory_dispose.md`
+- `docs/db/function/public.batch-step-material-consumption.md`
+- `docs/db/function/public.batch_step_complete_backflush.md`
+- `docs/db/function/public.batch_step_save_execution.md`
+- `docs/db/function/public.batch_step_save_material_actuals.md`
+- `docs/db/function/public.batch_step_complete_backflush_release.md`
+- `docs/db/function/stored-function-error-catalog.md`
+- `beeradmin_tail/src/router/tenant-routes.ts`
+- `beeradmin_tail/src/components/inventory/RawMaterialWorkspaceTabs.vue`
+- `beeradmin_tail/src/views/Pages/RawMaterialInventoryWorkspace.vue`
+- `beeradmin_tail/src/views/Pages/RawMaterialStocktake.vue`
+- `beeradmin_tail/src/views/Pages/RawMaterialInventory.vue`
+- `beeradmin_tail/src/views/Pages/MaterialPlanning.vue`
+- `beeradmin_tail/src/views/Pages/PurchaseOrders.vue`
+- `beeradmin_tail/src/views/Pages/BatchStepExecution.vue`
+- `beeradmin_tail/src/locales/ja.json`
+- `beeradmin_tail/src/locales/en.json`
+
+### Data Model / API Changes
+- The workspace shell and purchasing flow continue to compose existing inventory, projection, purchase-order, and receipt APIs.
+- `public.purchase_order_receipt_preview` and `public.purchase_order_receipt_post` remain the authoritative receipt boundary.
+- Existing PO-line links, UOM conversion snapshots, inventory movements, lots, row versions, and idempotency request keys remain authoritative.
+- The design may add UI-only route query parameters for active tab and shared material/site context while retaining old-route redirects.
+- Propose durable stocktake header, scoped line, and count-entry records; final differences post ordinary linked `adjustment` movements rather than editing `lot` or `inv_inventory` directly.
+- Propose preview/save/submit/recount/post/cancel stocktake commands with row versions, deterministic locking, stable request keys, and inventory-movement blocking for the active counted scope.
+- Keep `batch_step_save_material_actuals` as the editable actual-entry boundary. Define a separate inventory-effective consumption confirmation/posting boundary for non-backflush modes while preserving backflush completion behavior.
+- Extend the stocktake header with canonical site-held movement-side/projection hashes and each line with an immutable position snapshot plus separate latest/accepted count references; revalidate full affected-lot consistency at start/post without freezing equipment-only positions.
+- Extend `mes.batch_material_actual` with durable issue/reversal movement references, correction-of reference, posting timestamps, and explicit `used`/`no_use` outcome fields; keep movement metadata for trace compatibility but do not use metadata alone as the one-time posting claim or no-use reason.
+- Define a shared/exclusive site-scoped transaction-lock protocol, database movement-boundary enforcement, and an internal-only `posting` transition that permits only the active stocktake's own adjustments.
+- Close future demand for a completed/skipped/cancelled batch step without deleting its material plans; posted consumption remains historical, while completed-step correction does not reopen demand.
+
+### Validation Plan
+- Cross-check the design against `specs/raw-material-inventory-page.md`, the estimating-inventory grand design, Material Planning/Purchase Orders UI docs, and durable quantity/date rules.
+- Verify every order status and receipt outcome has an explicit UI state and authoritative inventory/projection consequence.
+- Walk through full receipt, partial receipt, repeated partial receipt, multiple destinations, duplicate click/retry, stale order, server validation failure, and post-success refresh scenarios.
+- Run Markdown/reference consistency checks and scoped whitespace checks.
+- Verify zero/unexpected stock, blind count, recount, concurrent movement blocking, adjustment posting, cancellation, idempotent retry, and post-count projection refresh scenarios.
+- Verify draft actual save, exact-lot issue, estimated/FIFO issue, backflush completion, mixed-mode rejection or sequencing, correction, and stocktake-conflict scenarios.
+- Verify the start-versus-movement race in both commit orders, database-trigger bypass rejection, controlled stocktake adjustment allowance, server-side blind response shape, snapshot-hash drift, latest/accepted count transitions, concurrent posting of one actual, and pre/post-completion correction rules.
+- Verify completed/skipped/cancelled step plans stop contributing future demand, step hold preserves demand, and completed-step correction does not reactivate it.
+
+### Final Decisions
+- Use one `原材料在庫` parent workspace with `実在庫`, `見込在庫`, `発注・入荷`, and `棚卸し` tabs; shared navigation/context does not merge their authoritative data grains.
+- Retain `/rawMaterialInventory` as the first-release canonical route with a `tab` query and preserve Material Planning/Purchase Orders URLs through redirects or aliases.
+- Name the order receipt entry action `入荷登録` and the final mutation `受入確定`; never add inventory from a status-only or unconfirmed one-click action.
+- Enable receipt only for authorized users on open `confirmed`/`partially_received` orders. Support partial and repeated receipts and exactly one destination per submission.
+- Prefill immutable PO context, but require review of actual quantity and JST receipt time. Multi-line receipt uses explicit line selection and per-line split lots; extending the existing preview/post RPCs is sufficient and no new receipt RPC is introduced.
+- `purchase_order_receipt_post` remains the atomic mutation boundary. Success increases on-hand, reduces confirmed open incoming, reconciles PO status/open quantity, and refreshes all affected workspace tabs.
+- Add exactly three stocktake tables in the `public.inv_*` inventory domain: header, scoped position line, and immutable count entry. Composite tenant-safe foreign keys are not required for this release; commands still derive and validate tenant scope.
+- First-release stocktake covers all site-held raw-material positions at one inventory-counting site and excludes equipment-held and material-subset cycle counting.
+- `棚卸し開始` captures a reconciled blind snapshot and activates a site-position movement freeze. Count submission changes no inventory; reviewed differences post through zero-to-two linked adjustment movements, and post/cancel alone releases the freeze.
+- Stocktake start/post/cancel take an exclusive site transaction lock; ordinary inventory-effective commands take the same lock in shared mode before checking the freeze. Database movement-line/status guards enforce the invariant even if a command forgets the early check.
+- Blind counting is a server authorization rule, not only a hidden UI column. Counters never receive expected quantity or variance before review authorization.
+- Stocktake stores canonical site-held movement-side/projection hashes plus immutable position identity snapshots and revalidates affected-lot consistency at start/post. Lines distinguish the latest count attempt from the accepted final count.
+- Keep material actual entry on the batch-step page. Saving `mes.batch_material_actual` is `未反映`; only explicit exact/estimate `使用確定` or the existing backflush completion path creates effective `production_issue` movements.
+- Require current batch and step row versions for every material-consumption posting path. Each actual stores one durable issue-movement claim; posted identity is immutable after posting or reversal.
+- Simple reversal is limited to uncompleted exact/estimate steps. Completed-step and backflush corrections use an atomic full-event correction that reverses and records replacement usage or an explicit no-use outcome while preserving completed status.
+- A linked step in `completed`, `skipped`, or `cancelled` state contributes no future remaining demand. Effective physical consumption is recognized only through durable actual issue/reversal claims; ambiguous legacy linkage makes the projection incomplete rather than being guessed.
+- `batch_step_save_execution` and the backflush completion boundary enforce the same locked completion-state matrix; application roles cannot bypass it through direct step-status updates. `使用なし` is stored explicitly with a linked plan and mandatory reason.
+- Independent tab loading, fail-closed freeze checks, legacy-route compatibility, and a retained administrative finish/cancel path define degradation/rollback behavior.
+
+### Validation Results
+- Cross-check against current Raw Material Inventory, Material Planning, Purchase Orders, estimating-inventory, reconciliation, stored-function versioning, batch material actual, backflush, quantity/UOM, and JST date/time contracts: passed.
+- Unified workspace routes, four-tab navigation, stocktake list/workflow, unexpected existing/new lot input, exact/estimate `使用確定`, durable backflush claims, and terminal-step projection behavior are implemented.
+- Serialized stocktake freeze, controlled internal posting, server-blind reads, deterministic snapshot evidence, latest-versus-accepted count state, durable consumption claims/outcomes, and reversal/completion correction functions are implemented and compile in deployment order.
+- `DB/test/raw_material_stocktake_consumption_contract.sql` passes against local PostgreSQL, including DDL replay, validated claims/outcomes, permissions/version checks, blind admin read, count-key replay, command and old/new movement-side freeze rejection, reviewed variance posting/final quantity, and an exact-use post with one durable issue claim and expected inventory decrement.
+- `DB/test/estimating_inventory_contract.sql` passes with durable issue/reversal claim and terminal-step demand coverage.
+- Focused ESLint for every changed workspace/batch-step TypeScript/Vue file: passed.
+- Vue/TypeScript type-check: passed.
+- English/Japanese locale JSON parsing: passed.
+- Production build: passed. The pre-existing `>1200 kB` chunk-size advisory remains; the workspace's duplicate eager/dynamic import warning was removed by lazy-loading tab children.
+- Scoped trailing-whitespace and changed implementation/spec checks: passed. Repository-wide `git diff --check` still reports the user's pre-existing trailing space in `todo.txt:1457`; that unrelated dirty file was preserved.
+- The frontend package defines no unit-test script; the SQL rollback-only contracts are the executable unit/contract coverage for the database changes.
+
 ## Active Bug Fix: Material Planning Purchase-Order Draft Creation
 
 ### Goal

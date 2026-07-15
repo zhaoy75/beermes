@@ -151,6 +151,8 @@
   - consumed at with shared Flatpickr date-time picker
   - source equipment/tank selector; blank means ordinary site stock
   - assigned equipment selector when equipment assignments exist
+  - outcome: `使用` or planned `使用なし`
+  - mandatory no-use reason when the planned actual quantity is zero
   - note
 - default actual qty should come from scaled `mes.batch_material_plan.planned_qty`
 - users may override actual qty; save is blocked by inventory validation now, and by recipe quantity policy after that policy is implemented
@@ -182,6 +184,16 @@
 - save target:
   - `public.batch_step_save_material_actuals(p_batch_step_id uuid, p_rows jsonb)`
   - stored in `mes.batch_material_actual`
+- inventory status and actions:
+  - saving an actual displays `未反映` and changes no lot or inventory quantity
+  - positive `exact`/`estimate` rows expose `使用確定`; the operator previews the server allocation before posting
+  - `backflush` rows are posted only by the backflush completion action
+  - an effective durable issue claim displays `在庫反映済`; the row is then read-only for inventory identity fields
+  - a reversed claim displays the reversal state; completed/backflush corrections use the administrative atomic correction functions rather than editing the row
+  - `使用確定` requires current batch and step row versions, a preview hash, and a stable request key
+  - an active stocktake at the source site blocks posting without discarding saved actual input
+  - add/save/`使用確定` controls are disabled when the step is `completed`, `skipped`, or `cancelled`, or the batch is `finished`; the server independently rejects the same ordinary write paths
+  - completed-step/backflush correction is not unlocked by a client flag; it uses the separate tenant-admin atomic correction workflow
 - server validation:
   - derive tenant from JWT
   - assert selected step belongs to tenant
@@ -194,6 +206,10 @@
   - reject source candidates or saved actual rows that introduce a second source site for the same step
   - when `allocation_id` is set, revalidate its exact source and target batch/step/material-plan relationship
   - under the equipment-position/allocation locks, reject unallocated quantity above unreserved availability and allocated quantity above the linked allocation's remaining quantity
+  - require every terminal step to resolve each active plan through effective posted use or an explicit planned no-use outcome with reason
+  - reject deletion or inventory-identity editing after an issue, reversal, or correction claim exists
+  - reject duplicate selected actual IDs, and require the posted movement-line sum for each claim to equal that actual's quantity
+  - derive plan-linked correction material/UOM from the plan and reject an inconsistent lot or supplied identity
 
 ## Intermediate Output Posting
 - Output rows with `output_type = intermediate` can be posted to inventory from the output tab.

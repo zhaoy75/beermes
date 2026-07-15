@@ -189,6 +189,12 @@ begin
     perform public._assert_batch_step_trace_completion(v_snapshot_json, v_planned_params, v_actual_params);
   end if;
 
+  perform public._batch_step_material_consumption_assert_complete(
+    v_tenant,
+    p_batch_step_id,
+    v_target_status
+  );
+
   v_auto_ready_next_step := coalesce((v_patch ->> 'auto_ready_next_step')::boolean, true);
 
   update mes.batch_step s
@@ -302,6 +308,6 @@ begin
   );
 end;
 $$;
-comment on function public.batch_step_save_execution(uuid, jsonb) is '{"version":5}';
+comment on function public.batch_step_save_execution(uuid, jsonb) is '{"version":6}';
 revoke execute on function public.batch_step_save_execution(uuid, jsonb) from public, anon;
 grant execute on function public.batch_step_save_execution(uuid, jsonb) to authenticated, service_role;

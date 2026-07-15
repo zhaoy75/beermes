@@ -24,6 +24,7 @@ Complete one batch step with transactional raw-material backflush posting.
 - Actual-material rows must already exist in `mes.batch_material_actual` with positive quantity and `uom_id`.
 - Explicit-lot rows must match source site, material, UOM, and available stock.
 - Auto-allocation rows must be satisfiable from active lots in source-site FIFO order.
+- The resolved source site must not have an active stocktake; the command takes the shared site lock before inventory mutation.
 
 ## Data Access
 - Read/write: `mes.batch_step`
@@ -59,6 +60,12 @@ Complete one batch step with transactional raw-material backflush posting.
 ## Idempotency
 - Idempotent per batch step.
 - If a posted backflush movement already exists for `meta.source = 'batch_step_backflush'` and the same `batch_step_id`, the function reuses that movement and does not post duplicate consumption.
+
+## Release Boundary
+
+- Stored-function version 12 adds shared stocktake serialization/freeze enforcement.
+- Authenticated clients call `batch_step_complete_backflush_release`, which adds batch row-version, trace/HACCP, and durable material-actual claim validation.
+- This lower-level function is executable only by `service_role`; it is not a client bypass for release validation.
 
 ## Errors
 - Missing / invalid input patch data.

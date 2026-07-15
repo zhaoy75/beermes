@@ -31,7 +31,12 @@
 - Clicking the material-type field in create mode should open the shared type-selection modal.
 - The create page may receive a default material type from the inventory list page through the `materialTypeId` route query.
 - Material type is selected first.
-- Material dropdown is filtered by the selected type subtree.
+- In raw-material create mode, the material field opens the shared material picker rooted at `RAW_MATERIAL`.
+- The shared picker lists active materials under the selected type subtree and allows lightweight creation of a new raw-material master.
+- Lightweight creation captures material code, material name, base UOM, lot-managed flag, and batch-managed flag; full master maintenance remains on `原材料登録`.
+- A newly created material is selected into the inventory form, and its material type and base UOM become the values used for initial inventory registration.
+- Creating the material master is independently valid; cancelling before inventory save leaves the new material available for later use.
+- Intermediate-inventory create mode remains selection-only in this slice.
 - When editing an existing lot, material type and material preload from the lot/material master.
 - Edit and move modes should show a read-only material-type summary block.
 - Move mode should keep material selection read-only.
@@ -83,3 +88,4 @@
 - No partial-lot splitting in the first version.
 - No batch genealogy flow.
 - No dispose flow on the edit page in the first version; dispose is handled as a confirmed row action from the list page.
+- No full material-master edit or material-type creation inside inventory registration.

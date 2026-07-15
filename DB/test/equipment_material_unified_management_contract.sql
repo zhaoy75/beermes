@@ -20,7 +20,7 @@ begin
   if obj_description('public.batch_step_material_source_get(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":1}' then
     raise exception 'unexpected batch-step material source read-model version';
   end if;
-  if obj_description('public.batch_step_save_material_actuals(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":14}'
+  if obj_description('public.batch_step_save_material_actuals(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":17}'
      or obj_description('public.equipment_material_inventory_get(jsonb)'::regprocedure, 'pg_proc') <> '{"version":2}' then
     raise exception 'unexpected material save/inventory read-model version';
   end if;

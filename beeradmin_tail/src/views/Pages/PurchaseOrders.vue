@@ -1,6 +1,6 @@
 <template>
-  <AdminLayout>
-    <PageBreadcrumb :pageTitle="t('purchaseOrders.title')" />
+  <component :is="embedded ? 'div' : AdminLayout">
+    <PageBreadcrumb v-if="!embedded" :pageTitle="t('purchaseOrders.title')" />
     <main class="min-h-screen space-y-4 bg-white p-4 text-gray-900">
       <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
@@ -479,7 +479,7 @@
         </form>
       </div>
     </main>
-  </AdminLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
@@ -498,6 +498,10 @@ import {
   getCurrentTenantContext,
   getCurrentTenantMembership,
 } from '@/modules/tenant/services/tenantContext'
+
+withDefaults(defineProps<{ embedded?: boolean }>(), {
+  embedded: false,
+})
 
 type OrderRow = {
   id: string
@@ -896,7 +900,11 @@ async function openDetail(id: string) {
 }
 function closeEditor() {
   showEditor.value = false
-  if (route.params.orderId) void router.replace('/purchase-orders')
+  if (route.params.orderId || route.query.orderId) {
+    const query = { ...route.query }
+    delete query.orderId
+    void router.replace({ path: '/rawMaterialInventory', query: { ...query, tab: 'orders' } })
+  }
 }
 
 async function saveOrder() {
@@ -1066,5 +1074,6 @@ onMounted(async () => {
       ),
     )
   else if (typeof route.params.orderId === 'string') await openDetail(route.params.orderId)
+  else if (typeof route.query.orderId === 'string') await openDetail(route.query.orderId)
 })
 </script>

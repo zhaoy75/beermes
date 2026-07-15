@@ -1,6 +1,6 @@
 <template>
-  <AdminLayout>
-    <PageBreadcrumb :pageTitle="pageTitle" />
+  <component :is="embedded ? 'div' : AdminLayout">
+    <PageBreadcrumb v-if="!embedded" :pageTitle="pageTitle" />
     <div class="min-h-screen bg-white p-4 text-gray-900">
       <div class="w-full space-y-6">
         <header class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -617,7 +617,7 @@
         </div>
       </template>
     </Modal>
-  </AdminLayout>
+  </component>
 </template>
 
 <script setup lang="ts">
@@ -633,6 +633,10 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import Modal from '@/components/ui/Modal.vue'
 import { supabase } from '@/lib/supabase'
 import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
+
+withDefaults(defineProps<{ embedded?: boolean }>(), {
+  embedded: false,
+})
 
 type NameI18n = {
   ja?: string | null

@@ -173,17 +173,83 @@ begin
       on plan.tenant_id = actual.tenant_id
      and plan.id = actual.batch_material_plan_id
     join material_master material on material.material_id = plan.material_id
-    join public.inv_movement_lines movement_line
-      on movement_line.tenant_id = actual.tenant_id
-     and movement_line.meta ->> 'batch_material_actual_id' = actual.id::text
     join public.inv_movements movement
-      on movement.tenant_id = movement_line.tenant_id
-     and movement.id = movement_line.movement_id
+      on movement.tenant_id = actual.tenant_id
+     and movement.id = actual.inventory_issue_movement_id
      and movement.status = 'posted'
      and movement.doc_type = 'production_issue'
+    join public.inv_movement_lines movement_line
+      on movement_line.tenant_id = movement.tenant_id
+     and movement_line.movement_id = movement.id
+     and movement_line.meta ->> 'batch_material_actual_id' = actual.id::text
     join public.mst_uom movement_uom on movement_uom.id = movement_line.uom_id
     where actual.tenant_id = v_tenant
       and actual.batch_material_plan_id is not null
+      and actual.inventory_reversal_movement_id is null
+    group by actual.batch_material_plan_id
+  ),
+  actual_linkage_unresolved as (
+    select actual.batch_material_plan_id as plan_id,
+           count(*)::integer as unresolved_count
+    from mes.batch_material_actual actual
+    where actual.tenant_id = v_tenant
+      and actual.batch_material_plan_id is not null
+      and actual.actual_qty > 0
+      and (
+        (
+          actual.inventory_issue_movement_id is null
+          and exists (
+            select 1
+            from public.inv_movement_lines movement_line
+            join public.inv_movements movement
+              on movement.tenant_id = movement_line.tenant_id
+             and movement.id = movement_line.movement_id
+             and movement.doc_type = 'production_issue'
+            where movement_line.tenant_id = actual.tenant_id
+              and movement_line.meta ->> 'batch_material_actual_id' = actual.id::text
+          )
+        )
+        or (
+          actual.inventory_issue_movement_id is not null
+          and not (
+            coalesce((
+              select round(sum(matching_line.qty), 6)
+              from public.inv_movement_lines matching_line
+              where matching_line.tenant_id = actual.tenant_id
+                and matching_line.movement_id = actual.inventory_issue_movement_id
+                and matching_line.meta ->> 'batch_material_actual_id' = actual.id::text
+            ), 0) = round(actual.actual_qty, 6)
+            and (
+              (
+                actual.inventory_reversal_movement_id is null
+                and exists (
+                  select 1 from public.inv_movements issue
+                  where issue.tenant_id = actual.tenant_id
+                    and issue.id = actual.inventory_issue_movement_id
+                    and issue.doc_type = 'production_issue'
+                    and issue.status = 'posted'
+                )
+              )
+              or (
+                actual.inventory_reversal_movement_id is not null
+                and exists (
+                  select 1
+                  from public.inv_movements issue
+                  join public.inv_movements reversal
+                    on reversal.tenant_id = issue.tenant_id
+                   and reversal.id = actual.inventory_reversal_movement_id
+                   and reversal.reversal_of_movement_id = issue.id
+                   and reversal.status = 'posted'
+                  where issue.tenant_id = actual.tenant_id
+                    and issue.id = actual.inventory_issue_movement_id
+                    and issue.doc_type = 'production_issue'
+                    and issue.status = 'void'
+                )
+              )
+            )
+          )
+        )
+      )
     group by actual.batch_material_plan_id
   ),
   demand_raw as (
@@ -206,7 +272,7 @@ begin
         else null
       end as planned_base_qty,
       coalesce(actual.consumed_base_qty, 0) as consumed_base_qty,
-      coalesce(actual.unresolved_count, 0) as actual_unresolved_count,
+      coalesce(actual.unresolved_count, 0) + coalesce(linkage.unresolved_count, 0) as actual_unresolved_count,
       plan.planned_use_at,
       plan.uom_id,
       plan.demand_site_id,
@@ -228,14 +294,19 @@ begin
     join public.mes_batches batch
       on batch.tenant_id = plan.tenant_id
      and batch.id = plan.batch_id
+    left join mes.batch_step step
+      on step.tenant_id = plan.tenant_id
+     and step.id = plan.batch_step_id
     left join material_master material on material.material_id = plan.material_id
     left join public.mst_uom plan_uom on plan_uom.id = plan.uom_id
     left join actual_base actual on actual.plan_id = plan.id
+    left join actual_linkage_unresolved linkage on linkage.plan_id = plan.id
     where plan.tenant_id = v_tenant
       and plan.is_active
       and batch.archived_at is null
       and not (coalesce(batch.meta, '{}'::jsonb) ? 'batch_cancellation')
       and batch.status in ('planned', 'ready', 'in_progress', 'hold')
+      and (plan.batch_step_id is null or step.status::text not in ('completed', 'skipped', 'cancelled'))
       and (v_material is null or plan.material_id = v_material)
       and (v_site is null or plan.demand_site_id = v_site)
       and (v_material_type is null or material.material_type_id = v_material_type)
@@ -510,13 +581,19 @@ begin
     select
       projection.*,
       case
-        when completeness.committed_count > 0 or completeness.incoming_count > 0 or projection.on_hand_unresolved_count > 0 then 'data_issue'
+        when completeness.committed_count > 0
+          or (v_include_forecast and completeness.forecast_count > 0)
+          or completeness.incoming_count > 0
+          or projection.on_hand_unresolved_count > 0 then 'data_issue'
         when projection.minimum_projected_qty < 0 then 'shortage'
         when projection.minimum_projected_qty < projection.safety_stock_qty then 'below_safety_stock'
         else 'ok'
       end as severity,
       case
-        when completeness.committed_count > 0 or completeness.incoming_count > 0 or projection.on_hand_unresolved_count > 0 then 0::numeric
+        when completeness.committed_count > 0
+          or (v_include_forecast and completeness.forecast_count > 0)
+          or completeness.incoming_count > 0
+          or projection.on_hand_unresolved_count > 0 then 0::numeric
         when projection.minimum_projected_qty >= projection.safety_stock_qty then 0::numeric
         else round(
           case
@@ -570,6 +647,7 @@ begin
       and completeness.incoming_count = 0
       and completeness.on_hand_count = 0,
     'suggestions_enabled', completeness.committed_count = 0
+      and (not v_include_forecast or completeness.forecast_count = 0)
       and completeness.incoming_count = 0
       and completeness.on_hand_count = 0,
     'unresolved_demand', jsonb_build_object(
@@ -655,7 +733,7 @@ begin
   return v_payload;
 end;
 $$;
-comment on function public.raw_material_supply_projection_get(jsonb) is '{"version":1}';
+comment on function public.raw_material_supply_projection_get(jsonb) is '{"version":3}';
 
 create or replace function public.raw_material_supply_timeline_get(
   p_material_id uuid,
@@ -763,18 +841,84 @@ begin
     join mes.mst_material material
       on material.tenant_id = plan.tenant_id
      and material.id = plan.material_id
-    join public.inv_movement_lines movement_line
-      on movement_line.tenant_id = actual.tenant_id
-     and movement_line.meta ->> 'batch_material_actual_id' = actual.id::text
     join public.inv_movements movement
-      on movement.tenant_id = movement_line.tenant_id
-     and movement.id = movement_line.movement_id
+      on movement.tenant_id = actual.tenant_id
+     and movement.id = actual.inventory_issue_movement_id
      and movement.status = 'posted'
      and movement.doc_type = 'production_issue'
+    join public.inv_movement_lines movement_line
+      on movement_line.tenant_id = movement.tenant_id
+     and movement_line.movement_id = movement.id
+     and movement_line.meta ->> 'batch_material_actual_id' = actual.id::text
     join public.mst_uom movement_uom on movement_uom.id = movement_line.uom_id
     join public.mst_uom base_uom on base_uom.id = material.base_uom_id
     where actual.tenant_id = v_tenant
       and actual.batch_material_plan_id is not null
+      and actual.inventory_reversal_movement_id is null
+    group by actual.batch_material_plan_id
+  ),
+  actual_linkage_unresolved as (
+    select actual.batch_material_plan_id,
+           count(*)::integer as unresolved_count
+    from mes.batch_material_actual actual
+    where actual.tenant_id = v_tenant
+      and actual.batch_material_plan_id is not null
+      and actual.actual_qty > 0
+      and (
+        (
+          actual.inventory_issue_movement_id is null
+          and exists (
+            select 1
+            from public.inv_movement_lines movement_line
+            join public.inv_movements movement
+              on movement.tenant_id = movement_line.tenant_id
+             and movement.id = movement_line.movement_id
+             and movement.doc_type = 'production_issue'
+            where movement_line.tenant_id = actual.tenant_id
+              and movement_line.meta ->> 'batch_material_actual_id' = actual.id::text
+          )
+        )
+        or (
+          actual.inventory_issue_movement_id is not null
+          and not (
+            coalesce((
+              select round(sum(matching_line.qty), 6)
+              from public.inv_movement_lines matching_line
+              where matching_line.tenant_id = actual.tenant_id
+                and matching_line.movement_id = actual.inventory_issue_movement_id
+                and matching_line.meta ->> 'batch_material_actual_id' = actual.id::text
+            ), 0) = round(actual.actual_qty, 6)
+            and (
+              (
+                actual.inventory_reversal_movement_id is null
+                and exists (
+                  select 1 from public.inv_movements issue
+                  where issue.tenant_id = actual.tenant_id
+                    and issue.id = actual.inventory_issue_movement_id
+                    and issue.doc_type = 'production_issue'
+                    and issue.status = 'posted'
+                )
+              )
+              or (
+                actual.inventory_reversal_movement_id is not null
+                and exists (
+                  select 1
+                  from public.inv_movements issue
+                  join public.inv_movements reversal
+                    on reversal.tenant_id = issue.tenant_id
+                   and reversal.id = actual.inventory_reversal_movement_id
+                   and reversal.reversal_of_movement_id = issue.id
+                   and reversal.status = 'posted'
+                  where issue.tenant_id = actual.tenant_id
+                    and issue.id = actual.inventory_issue_movement_id
+                    and issue.doc_type = 'production_issue'
+                    and issue.status = 'void'
+                )
+              )
+            )
+          )
+        )
+      )
     group by actual.batch_material_plan_id
   ),
   receipt_qty as (
@@ -823,12 +967,16 @@ begin
     join public.mes_batches batch
       on batch.tenant_id = plan.tenant_id
      and batch.id = plan.batch_id
+    left join mes.batch_step step
+      on step.tenant_id = plan.tenant_id
+     and step.id = plan.batch_step_id
     join mes.mst_material material
       on material.tenant_id = plan.tenant_id
      and material.id = plan.material_id
     join public.mst_uom plan_uom on plan_uom.id = plan.uom_id
     join public.mst_uom base_uom on base_uom.id = material.base_uom_id
     left join actual_qty actual on actual.batch_material_plan_id = plan.id
+    left join actual_linkage_unresolved linkage on linkage.batch_material_plan_id = plan.id
     where plan.tenant_id = v_tenant
       and plan.material_id = p_material_id
       and (v_site is null or plan.demand_site_id = v_site)
@@ -837,9 +985,11 @@ begin
       and batch.archived_at is null
       and not (coalesce(batch.meta, '{}'::jsonb) ? 'batch_cancellation')
       and batch.status in ('planned', 'ready', 'in_progress', 'hold')
+      and (plan.batch_step_id is null or step.status::text not in ('completed', 'skipped', 'cancelled'))
       and (batch.status <> 'planned' or v_include_forecast)
       and greatest(v_today, (plan.planned_use_at at time zone 'Asia/Tokyo')::date) <= v_horizon
       and coalesce(actual.unresolved_count, 0) = 0
+      and coalesce(linkage.unresolved_count, 0) = 0
       and (
         plan.uom_id = material.base_uom_id
         or (
@@ -915,7 +1065,7 @@ begin
   );
 end;
 $$;
-comment on function public.raw_material_supply_timeline_get(uuid, jsonb) is '{"version":1}';
+comment on function public.raw_material_supply_timeline_get(uuid, jsonb) is '{"version":3}';
 
 create or replace function public.replenishment_policy_save_command(
   p_policy_id uuid,

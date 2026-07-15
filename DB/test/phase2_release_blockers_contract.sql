@@ -51,8 +51,8 @@ begin
     end if;
   end loop;
 
-  if obj_description('public.batch_step_save_execution(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":5}'
-     or obj_description('public.batch_step_save_material_actuals(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":14}'
+  if obj_description('public.batch_step_save_execution(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":6}'
+     or obj_description('public.batch_step_save_material_actuals(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":17}'
      or obj_description('public.batch_step_save_equipment_assignments(uuid,jsonb)'::regprocedure, 'pg_proc') <> '{"version":6}'
      or obj_description('public.inventory_reconciliation_get(jsonb)'::regprocedure, 'pg_proc') <> '{"version":2}'
      or obj_description('public.inventory_cutover_assert_reconciled()'::regprocedure, 'pg_proc') <> '{"version":2}'

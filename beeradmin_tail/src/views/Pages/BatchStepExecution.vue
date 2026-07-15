@@ -120,7 +120,7 @@
               </div>
               <div v-if="showMaterialSourceSiteSelector">
                 <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.materialSourceSite') }}</label>
-                <select v-model="stepForm.backflush_source_site_id" class="h-[36px] w-full rounded border bg-white px-2.5 text-sm">
+                <select v-model="stepForm.backflush_source_site_id" class="h-[36px] w-full rounded border bg-white px-2.5 text-sm disabled:bg-gray-100 disabled:text-gray-500" :disabled="materialSourceSiteLocked">
                   <option value="">{{ t('batch.edit.materialSourceSitePlaceholder') }}</option>
                   <option v-for="site in backflushSiteOptions" :key="site.value" :value="site.value">
                     {{ site.label }}
@@ -181,13 +181,22 @@
           <template v-if="materialWorkspaceTab === 'inputs'">
             <div class="flex flex-wrap justify-end gap-2 border-b px-4 py-3">
               <div class="flex flex-wrap gap-2">
-                <button class="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100" type="button" @click="addActualMaterialRow">
+                <button class="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60" type="button" :disabled="!materialActualsEditable" @click="addActualMaterialRow">
                   {{ t('batch.edit.stepAddActualMaterial') }}
+                </button>
+                <button
+                  class="rounded border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
+                  type="button"
+                  :disabled="!materialActualsEditable || actualMaterialsState.saving || actualMaterialsDirty || postableActualMaterialIds.length === 0"
+                  :title="actualMaterialsDirty ? t('batch.edit.stepSaveMaterialsBeforeConfirm') : undefined"
+                  @click="postMaterialConsumption"
+                >
+                  {{ t('batch.edit.stepConfirmMaterialUse') }} ({{ postableActualMaterialIds.length }})
                 </button>
                 <button
                   class="rounded bg-brand-500 px-3 py-2 text-sm text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-60"
                   type="button"
-                  :disabled="actualMaterialsState.saving"
+                  :disabled="!materialActualsEditable || actualMaterialsState.saving"
                   @click="saveActualMaterials"
                 >
                   {{ actualMaterialsState.saving ? t('common.loading') : t('common.save') }}
@@ -222,13 +231,14 @@
                       <td class="px-3 py-2 text-gray-700">{{ displayRow.planConsumptionModeLabel }}</td>
                       <td class="px-3 py-2">
                         <div class="flex min-w-[220px] gap-2">
-                          <select v-model="displayRow.row.material_id" class="h-[36px] min-w-0 flex-1 rounded border px-2" @change="handleActualMaterialChange(index)">
+                          <select v-model="displayRow.row.material_id" class="h-[36px] min-w-0 flex-1 rounded border px-2" :disabled="!materialActualsEditable || isActualMaterialClaimed(displayRow.row)" @change="handleActualMaterialChange(index)">
                             <option value="">{{ t('common.select') }}</option>
                             <option v-for="option in materialOptionsForActualRow(displayRow.row)" :key="option.id" :value="option.id">{{ option.label }}</option>
                           </select>
                           <button
                             class="shrink-0 rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100"
                             type="button"
+                            :disabled="!materialActualsEditable || isActualMaterialClaimed(displayRow.row)"
                             @click="openActualMaterialPicker(displayRow.row)"
                           >
                             {{ displayRow.row.material_id ? t('materialPicker.changeMaterial') : t('materialPicker.selectMaterial') }}
@@ -236,10 +246,13 @@
                         </div>
                       </td>
                       <td class="px-3 py-2">
-                        <input v-model.trim="displayRow.row.actual_qty" type="number" step="any" min="0" class="h-[36px] w-full rounded border px-2 text-right" />
+                        <input v-model.trim="displayRow.row.actual_qty" type="number" step="any" min="0" class="h-[36px] w-full rounded border px-2 text-right" :disabled="!materialActualsEditable || isActualMaterialClaimed(displayRow.row) || displayRow.row.consumption_outcome === 'no_use'" />
+                        <div class="mt-1 text-[11px]" :class="displayRow.row.inventory_reversal_movement_id ? 'text-gray-600' : isActualMaterialClaimed(displayRow.row) ? 'text-emerald-700' : 'text-amber-700'">
+                          {{ displayRow.row.inventory_reversal_movement_id ? t('batch.edit.stepMaterialReversed') : isActualMaterialClaimed(displayRow.row) ? t('batch.edit.stepMaterialPosted') : t('batch.edit.stepMaterialUnposted') }}
+                        </div>
                       </td>
                       <td class="px-3 py-2">
-                        <button class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100" type="button" @click="openMaterialSourcePicker(displayRow.row)">
+                        <button class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100 disabled:opacity-50" type="button" :disabled="!materialActualsEditable || isActualMaterialClaimed(displayRow.row) || displayRow.row.consumption_outcome === 'no_use'" @click="openMaterialSourcePicker(displayRow.row)">
                           {{ t('batch.edit.stepSelectStockSource') }}
                         </button>
                         <div v-if="displayRow.row.lot_id" class="mt-1 max-w-[210px] truncate text-[11px] text-gray-500" :title="actualMaterialSourceSummary(displayRow.row)">{{ actualMaterialSourceSummary(displayRow.row) }}</div>
@@ -250,7 +263,7 @@
                         </button>
                       </td>
                       <td class="px-3 py-2">
-                        <button class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100" type="button" @click="removeActualMaterialRow(index)">
+                        <button class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-100 disabled:opacity-50" type="button" :disabled="!materialActualsEditable || isActualMaterialClaimed(displayRow.row)" @click="removeActualMaterialRow(index)">
                           {{ t('common.delete') }}
                         </button>
                       </td>
@@ -258,6 +271,17 @@
                     <tr v-if="isActualMaterialDetailsOpen(displayRow.row.local_key)" class="bg-gray-50/70">
                       <td colspan="9" class="px-3 py-3">
                         <div class="grid grid-cols-1 gap-3 md:grid-cols-5">
+                          <div>
+                            <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepConsumptionOutcome') }}</label>
+                            <select v-model="displayRow.row.consumption_outcome" class="h-[36px] w-full rounded border px-2 text-sm" :disabled="!materialActualsEditable || isActualMaterialClaimed(displayRow.row)" @change="handleConsumptionOutcomeChange(displayRow.row)">
+                              <option value="used">{{ t('batch.edit.stepConsumptionUsed') }}</option>
+                              <option value="no_use">{{ t('batch.edit.stepConsumptionNoUse') }}</option>
+                            </select>
+                          </div>
+                          <div v-if="displayRow.row.consumption_outcome === 'no_use'" class="md:col-span-2">
+                            <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepNoUseReason') }}</label>
+                            <input v-model.trim="displayRow.row.no_use_reason" type="text" class="h-[36px] w-full rounded border px-2 text-sm" :disabled="!materialActualsEditable || isActualMaterialClaimed(displayRow.row)" />
+                          </div>
                           <div>
                             <label class="mb-1 block text-xs font-medium text-gray-600">{{ t('batch.edit.stepAllocation') }}</label>
                             <select v-model="displayRow.row.allocation_id" class="h-[36px] w-full rounded border px-2 text-sm" @change="handleActualAllocationChange(displayRow.row)">
@@ -1144,6 +1168,7 @@ import PageBreadcrumb from '@/components/common/PageBreadcrumb.vue'
 import { formatJstDateTimeInput, parseJstDateTimeInputToIso } from '@/lib/jstDateTime'
 import { checkLotChronology, lotChronologyViolationMessage } from '@/lib/lotChronology'
 import { formatProcessPath } from '@/lib/recipeProcessTree'
+import { createRequestKey } from '@/lib/requestKey'
 import { formatRpcErrorMessage, toRpcUserError } from '@/lib/rpcErrors'
 import { supabase } from '@/lib/supabase'
 import { getCurrentTenantContext } from '@/modules/tenant/services/tenantContext'
@@ -1160,7 +1185,10 @@ type BatchHeaderRow = {
   released_reference_json: Record<string, any>
   recipe_json: Record<string, any>
   manufacturing_site_id: string | null
+  status: string
+  archived_at: string | null
   meta: Record<string, any>
+  row_version: number
 }
 
 type BatchExecutionStepRow = {
@@ -1322,6 +1350,11 @@ type ActualMaterialFormRow = {
   allocation_id: string
   equipment_assignment_id: string
   note: string
+  consumption_outcome: 'used' | 'no_use'
+  no_use_reason: string
+  inventory_issue_movement_id: string
+  inventory_posted_at: string
+  inventory_reversal_movement_id: string
   action_confirmed: boolean
   action_confirmed_at: string
   action_confirmed_by: string
@@ -1523,10 +1556,12 @@ const parameterForms = ref<ParameterFormRow[]>([])
 const qualityCheckForms = ref<QualityCheckFormRow[]>([])
 const traceCaptureForms = ref<TraceCaptureFormRow[]>([])
 const actualMaterialForms = ref<ActualMaterialFormRow[]>([])
+const actualMaterialBaseline = ref('')
 const outputMaterialForms = ref<OutputMaterialFormRow[]>([])
 const equipmentAssignmentForms = ref<EquipmentAssignmentFormRow[]>([])
 const executionLogForms = ref<ExecutionLogFormRow[]>([])
 const deviationForms = ref<DeviationFormRow[]>([])
+const materialSourceSiteLocked = computed(() => actualMaterialForms.value.some((row) => Boolean(safeText(row.source_site_id))))
 const loadedExecutionLogIds = ref<string[]>([])
 const loadedDeviationIds = ref<string[]>([])
 
@@ -1830,6 +1865,25 @@ const plannedMaterialMap = computed(() => {
   return map
 })
 
+const materialActualsEditable = computed(() => Boolean(
+  step.value
+  && batch.value
+  && !['completed', 'skipped', 'cancelled'].includes(step.value.status)
+  && batch.value.status !== 'finished'
+  && !batch.value.archived_at,
+))
+
+const postableActualMaterialIds = computed(() => actualMaterialForms.value
+  .filter((row) => {
+    if (!materialActualsEditable.value) return false
+    if (!row.id || isActualMaterialClaimed(row) || (parseNumber(row.actual_qty) ?? 0) <= 0) return false
+    const planned = row.planned_plan_id ? plannedMaterialMap.value.get(row.planned_plan_id) : null
+    return !planned || plannedMaterialConsumptionMode(planned) !== 'backflush'
+  })
+  .map((row) => row.id as string))
+const materialConsumptionRequestKey = ref('')
+const actualMaterialsDirty = computed(() => actualMaterialDraftFingerprint(actualMaterialForms.value) !== actualMaterialBaseline.value)
+
 const plannedMaterialTypeIds = computed(() => {
   const ids = new Set(recipeFallbackMaterialTypeIds.value)
   plannedMaterials.value.forEach((row) => {
@@ -2004,7 +2058,10 @@ async function loadPage() {
       released_reference_json: asRecord(batchHeader.released_reference_json) ?? {},
       recipe_json: asRecord(batchHeader.recipe_json) ?? {},
       manufacturing_site_id: safeNullableText(batchHeader.manufacturing_site_id),
+      status: safeText(batchHeader.status),
+      archived_at: safeNullableText(batchHeader.archived_at),
       meta: asRecord(batchHeader.meta) ?? {},
+      row_version: Number(batchHeader.row_version ?? 0),
     }
 
     if (!stepResult.data) {
@@ -2134,7 +2191,7 @@ async function loadStepCollections(currentStepId: string) {
       : Promise.resolve({ data: [], error: null }),
     mes
       .from('batch_material_actual')
-      .select('id, material_id, lot_id, actual_qty, uom_id, consumed_at, snapshot_json, note')
+      .select('id, material_id, lot_id, actual_qty, uom_id, consumed_at, snapshot_json, note, batch_material_plan_id, consumption_outcome, no_use_reason, inventory_issue_movement_id, inventory_posted_at, inventory_reversal_movement_id')
       .eq('batch_step_id', currentStepId)
       .order('consumed_at', { ascending: true }),
     mes
@@ -2198,7 +2255,7 @@ async function loadStepCollections(currentStepId: string) {
     return {
       local_key: nextLocalKey('actual-material'),
       id: String(row.id ?? ''),
-      planned_plan_id: safeText(snapshot.plan_id),
+      planned_plan_id: safeText(row.batch_material_plan_id) || safeText(snapshot.plan_id),
       material_id: safeText(row.material_id),
       lot_id: safeText(row.lot_id),
       actual_qty: row.actual_qty != null ? String(row.actual_qty) : '',
@@ -2209,6 +2266,11 @@ async function loadStepCollections(currentStepId: string) {
       allocation_id: safeText(snapshot.allocation_id),
       equipment_assignment_id: safeText(snapshot.equipment_assignment_id),
       note: safeText(row.note),
+      consumption_outcome: safeText(row.consumption_outcome) === 'no_use' ? 'no_use' : 'used',
+      no_use_reason: safeText(row.no_use_reason),
+      inventory_issue_movement_id: safeText(row.inventory_issue_movement_id),
+      inventory_posted_at: safeText(row.inventory_posted_at),
+      inventory_reversal_movement_id: safeText(row.inventory_reversal_movement_id),
       action_confirmed: Boolean(confirmation.confirmed),
       action_confirmed_at: toDateTimeInputValue(confirmation.confirmed_at),
       action_confirmed_by: safeText(confirmation.confirmed_by),
@@ -2218,6 +2280,7 @@ async function loadStepCollections(currentStepId: string) {
     }
   })
   synchronizeActualMaterialRows()
+  actualMaterialBaseline.value = actualMaterialDraftFingerprint(actualMaterialForms.value)
 
   equipmentMaterialAllocations.value = asArray(asRecord(allocationResult.data)?.rows)
     .map((value) => {
@@ -2365,6 +2428,7 @@ async function saveStepInputs() {
           quality_checks_json: qualityChecks,
           auto_ready_next_step: shouldReadyNextStep,
           expected_row_version: step.value.row_version,
+          expected_batch_row_version: batch.value?.row_version,
         },
       })
       if (error) throw toRpcUserError(error, { fallbackKey: 'batch.edit.stepSaveFailed' })
@@ -2734,6 +2798,7 @@ async function loadMaterialSourceCandidates() {
 function selectMaterialSourceCandidate(candidate: MaterialSourceCandidate) {
   const row = actualMaterialForms.value.find((value) => value.local_key === materialSourcePicker.targetRowKey)
   if (!row) return
+  const previousUomId = row.uom_id
   row.material_id = candidate.material_id
   row.lot_id = candidate.lot_id
   row.uom_id = candidate.uom_id
@@ -2741,7 +2806,9 @@ function selectMaterialSourceCandidate(candidate: MaterialSourceCandidate) {
   row.source_equipment_id = candidate.equipment_id ?? ''
   row.allocation_id = candidate.allocation_id ?? ''
   stepForm.backflush_source_site_id = candidate.site_id
-  if ((parseNumber(row.actual_qty) ?? 0) <= 0 || (parseNumber(row.actual_qty) ?? 0) > candidate.max_selectable_qty) {
+  if (previousUomId !== candidate.uom_id
+    || (parseNumber(row.actual_qty) ?? 0) <= 0
+    || (parseNumber(row.actual_qty) ?? 0) > candidate.max_selectable_qty) {
     const requested = candidate.suggested_qty != null && Number.isFinite(candidate.suggested_qty)
       ? candidate.suggested_qty
       : candidate.max_selectable_qty
@@ -2824,6 +2891,91 @@ async function saveActualMaterials() {
   }
 }
 
+function isActualMaterialClaimed(row: ActualMaterialFormRow) {
+  return Boolean(row.inventory_issue_movement_id)
+}
+
+function actualMaterialDraftFingerprint(rows: ActualMaterialFormRow[]) {
+  return JSON.stringify(rows.map((row) => ({
+    id: row.id,
+    planned_plan_id: row.planned_plan_id,
+    material_id: row.material_id,
+    lot_id: row.lot_id,
+    actual_qty: row.actual_qty,
+    uom_id: row.uom_id,
+    consumed_at: row.consumed_at,
+    source_site_id: row.source_site_id,
+    source_equipment_id: row.source_equipment_id,
+    allocation_id: row.allocation_id,
+    equipment_assignment_id: row.equipment_assignment_id,
+    note: row.note,
+    consumption_outcome: row.consumption_outcome,
+    no_use_reason: row.no_use_reason,
+    action_confirmed: row.action_confirmed,
+    action_confirmed_at: row.action_confirmed_at,
+    action_confirmed_by: row.action_confirmed_by,
+    action_reason: row.action_reason,
+    action_note: row.action_note,
+  })))
+}
+
+function handleConsumptionOutcomeChange(row: ActualMaterialFormRow) {
+  if (row.consumption_outcome === 'no_use') {
+    row.actual_qty = '0'
+    row.lot_id = ''
+    row.source_equipment_id = ''
+    row.allocation_id = ''
+    return
+  }
+  row.no_use_reason = ''
+  if ((parseNumber(row.actual_qty) ?? 0) <= 0 && row.planned_plan_id) {
+    const planned = plannedMaterialMap.value.get(row.planned_plan_id)
+    if (planned) row.actual_qty = quantityInputValue(planned.planned_qty)
+  }
+}
+
+async function postMaterialConsumption() {
+  if (!step.value || !batch.value || postableActualMaterialIds.value.length === 0) return
+  actualMaterialsState.saving = true
+  clearSectionState(actualMaterialsState)
+  try {
+    const actualIds = [...postableActualMaterialIds.value]
+    const { data: previewData, error: previewError } = await supabase.rpc(
+      'batch_step_material_consumption_preview',
+      { p_batch_step_id: step.value.id, p_doc: { actual_ids: actualIds } },
+    )
+    if (previewError) throw toRpcUserError(previewError)
+    const preview = asRecord(previewData)
+    if (!preview) throw new Error(t('batch.edit.stepMaterialConsumptionPreviewFailed'))
+    const allocations = asArray(preview.allocations)
+    if (!window.confirm(t('batch.edit.stepConfirmMaterialUsePrompt', {
+      actuals: actualIds.length,
+      lots: new Set(allocations.map((value) => safeText(asRecord(value)?.lot_id)).filter(Boolean)).size,
+    }))) return
+    materialConsumptionRequestKey.value ||= createRequestKey()
+    const { error } = await supabase.rpc('batch_step_material_consumption_post', {
+      p_batch_step_id: step.value.id,
+      p_doc: {
+        actual_ids: actualIds,
+        expected_batch_row_version: Number(preview.batch_row_version ?? batch.value.row_version),
+        expected_step_row_version: Number(preview.step_row_version ?? step.value.row_version),
+        preview_hash: safeText(preview.preview_hash),
+        request_key: materialConsumptionRequestKey.value,
+        consumed_at: new Date().toISOString(),
+      },
+    })
+    if (error) throw toRpcUserError(error)
+    materialConsumptionRequestKey.value = ''
+    await loadPage()
+    actualMaterialsState.success = t('batch.edit.stepMaterialConsumptionPosted')
+  } catch (error) {
+    actualMaterialsState.error = buildSectionSaveErrorMessage(error)
+    toast.error(actualMaterialsState.error)
+  } finally {
+    actualMaterialsState.saving = false
+  }
+}
+
 async function persistActualMaterials(options: PersistActualMaterialsOptions = {}) {
   if (!step.value || !batch.value) return
   const {
@@ -2840,7 +2992,7 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
     const rows = actualMaterialForms.value.filter((row) => !isActualMaterialRowEmpty(row))
     const sourceSiteId = selectedBackflushSourceSiteId(rows)
     validateActualMaterialRows(rows)
-    if (rows.length > 0 && !sourceSiteId) {
+    if (rows.some((row) => (parseNumber(row.actual_qty) ?? 0) > 0) && !sourceSiteId) {
       throw new Error(t('batch.edit.materialSourceSiteRequired'))
     }
     await assertActualMaterialLotChronology(rows)
@@ -2861,6 +3013,9 @@ async function persistActualMaterials(options: PersistActualMaterialsOptions = {
         source_site_id: safeNullableText(row.source_site_id) ?? sourceSiteId,
         source_equipment_id: nullableText(row.source_equipment_id),
         allocation_id: nullableText(row.allocation_id),
+        planned_plan_id: nullableText(row.planned_plan_id),
+        consumption_outcome: row.consumption_outcome,
+        no_use_reason: row.consumption_outcome === 'no_use' ? nullableText(row.no_use_reason) : null,
         snapshot_json: {
           ...(row.snapshot_json ?? {}),
           plan_id: row.planned_plan_id || null,
@@ -3734,6 +3889,11 @@ function createActualMaterialRow(initial: {
   allocationId?: string
   equipmentAssignmentId?: string
   note?: string
+  consumptionOutcome?: 'used' | 'no_use'
+  noUseReason?: string
+  inventoryIssueMovementId?: string
+  inventoryPostedAt?: string
+  inventoryReversalMovementId?: string
   actionConfirmed?: boolean
   actionConfirmedAt?: string
   actionConfirmedBy?: string
@@ -3756,6 +3916,11 @@ function createActualMaterialRow(initial: {
     allocation_id: initial.allocationId ?? '',
     equipment_assignment_id: initial.equipmentAssignmentId ?? '',
     note: initial.note ?? '',
+    consumption_outcome: initial.consumptionOutcome ?? 'used',
+    no_use_reason: initial.noUseReason ?? '',
+    inventory_issue_movement_id: initial.inventoryIssueMovementId ?? '',
+    inventory_posted_at: initial.inventoryPostedAt ?? '',
+    inventory_reversal_movement_id: initial.inventoryReversalMovementId ?? '',
     action_confirmed: initial.actionConfirmed ?? false,
     action_confirmed_at: initial.actionConfirmedAt ?? '',
     action_confirmed_by: initial.actionConfirmedBy ?? currentUserLabel.value,
@@ -4206,8 +4371,19 @@ function validateActualMaterialRows(rows: ActualMaterialFormRow[]) {
     if (!row.actual_qty || parseNumber(row.actual_qty) == null) {
       throw new Error(t('errors.required', { field: t('batch.edit.stepActualQty') }))
     }
-    if ((parseNumber(row.actual_qty) ?? 0) <= 0) {
-      throw new Error(t('batch.edit.stepActualQtyPositiveRequired'))
+    const actualQty = parseNumber(row.actual_qty) ?? 0
+    if (actualQty < 0) {
+      throw new Error(t('batch.edit.stepActualQtyNonNegativeRequired'))
+    }
+    if (actualQty === 0 && (
+      row.consumption_outcome !== 'no_use'
+      || !row.planned_plan_id
+      || !safeText(row.no_use_reason)
+    )) {
+      throw new Error(t('batch.edit.stepNoUseReasonRequired'))
+    }
+    if (actualQty > 0 && row.consumption_outcome !== 'used') {
+      throw new Error(t('batch.edit.stepConsumptionUsedRequired'))
     }
     if (!row.uom_id) {
       throw new Error(t('errors.required', { field: t('recipe.materials.uomCode') }))

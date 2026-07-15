@@ -139,9 +139,22 @@ Binding mapping for the existing batch statuses:
 
 The existing `public.mes_batch_status` enum is complete and must not be extended or renamed for estimating inventory. Contract tests must cover every deployed value. Cancellation is an orthogonal lifecycle marker: the controlled cancellation flow sets `archived_at`, `archived_by`, `archive_reason`, and the structured `meta.batch_cancellation` payload. Every archived batch is projection-ineligible; the structured marker still distinguishes cancellation for audit/workflow purposes. Finished historical batches contribute posted inventory movements but no future planned demand.
 
+For a plan linked to `mes.batch_step`, step status is an additional eligibility boundary:
+
+| Batch-step state | Projection treatment |
+|---|---|
+| `open`, `ready`, `in_progress` | Follow the parent batch's forecast/committed treatment |
+| `hold` | Follow the parent batch; holding a step does not release material need |
+| `completed` | No future remaining demand; effective posted consumption remains physical history |
+| `skipped`, `cancelled` | No future remaining demand; the plan row remains audit history |
+
+An active plan without `batch_step_id` continues to follow only the parent batch rule. A step completion/skip/cancel and the corresponding execution validation commit atomically. A later completed-step material correction changes effective physical consumption and actual history but does not reactivate that plan as future demand.
+
 ## Remaining Demand Rules
 - Link consumption to `batch_material_plan_id` whenever possible.
-- Remaining demand is `greatest(planned_qty - posted_consumed_qty, 0)`.
+- For an execution-eligible step, remaining demand is `greatest(planned_qty - effective_claimed_posted_consumed_qty, 0)`.
+- `effective_claimed_posted_consumed_qty` is the base-UOM sum of effective posted issue lines whose actual row durably claims that issue and the same plan, excluding an issue once its actual durably claims an effective posted reversal. Replacement usage contributes through the replacement actual's own claim.
+- For `completed`, `skipped`, or `cancelled` steps, remaining demand is zero even when actual use was below plan or recorded as a reasoned no-use outcome.
 - Draft `mes.batch_material_actual` rows do not reduce demand unless the system contract makes them inventory-effective.
 - Posted consumption reduces physical on-hand through movements and reduces remaining demand by the same base quantity. This prevents double subtraction.
 - Consumption above plan yields zero remaining demand and a variance indicator; it does not create negative demand.
@@ -569,7 +582,8 @@ Rules:
 - Every new planned material actual must populate `batch_material_plan_id`.
 - A null plan ID is allowed only for an explicitly unplanned consumption row with a non-empty `unplanned_reason`; the command writes `snapshot_json.consumption_class = 'unplanned'`.
 - The linked plan must belong to the same tenant, batch, and compatible step/material/UOM context. The write RPC enforces the batch/step checks that cannot be expressed by the FK alone.
-- Posted consumption for remaining-demand calculation is summed by typed `batch_material_plan_id`, using only inventory-effective posted movement quantities linked to the actual. A saved draft actual does not reduce demand.
+- Posted consumption for remaining-demand calculation is summed by typed `batch_material_plan_id`, using only the effective `production_issue` named by the actual's durable `inventory_issue_movement_id` claim. A saved draft actual, unclaimed movement metadata, or an issue with an effective claimed reversal does not reduce demand. A correction replacement contributes through its own issue claim; an explicit no-use outcome closes demand only when the linked step reaches a terminal state.
+- An inconsistent or ambiguous legacy actual-to-movement claim or zero-actual outcome makes the affected projection incomplete and blocks safe order suggestions until repaired; the read model never guesses from movement metadata or material identity alone. The explicit `consumption_outcome = 'no_use'` plus nonblank `no_use_reason` contract is defined in the workspace grand design.
 - A linked plan cannot be physically deleted. It may be soft-retired after active allocations are resolved; its actual and audit history remain queryable.
 
 Migration sequence:
@@ -1427,6 +1441,9 @@ Selection/bulk behavior:
 - Material change removes old-material demand and adds new-material demand atomically.
 - Site/date/UOM edits move or convert the event correctly.
 - Forecast-to-committed transition reclassifies without double counting.
+- Completing a step releases only that step's unconsumed future demand while preserving posted physical consumption.
+- Skipping/cancelling a step releases its linked demand; putting it on hold does not.
+- A completed-step material correction changes effective on-hand/actual history without reintroducing future plan demand.
 - No-history physical delete cascade-removes demand.
 - Any terminal allocation routes physical delete to controlled cancellation; an active allocation blocks cancellation and material-plan retirement with a stable business error.
 - A referenced plan is soft-retired rather than deleted and disappears from future demand without losing actual/allocation history.
@@ -1481,6 +1498,7 @@ Selection/bulk behavior:
 ## Final Decisions
 - Estimating inventory is a derived dated projection, never a second editable inventory quantity.
 - Batch material plans are the source of future demand; posted movements remain the source of physical stock.
+- A linked step in `completed`, `skipped`, or `cancelled` state closes that plan's future demand without deleting the plan; completed-step corrections do not reopen it.
 - Batch edits use transactional server commands. Projection results change on the next read after commit.
 - No-history physical deletion removes plan demand through the existing cascade in the same transaction.
 - Controlled cancellation excludes future demand through durable cancellation/status eligibility while physical inventory follows preserved or reversal movements.
@@ -1495,6 +1513,7 @@ Selection/bulk behavior:
 - The planning UI is separate from physical inventory and provides an accessible dated event timeline. Batch-specific shortage preview and acknowledgement remain the deferred workflow extension described above.
 - Client quantity totals are not optimistically mutated; successful commands return affected keys and trigger scoped projection refresh.
 - Planned material actuals use a durable typed `batch_material_plan_id`; only explicitly reasoned unplanned consumption may omit it.
+- Remaining-demand consumption is recognized only through the actual's durable issue/reversal claims. Ambiguous legacy linkage marks the projection incomplete; correction replacements count through their own claim and completed-step correction never reopens future demand.
 - Referenced material plans are soft-retired, active allocations block retirement/cancellation, and any allocation makes a batch history-bearing for physical-delete decisions.
 - Unresolved committed legacy demand makes the projection incomplete and blocks safe-status/order suggestions until repaired.
 - PO receiving extends the existing `purchase` raw-material receipt ledger through additive wrappers; posted receipts are corrected only by idempotent compensating reversal, never physical deletion.

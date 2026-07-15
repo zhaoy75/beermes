@@ -2,12 +2,9 @@
 
 begin;
 
--- The estimating migration predates durable claim immutability. A database that
--- already has the later guard installed must replay this older migration without
--- invoking the later trigger; rollback restores the deployed trigger.
-drop trigger if exists trg_batch_material_actual_inventory_claim on mes.batch_material_actual;
-drop trigger if exists trg_batch_material_actual_claim_deferred on mes.batch_material_actual;
-
+-- Replay with the deployed immutable-claim triggers present. The migration must
+-- own its narrow trigger-safe backfill boundary rather than relying on callers
+-- to weaken application integrity first.
 \ir ../ddl/zz_estimating_inventory.sql
 -- Deployment migration must be safe when replayed by recovery/repair tooling.
 \ir ../ddl/zz_estimating_inventory.sql
@@ -96,6 +93,15 @@ begin
   end if;
 end;
 $$;
+
+-- The remaining legacy fixture deliberately moves one material actual through
+-- otherwise immutable claimed/unclaimed states to exercise both projections.
+-- Keep that test-only bypass after migration replay/trigger assertions; the
+-- enclosing transaction rollback restores the deployed triggers.
+drop trigger if exists trg_batch_material_actual_claim_deferred
+  on mes.batch_material_actual;
+drop trigger if exists trg_batch_material_actual_inventory_claim
+  on mes.batch_material_actual;
 
 do $$
 declare

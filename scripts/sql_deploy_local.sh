@@ -204,7 +204,7 @@ fi
 
 while IFS= read -r sql_file; do
   if [[ $dry_run == 1 ]]; then
-    printf "docker exec -i %s psql -v ON_ERROR_STOP=1 -U %s -d %s < %s\n" \
+    printf "docker exec -i %s psql --single-transaction -v ON_ERROR_STOP=1 -v skip_root_lot_concurrent_index=1 -U %s -d %s < %s\n" \
       "$(quote "$db_container")" \
       "$(quote "$db_user")" \
       "$(quote "$db_name")" \
@@ -213,5 +213,5 @@ while IFS= read -r sql_file; do
   fi
 
   printf "# Executing %s\n" "$sql_file"
-  docker exec -i "$db_container" psql -v ON_ERROR_STOP=1 -U "$db_user" -d "$db_name" < "$sql_file"
+  docker exec -i "$db_container" psql --single-transaction -v ON_ERROR_STOP=1 -v skip_root_lot_concurrent_index=1 -U "$db_user" -d "$db_name" < "$sql_file"
 done <<< "$sql_files"

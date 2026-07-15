@@ -230,78 +230,122 @@ begin
   end if;
 end $$;
 
--- Recover durable plan links from validated legacy snapshots before classifying
--- genuinely unresolved rows as unplanned.
-with snapshot_candidates as (
-  select actual.id as actual_id, (array_agg(plan.id order by plan.id))[1] as plan_id
-  from mes.batch_material_actual actual
-  join mes.batch_material_plan plan
-    on plan.tenant_id = actual.tenant_id
-   and plan.batch_id = actual.batch_id
-   and plan.id::text = coalesce(
-     nullif(actual.snapshot_json ->> 'plan_id', ''),
-     nullif(actual.snapshot_json ->> 'planned_plan_id', '')
-   )
-   and (actual.batch_step_id is null or plan.batch_step_id is null or plan.batch_step_id = actual.batch_step_id)
-   and (actual.material_id is null or plan.material_id is null or plan.material_id = actual.material_id)
-   and plan.uom_id = actual.uom_id
-  where actual.batch_material_plan_id is null
-    and coalesce(
-      nullif(actual.snapshot_json ->> 'plan_id', ''),
-      nullif(actual.snapshot_json ->> 'planned_plan_id', '')
-    ) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-  group by actual.id
-  having count(distinct plan.id) = 1
-)
-update mes.batch_material_actual actual
-   set batch_material_plan_id = candidate.plan_id,
-       unplanned_reason = null,
-       snapshot_json = coalesce(actual.snapshot_json, '{}'::jsonb)
-         || jsonb_build_object(
-           'plan_id', candidate.plan_id,
-           'consumption_class', 'planned',
-           'migration', 'estimating_inventory_v2_snapshot_backfill'
-         )
-  from snapshot_candidates candidate
- where actual.id = candidate.actual_id;
+-- Recover durable plan links from validated legacy evidence before classifying
+-- genuinely unresolved rows as unplanned. A replay can encounter the immutable
+-- inventory-claim triggers from an earlier deployment, so keep those triggers
+-- absent only for this locked migration statement and restore exactly the ones
+-- that existed on entry. Any exception rolls the trigger DDL and data changes
+-- back together.
+do $$
+declare
+  v_guard_trigger_exists boolean;
+  v_deferred_trigger_exists boolean;
+begin
+  lock table mes.batch_material_actual in access exclusive mode;
 
--- Backflush movement lines contain both the material-actual identity and the
--- target material-plan identity. Use them only when they resolve unambiguously.
-with movement_candidates as (
-  select actual.id as actual_id, (array_agg(plan.id order by plan.id))[1] as plan_id
-  from mes.batch_material_actual actual
-  join public.inv_movement_lines movement_line
-    on movement_line.tenant_id = actual.tenant_id
-   and movement_line.meta ->> 'batch_material_actual_id' = actual.id::text
-  join mes.batch_material_plan plan
-    on plan.tenant_id = actual.tenant_id
-   and plan.batch_id = actual.batch_id
-   and plan.id::text = movement_line.meta ->> 'target_material_plan_id'
-   and (actual.batch_step_id is null or plan.batch_step_id is null or plan.batch_step_id = actual.batch_step_id)
-   and (actual.material_id is null or plan.material_id is null or plan.material_id = actual.material_id)
-   and plan.uom_id = actual.uom_id
-  where actual.batch_material_plan_id is null
-  group by actual.id
-  having count(distinct plan.id) = 1
-)
-update mes.batch_material_actual actual
-   set batch_material_plan_id = candidate.plan_id,
-       unplanned_reason = null,
-       snapshot_json = coalesce(actual.snapshot_json, '{}'::jsonb)
-         || jsonb_build_object(
-           'plan_id', candidate.plan_id,
-           'consumption_class', 'planned',
-           'migration', 'estimating_inventory_v2_movement_backfill'
-         )
-  from movement_candidates candidate
- where actual.id = candidate.actual_id;
+  select exists (
+    select 1 from pg_trigger
+    where tgrelid = 'mes.batch_material_actual'::regclass
+      and tgname = 'trg_batch_material_actual_inventory_claim'
+      and not tgisinternal
+  ) into v_guard_trigger_exists;
+  select exists (
+    select 1 from pg_trigger
+    where tgrelid = 'mes.batch_material_actual'::regclass
+      and tgname = 'trg_batch_material_actual_claim_deferred'
+      and not tgisinternal
+  ) into v_deferred_trigger_exists;
 
-update mes.batch_material_actual
-   set unplanned_reason = 'Legacy consumption migrated without an unambiguous durable plan link',
-       snapshot_json = coalesce(snapshot_json, '{}'::jsonb)
-         || jsonb_build_object('consumption_class', 'unplanned', 'migration', 'estimating_inventory_v2_unresolved')
- where batch_material_plan_id is null
-   and nullif(btrim(coalesce(unplanned_reason, '')), '') is null;
+  if v_guard_trigger_exists then
+    execute 'drop trigger trg_batch_material_actual_inventory_claim on mes.batch_material_actual';
+  end if;
+  if v_deferred_trigger_exists then
+    execute 'drop trigger trg_batch_material_actual_claim_deferred on mes.batch_material_actual';
+  end if;
+
+  with snapshot_candidates as (
+    select actual.id as actual_id, (array_agg(plan.id order by plan.id))[1] as plan_id
+    from mes.batch_material_actual actual
+    join mes.batch_material_plan plan
+      on plan.tenant_id = actual.tenant_id
+     and plan.batch_id = actual.batch_id
+     and plan.id::text = coalesce(
+       nullif(actual.snapshot_json ->> 'plan_id', ''),
+       nullif(actual.snapshot_json ->> 'planned_plan_id', '')
+     )
+     and (actual.batch_step_id is null or plan.batch_step_id is null or plan.batch_step_id = actual.batch_step_id)
+     and (actual.material_id is null or plan.material_id is null or plan.material_id = actual.material_id)
+     and plan.uom_id = actual.uom_id
+    where actual.batch_material_plan_id is null
+      and coalesce(
+        nullif(actual.snapshot_json ->> 'plan_id', ''),
+        nullif(actual.snapshot_json ->> 'planned_plan_id', '')
+      ) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    group by actual.id
+    having count(distinct plan.id) = 1
+  )
+  update mes.batch_material_actual actual
+     set batch_material_plan_id = candidate.plan_id,
+         unplanned_reason = null,
+         snapshot_json = coalesce(actual.snapshot_json, '{}'::jsonb)
+           || jsonb_build_object(
+             'plan_id', candidate.plan_id,
+             'consumption_class', 'planned',
+             'migration', 'estimating_inventory_v2_snapshot_backfill'
+           )
+    from snapshot_candidates candidate
+   where actual.id = candidate.actual_id;
+
+  -- Backflush movement lines contain both the material-actual identity and the
+  -- target material-plan identity. Use them only when they resolve unambiguously.
+  with movement_candidates as (
+    select actual.id as actual_id, (array_agg(plan.id order by plan.id))[1] as plan_id
+    from mes.batch_material_actual actual
+    join public.inv_movement_lines movement_line
+      on movement_line.tenant_id = actual.tenant_id
+     and movement_line.meta ->> 'batch_material_actual_id' = actual.id::text
+    join mes.batch_material_plan plan
+      on plan.tenant_id = actual.tenant_id
+     and plan.batch_id = actual.batch_id
+     and plan.id::text = movement_line.meta ->> 'target_material_plan_id'
+     and (actual.batch_step_id is null or plan.batch_step_id is null or plan.batch_step_id = actual.batch_step_id)
+     and (actual.material_id is null or plan.material_id is null or plan.material_id = actual.material_id)
+     and plan.uom_id = actual.uom_id
+    where actual.batch_material_plan_id is null
+    group by actual.id
+    having count(distinct plan.id) = 1
+  )
+  update mes.batch_material_actual actual
+     set batch_material_plan_id = candidate.plan_id,
+         unplanned_reason = null,
+         snapshot_json = coalesce(actual.snapshot_json, '{}'::jsonb)
+           || jsonb_build_object(
+             'plan_id', candidate.plan_id,
+             'consumption_class', 'planned',
+             'migration', 'estimating_inventory_v2_movement_backfill'
+           )
+    from movement_candidates candidate
+   where actual.id = candidate.actual_id;
+
+  update mes.batch_material_actual
+     set unplanned_reason = 'Legacy consumption migrated without an unambiguous durable plan link',
+         snapshot_json = coalesce(snapshot_json, '{}'::jsonb)
+           || jsonb_build_object('consumption_class', 'unplanned', 'migration', 'estimating_inventory_v2_unresolved')
+   where batch_material_plan_id is null
+     and nullif(btrim(coalesce(unplanned_reason, '')), '') is null;
+
+  if v_guard_trigger_exists then
+    execute 'create trigger trg_batch_material_actual_inventory_claim
+      before insert or update or delete on mes.batch_material_actual
+      for each row execute function mes.trg_batch_material_actual_inventory_claim()';
+  end if;
+  if v_deferred_trigger_exists then
+    execute 'create constraint trigger trg_batch_material_actual_claim_deferred
+      after insert or update on mes.batch_material_actual
+      deferrable initially deferred
+      for each row execute function mes.trg_batch_material_actual_claim_deferred()';
+  end if;
+end $$;
 
 alter table mes.batch_material_actual
   validate constraint batch_material_actual_plan_id_fkey;

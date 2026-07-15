@@ -338,21 +338,8 @@ begin
      );
   get diagnostics v_reversal_repaired = row_count;
 
-  if v_guard_trigger_exists then
-    execute 'create trigger trg_batch_material_actual_inventory_claim
-      before insert or update or delete on mes.batch_material_actual
-      for each row execute function mes.trg_batch_material_actual_inventory_claim()';
-  end if;
-  if v_deferred_trigger_exists then
-    execute 'create constraint trigger trg_batch_material_actual_claim_deferred
-      after insert or update on mes.batch_material_actual
-      deferrable initially deferred
-      for each row execute function mes.trg_batch_material_actual_claim_deferred()';
-  end if;
-
   raise notice 'raw-material consumption migration: invalid_issue_claims_cleared=%, invalid_reversal_claims_cleared=%',
     v_repaired, v_reversal_repaired;
-end $$;
 
 -- Backfill only one semantically valid existing production-issue linkage.
 with issue_candidates as (
@@ -454,9 +441,22 @@ where actual_qty = 0
     nullif(btrim(note), '')
   ) is not null;
 
+  if v_guard_trigger_exists then
+    execute 'create trigger trg_batch_material_actual_inventory_claim
+      before insert or update or delete on mes.batch_material_actual
+      for each row execute function mes.trg_batch_material_actual_inventory_claim()';
+  end if;
+  if v_deferred_trigger_exists then
+    execute 'create constraint trigger trg_batch_material_actual_claim_deferred
+      after insert or update on mes.batch_material_actual
+      deferrable initially deferred
+      for each row execute function mes.trg_batch_material_actual_claim_deferred()';
+  end if;
+end $$;
+
 -- A replay on an already-installed database can have the deferred claim trigger
--- active while this backfill updates valid rows. Flush those events before the
--- following ALTER TABLE statements, then restore deferred mode.
+-- active for later statements. Flush any pending events before the following
+-- ALTER TABLE statements, then restore deferred mode.
 set constraints all immediate;
 set constraints all deferred;
 

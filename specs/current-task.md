@@ -4210,3 +4210,62 @@
   - Japanese and English locale JSON parse: passed.
   - `npm run test`: unavailable because `beeradmin_tail/package.json` has no `test` script.
   - Repository-wide `npx eslint . --no-fix`: still reports 77 pre-existing errors outside the changed files; focused lint for the changed page passes.
+
+## Active Remediation: Replay-Safe Claimed Material Actual Migrations
+
+### Goal
+- Make `./scripts/sql_deploy_local.sh main` safe to rerun against a database that already has inventory-claimed `mes.batch_material_actual` rows and the immutable claim triggers installed.
+- Preserve the application-level `BMC008` protection while allowing validated migration-only plan-link, snapshot, claim, reversal, and outcome backfills.
+- Prevent a failure inside one SQL file from leaving the earlier statements in that file committed.
+
+### Scope
+- Guard the material-actual data backfills in `DB/ddl/zz_estimating_inventory.sql` by temporarily removing only the two existing claim triggers under an exclusive table lock and restoring exactly the triggers that existed before the migration block.
+- Keep the material-actual claim triggers absent through all repair/backfill statements in `DB/ddl/zz_raw_material_stocktake_consumption.sql`, then restore them after the backfills and before constraint validation.
+- Run each changed SQL file deployed by `scripts/sql_deploy_local.sh` in one PostgreSQL transaction.
+- Add focused static/contract coverage for trigger restoration order and local deploy transaction flags where feasible.
+
+### Non-Goals
+- Do not weaken `BMC008` or allow ordinary application writes to modify inventory-claimed material actual identity.
+- Do not delete or rewrite inventory movements, movement lines, lots, or quantities.
+- Do not change material-consumption RPC signatures, table columns, or stored-function versions.
+- Do not make the complete multi-file deployment one transaction; transaction scope remains one SQL file at a time.
+- Do not refactor unrelated deployment scripts or migrations.
+
+### Affected Files
+- `specs/current-task.md`
+- `DB/ddl/zz_estimating_inventory.sql`
+- `DB/ddl/zz_raw_material_stocktake_consumption.sql`
+- `DB/test/estimating_inventory_contract.sql`
+- `scripts/sql_deploy_local.sh`
+
+### Data Model / API Changes
+- No table, column, RPC, or stored-function API change.
+- Migration execution temporarily removes only `trg_batch_material_actual_inventory_claim` and `trg_batch_material_actual_claim_deferred` while holding an `ACCESS EXCLUSIVE` lock. Successful migration restores each trigger only when it existed on entry; a failed `DO` block rolls back both data changes and trigger DDL.
+- Local deployment invokes `psql` with `--single-transaction` for each SQL file, so an error rolls back that file while retaining the current deterministic cross-file ordering. It defines `skip_root_lot_concurrent_index=1`, selecting the existing non-concurrent local index branch because PostgreSQL does not allow `CREATE INDEX CONCURRENTLY` inside a transaction.
+
+### Validation Plan
+- Run shell syntax validation for `scripts/sql_deploy_local.sh`.
+- Run the local deploy dry-run and verify generated commands include `--single-transaction`.
+- Execute the affected DDL files against the local database and rerun them to prove replay idempotency with existing claimed material actual rows.
+- Verify both material-actual claim triggers exist and are enabled after successful replay.
+- Verify valid claimed movement references and quantities are unchanged, invalid legacy claims are cleared only by the existing diagnostic policy, and eligible plan-link/outcome backfills complete.
+- Run relevant raw-material/estimating-inventory SQL contract tests.
+- Run repository-required unit tests, lint, and type-check; report unavailable commands or unrelated pre-existing failures explicitly.
+- Run `git diff --check` and inspect the scoped diff.
+
+### Final Decisions
+- Both estimating-inventory and consumption repair backfills now acquire an `ACCESS EXCLUSIVE` lock and remove only the two material-actual claim triggers. They restore exactly the trigger names that existed on entry before leaving the atomic `DO` block; PostgreSQL rolls back the trigger DDL and data changes together on error.
+- `BMC005`/`BMC008` remain unchanged for application writes. The exception is limited to the locked migration block and is not exposed through an RPC or session flag.
+- The consumption migration restores the triggers only after issue, reversal, and outcome repair statements finish, preventing an already-deployed immutable trigger from interrupting replay.
+- Every local deployment file runs with `psql --single-transaction`. Local deployment sets `skip_root_lot_concurrent_index=1` so the existing ordinary-index branch is used instead of attempting `CREATE INDEX CONCURRENTLY` inside a transaction.
+- The estimating-inventory contract replays the migration twice while the immutable triggers are installed and asserts their presence. Its later legacy projection fixture uses a test-only trigger bypass after those assertions; the enclosing rollback restores the deployed state.
+
+### Validation Results
+- Exact `./scripts/sql_deploy_local.sh main`: passed against the local database without `BMC008` after all changed SQL files were included.
+- `DB/test/estimating_inventory_contract.sql`: passed and rolled back, including two consecutive estimating-migration replays with the claim triggers initially installed.
+- `DB/test/raw_material_stocktake_consumption_contract.sql`: passed and rolled back.
+- Consecutive focused migration replays retained 23 valid claims with stable fingerprint `23:80ae6053f9553247f9dc9efe64367dcb`; both claim triggers were restored and enabled. The existing migration diagnostic still reports one unresolved/ambiguous legacy row.
+- The first consumption replay cleared one pre-existing invalid issue claim under the migration's existing diagnostic repair policy; a second replay cleared zero and was stable. No inventory movement, movement-line, lot, or quantity record was deleted or rewritten by this change.
+- `bash -n scripts/sql_deploy_local.sh`, `git diff --check`, and frontend `npm run type-check`: passed.
+- The dry-run command text contains both `--single-transaction` and `skip_root_lot_concurrent_index=1`; a full `--dry-run main` scan was stopped after it exceeded the validation wait, while the exact non-dry-run deployment completed successfully.
+- No frontend unit-test script is defined. Repository-wide `npx eslint . --no-fix` continues to report the same 77 pre-existing errors in unrelated frontend/demo files; no frontend source was changed by this remediation.
